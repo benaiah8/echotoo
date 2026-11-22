@@ -1,0 +1,13 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.echotoo.app",
+      "sha256_cert_fingerprints": [
+        "6F:D3:16:26:EC:26:0B:77:30:DF:40:F5:99:06:17:4E:B6:BB:D9:BD:43:14:89:43:FB:8B:08:78:6B:7C:85:2E",
+        "E4:7E:F9:3C:64:36:2D:98:D1:F4:52:77:CF:EF:F2:60:A1:C7:10:5D:33:DB:00:0C:72:EB:34:56:0E:20:86:51"
+      ]
+    }
+  }
+]

@@ -1,0 +1,14 @@
+{
+  "applinks": {
+    "apps": [],
+    "details": [
+      {
+        "appID": "44CMWATQBG.com.echotoo.app",
+        "paths": [
+          "/hangout/*",
+          "/experience/*"
+        ]
+      }
+    ]
+  }
+}
