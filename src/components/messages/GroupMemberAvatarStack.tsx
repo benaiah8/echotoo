@@ -14,6 +14,8 @@ export type GroupMemberAvatarStackMember = {
   avatarUrl?: string | null;
   displayName?: string | null;
   username?: string | null;
+  /** Stored Echo already on the member. Not assigned when absent. */
+  echoPreset?: string | null;
 };
 
 export type GroupMemberAvatarStackStatus = "loading" | "ready" | "empty";
@@ -121,6 +123,7 @@ function MemberSlot({
     >
       <Avatar
         url={member.avatarUrl}
+        echoPreset={member.echoPreset}
         name={label}
         userId={member.userId}
         size={circle}

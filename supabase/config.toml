@@ -30,6 +30,9 @@ verify_jwt = false
 [functions.send-group-up-push]
 verify_jwt = false
 
+[functions.send-comment-push]
+verify_jwt = false
+
 [functions.bunny-upload-init]
 # JWT verification is done inside the function via auth.getUser(token).
 verify_jwt = false
@@ -49,4 +52,21 @@ verify_jwt = false
 [functions.edit-staging-gc]
 # Internal/service auth via authorizeInternalPushRequest (service-role bearer
 # or INTERNAL_PUSH_SECRET). DRY-RUN by default — do not schedule in prod yet.
+verify_jwt = false
+
+[functions.bunny-video-meta-diag]
+# TEMPORARY operator diagnostic. Auth via authorizeInternalPushRequest
+# (INTERNAL_PUSH_SECRET or service-role bearer). Undeploy after verification.
+verify_jwt = false
+
+[functions.dm-image-upload-url]
+verify_jwt = false
+
+[functions.dm-image-commit]
+verify_jwt = false
+
+[functions.dm-image-sign]
+verify_jwt = false
+
+[functions.dm-image-cleanup]
 verify_jwt = false

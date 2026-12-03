@@ -251,6 +251,7 @@ export async function getNotifications(
             username: p.username,
             display_name: p.display_name,
             avatar_url: p.avatar_url,
+            echo_preset: p.echo_preset ?? null,
           }));
 
           actors = mappedProfiles.reduce((acc, profile) => {
@@ -320,6 +321,7 @@ export async function hydrateNotificationWithActor(
         username: p.username,
         display_name: p.display_name,
         avatar_url: p.avatar_url,
+        echo_preset: p.echo_preset ?? null,
       },
     };
   } catch (e) {

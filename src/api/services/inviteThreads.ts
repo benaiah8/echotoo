@@ -15,6 +15,8 @@ export type InviteThreadProfilePeek = {
   username?: string | null;
   display_name?: string | null;
   avatar_url?: string | null;
+  /** Stored Echo when the caller already has it. Thread payloads do not fetch it. */
+  echo_preset?: string | null;
 };
 
 export type InviteThreadParticipant = InviteThreadProfilePeek;

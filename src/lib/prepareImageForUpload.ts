@@ -19,6 +19,9 @@ export type PreparedImageForUpload = {
   contentType: string;
   /** Without leading dot; used in storage object key */
   extension: string;
+  /** Final encoded pixel size when known (normalize pipeline). */
+  width?: number;
+  height?: number;
 };
 
 export type PrepareImageForUploadOptions = {
@@ -109,6 +112,8 @@ export async function prepareImageForUpload(
       blob: normalized.blob,
       contentType: normalized.contentType,
       extension: normalized.extension,
+      width: normalized.width,
+      height: normalized.height,
     };
   }
 
@@ -130,6 +135,8 @@ export async function prepareImageForUpload(
       blob: normalized.blob,
       contentType: normalized.contentType,
       extension: normalized.extension,
+      width: normalized.width,
+      height: normalized.height,
     };
   }
 
@@ -145,6 +152,8 @@ export async function prepareImageForUpload(
       blob: normalized.blob,
       contentType: normalized.contentType,
       extension: normalized.extension,
+      width: normalized.width,
+      height: normalized.height,
     };
   }
 

@@ -5,13 +5,54 @@
  */
 /* eslint-disable react-refresh/only-export-components -- helpers co-located with sheet */
 
-import BottomDrawer from "../ui/BottomDrawer";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
+import BottomDrawer, {
+  BOTTOM_DRAWER_CLOSE_UNMOUNT_MS,
+} from "../ui/BottomDrawer";
 import { glassPeoplePanelClass } from "../../lib/glassActionSheetStyles";
 import { SOCIAL_OVERLAY_LAYER } from "../../lib/socialOverlayLayers";
 import type { PostScheduleLabelKind } from "../../lib/postScheduleLabel";
 import type { ProfileIdentityMediaSource } from "../../lib/profileIdentityMedia";
+import {
+  OVERLAY_CONTENT_SWIPE_COMMIT_EXIT_MS,
+  useOverlayContentSwipeDismiss,
+} from "../../hooks/useOverlayContentSwipeDismiss";
+import { subscribeAndroidHardwareBack } from "../../lib/androidPostDetailModalBack";
+import { blurActiveEditableFirst } from "../../lib/blurActiveEditableFirst";
+import {
+  notifyGroupUpRequestNoteComposerClosed,
+  notifyGroupUpRequestNoteComposerOpened,
+} from "../../lib/people/groupUpRequestNoteComposerBackGuard";
 import { peopleUiCopy } from "../../pages/people/peopleUiCopy";
 import PeopleComposerContextCard from "./PeopleComposerContextCard";
+
+/** Same exclusions as People comment / PairUp / requester drawers. */
+const GROUP_UP_REQUEST_CONTENT_SWIPE_EXCLUDE_SELECTOR = [
+  "button",
+  '[role="button"]',
+  "a[href]",
+  "input",
+  "textarea",
+  "select",
+  '[contenteditable="true"]',
+  "[data-no-overlay-swipe]",
+].join(", ");
+
+/** Prefer preventScroll focus so drawer keyboard lift is the only move. */
+function focusTextareaWithoutScroll(el: HTMLTextAreaElement): void {
+  try {
+    el.focus({ preventScroll: true });
+  } catch {
+    el.focus();
+  }
+}
 
 export const GROUP_UP_REQUEST_NOTE_MAX = 200;
 
@@ -158,6 +199,8 @@ type SheetProps = {
   /** Backdrop / X close. Does not use the Cancel toast. */
   onDismiss?: () => void;
   onSubmit: (draft: string) => void;
+  /** Swipe exit in progress — block X / Cancel / Send. */
+  exitHold?: boolean;
 };
 
 /** Two-card glass body — presentation only (no portal). */
@@ -169,10 +212,34 @@ export function GroupUpRequestNoteComposerSheet({
   onCancel,
   onDismiss,
   onSubmit,
+  exitHold = false,
 }: SheetProps) {
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const closeBlocked = busy || exitHold;
+
   const handleDismiss = () => {
-    if (busy) return;
+    if (closeBlocked) return;
     (onDismiss ?? onCancel)();
+  };
+
+  const handleTextareaPointerDown = (
+    e: ReactPointerEvent<HTMLTextAreaElement>
+  ) => {
+    if (closeBlocked) return;
+    const el = e.currentTarget;
+    if (document.activeElement === el) return;
+    e.preventDefault();
+    focusTextareaWithoutScroll(el);
+  };
+
+  /** Label htmlFor would otherwise focus without preventScroll and pan the viewport. */
+  const handleLabelPointerDown = (e: ReactPointerEvent<HTMLLabelElement>) => {
+    if (closeBlocked) return;
+    const el = textareaRef.current;
+    if (!el || el.disabled) return;
+    e.preventDefault();
+    if (document.activeElement === el) return;
+    focusTextareaWithoutScroll(el);
   };
 
   return (
@@ -195,7 +262,7 @@ export function GroupUpRequestNoteComposerSheet({
         scheduleLabelKind={context.scheduleLabelKind}
         feedNeutralEchoSeed={context.feedNeutralEchoSeed}
         onClose={handleDismiss}
-        closeDisabled={busy}
+        closeDisabled={closeBlocked}
         closeDataAttribute="data-group-up-request-note-dismiss"
       />
 
@@ -209,6 +276,7 @@ export function GroupUpRequestNoteComposerSheet({
           <label
             className="block text-[12px] font-medium text-[var(--text)]/70"
             htmlFor="group-up-request-note-input"
+            onPointerDown={handleLabelPointerDown}
           >
             {peopleUiCopy.groupUpRequestNoteLabel}
           </label>
@@ -218,15 +286,17 @@ export function GroupUpRequestNoteComposerSheet({
             data-group-up-request-note-textarea-wrap="true"
           >
             <textarea
+              ref={textareaRef}
               id="group-up-request-note-input"
               value={draft}
               maxLength={GROUP_UP_REQUEST_NOTE_MAX}
               rows={NOTE_MIN_LINES}
-              disabled={busy}
+              disabled={closeBlocked}
               placeholder={peopleUiCopy.groupUpRequestNotePlaceholder}
               onChange={(event) =>
                 onDraftChange(limitGroupUpRequestNote(event.target.value))
               }
+              onPointerDown={handleTextareaPointerDown}
               className={[
                 "w-full resize-none rounded-xl border border-[var(--border)]/45",
                 "bg-[color-mix(in_oklab,var(--surface)_72%,transparent)]",
@@ -261,11 +331,15 @@ export function GroupUpRequestNoteComposerSheet({
           <div
             className={actionTrayClass}
             data-group-up-request-note-action-tray="true"
+            data-no-overlay-swipe
           >
             <button
               type="button"
-              onClick={onCancel}
-              disabled={busy}
+              onClick={() => {
+                if (exitHold) return;
+                onCancel();
+              }}
+              disabled={closeBlocked}
               data-group-up-request-note-cancel="true"
               className={[
                 actionBase,
@@ -280,8 +354,11 @@ export function GroupUpRequestNoteComposerSheet({
             </button>
             <button
               type="button"
-              onClick={() => onSubmit(draft)}
-              disabled={busy}
+              onClick={() => {
+                if (exitHold) return;
+                onSubmit(draft);
+              }}
+              disabled={closeBlocked}
               className={[
                 actionBase,
                 "border-transparent",
@@ -309,8 +386,135 @@ export default function GroupUpRequestNoteComposer({
   open,
   ...sheet
 }: SheetProps & { open: boolean }) {
-  const handleDrawerClose = () => {
+  const [swipeExitHold, setSwipeExitHold] = useState(false);
+  const swipeExitGenerationRef = useRef(0);
+  const swipeExitCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
+  const swipeExitLingerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
+  const swipeExitResetTokenRef = useRef<string | null>(null);
+  const dismissQuietRef = useRef(() => {});
+  dismissQuietRef.current = () => {
+    (sheet.onDismiss ?? sheet.onCancel)();
+  };
+
+  const clearSwipeExitTimers = useCallback(() => {
+    if (swipeExitCloseTimerRef.current) {
+      clearTimeout(swipeExitCloseTimerRef.current);
+      swipeExitCloseTimerRef.current = null;
+    }
+    if (swipeExitLingerTimerRef.current) {
+      clearTimeout(swipeExitLingerTimerRef.current);
+      swipeExitLingerTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (open) return;
+    swipeExitGenerationRef.current += 1;
+    clearSwipeExitTimers();
+    swipeExitResetTokenRef.current = null;
+    setSwipeExitHold(false);
+  }, [open, clearSwipeExitTimers]);
+
+  useEffect(() => {
+    return () => {
+      swipeExitGenerationRef.current += 1;
+      clearSwipeExitTimers();
+    };
+  }, [clearSwipeExitTimers]);
+
+  /** Own People Back while open or during swipe exit-hold (same-event suppress). */
+  const ownsHardwareBack = open || swipeExitHold;
+
+  useEffect(() => {
+    if (!ownsHardwareBack) return;
+    notifyGroupUpRequestNoteComposerOpened();
+    return () => {
+      notifyGroupUpRequestNoteComposerClosed();
+    };
+  }, [ownsHardwareBack]);
+
+  useEffect(() => {
+    if (!ownsHardwareBack) return;
+    return subscribeAndroidHardwareBack(() => {
+      if (sheet.busy || swipeExitHold) return;
+      if (blurActiveEditableFirst()) return;
+      dismissQuietRef.current();
+    });
+  }, [ownsHardwareBack, sheet.busy, swipeExitHold]);
+
+  const swipeBlocked = sheet.busy || swipeExitHold;
+
+  const handleSwipeCommit = useCallback(() => {
     if (sheet.busy) return;
+    if (swipeExitHold) return;
+    const generation = swipeExitGenerationRef.current + 1;
+    swipeExitGenerationRef.current = generation;
+    swipeExitResetTokenRef.current = sheet.context.feedNeutralEchoSeed || "none";
+    setSwipeExitHold(true);
+    clearSwipeExitTimers();
+    swipeExitCloseTimerRef.current = setTimeout(() => {
+      swipeExitCloseTimerRef.current = null;
+      if (swipeExitGenerationRef.current !== generation) return;
+      // Quiet dismiss — uses onDismiss when present (no Cancel toast).
+      dismissQuietRef.current();
+      swipeExitLingerTimerRef.current = setTimeout(() => {
+        swipeExitLingerTimerRef.current = null;
+        if (swipeExitGenerationRef.current !== generation) return;
+        swipeExitResetTokenRef.current = null;
+        setSwipeExitHold(false);
+      }, BOTTOM_DRAWER_CLOSE_UNMOUNT_MS);
+    }, OVERLAY_CONTENT_SWIPE_COMMIT_EXIT_MS);
+  }, [
+    clearSwipeExitTimers,
+    sheet.busy,
+    sheet.context.feedNeutralEchoSeed,
+    swipeExitHold,
+  ]);
+
+  const swipeHookActive = open || swipeExitHold;
+  const swipeResetToken = swipeExitHold
+    ? swipeExitResetTokenRef.current
+    : sheet.context.feedNeutralEchoSeed || null;
+
+  const {
+    panelSwipeProps,
+    contentSwipeMotionStyle,
+    isContentSwipeVisualActive,
+  } = useOverlayContentSwipeDismiss({
+    active: swipeHookActive,
+    engageSwipe: open && !swipeBlocked,
+    gestureDisabled: swipeBlocked,
+    startZoneMaxXVw: 1,
+    startZoneMaxPx: 10000,
+    leftInsetPx: 0,
+    excludeSelector: GROUP_UP_REQUEST_CONTENT_SWIPE_EXCLUDE_SELECTOR,
+    allowButtonTargets: false,
+    commitThresholdPx: 48,
+    horizontalLockPx: 12,
+    onSwipeCommit: handleSwipeCommit,
+    resetToken: swipeResetToken,
+  });
+
+  const overlaySwipeStyle: CSSProperties = {
+    touchAction: "pan-y",
+    ...(isContentSwipeVisualActive
+      ? { userSelect: "none", WebkitUserSelect: "none" }
+      : {}),
+    ...(contentSwipeMotionStyle ?? {}),
+  };
+
+  const onOverlayPointerDownCapture = (
+    e: ReactPointerEvent<HTMLDivElement>
+  ) => {
+    panelSwipeProps.onPointerDownCapture(e);
+  };
+
+  const handleDrawerClose = () => {
+    if (swipeExitHold || sheet.busy) return;
     (sheet.onDismiss ?? sheet.onCancel)();
   };
 
@@ -318,6 +522,8 @@ export default function GroupUpRequestNoteComposer({
     <BottomDrawer
       open={open}
       onClose={handleDrawerClose}
+      overlayStyle={overlaySwipeStyle}
+      onOverlayPointerDownCapture={onOverlayPointerDownCapture}
       shrinkSheetToContent
       bodyScrollable
       liftWithKeyboard
@@ -327,7 +533,7 @@ export default function GroupUpRequestNoteComposer({
       contentClassName="px-3 pt-1 sm:px-4"
       showCloseButton={false}
     >
-      <GroupUpRequestNoteComposerSheet {...sheet} />
+      <GroupUpRequestNoteComposerSheet {...sheet} exitHold={swipeExitHold} />
     </BottomDrawer>
   );
 }

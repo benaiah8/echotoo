@@ -59,9 +59,38 @@ describe("DirectMessagePage open newest-page reconcile", () => {
     );
   });
 
+  it("records newest-list sync success only after listMessages succeeds", () => {
+    const openEffectStart = src.indexOf(
+      "// Resolve conversation kind + messages"
+    );
+    const focusEffectStart = src.indexOf(
+      "// Mounted focus/reconnect: merge newest page"
+    );
+    const openEffect = src.slice(openEffectStart, focusEffectStart);
+    expect(openEffect).toContain("newestListSyncOkRef.current = true");
+    expect(openEffect).toContain("newestListSyncOkRef.current = false");
+    expect(openEffect).toContain(
+      "lastSuccessfulNewestListAtRef.current = Date.now()"
+    );
+  });
+
   it("keeps Realtime INSERT dedupe via messageKey / client_message_id", () => {
     expect(src).toContain("handleRealtimeInsert");
     expect(src).toContain("m.client_message_id === incoming.client_message_id");
     expect(src).toContain('from "../../lib/dmMessageMerge"');
+  });
+
+  it("M8.2A: post-open soft reconcile is armed after loading finishes", () => {
+    expect(src).toContain("M8.2A");
+    expect(src).toContain("post-open reconcile");
+    const focusStart = src.indexOf(
+      "// Mounted focus/reconnect: merge newest page"
+    );
+    const focus = src.slice(focusStart);
+    expect(focus).toContain("void reconcile({ force: false })");
+    // Focus effect still gated off while loading / inactive / errored.
+    expect(focus).toContain(
+      "if (!conversationId || loading || loadError || membershipInactive) return;"
+    );
   });
 });

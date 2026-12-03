@@ -2,7 +2,7 @@
  * Shared FCM HTTP v1 helpers for Supabase Edge push functions.
  * Canonical base: former send-invite-push/fcm.ts (Android + iOS, rich errors).
  *
- * Android `notification_and_data`: HIGH priority + echo_alerts_v1 channel + default sound.
+ * Android `notification_and_data`: HIGH priority + per-device channel + default sound.
  * Android `data_only`: HIGH priority, data map only (custom native rendering path).
  * iOS: notification + APNS alert + data.
  *
@@ -214,7 +214,9 @@ export async function sendFcmToDevice(
         ? {
             token: deviceToken,
             notification,
-            android: buildAndroidNotificationAndDataConfig(),
+            android: buildAndroidNotificationAndDataConfig(
+              options?.androidAlertsChannel ?? "v1"
+            ),
             data: fcmData,
           }
         : {

@@ -4,6 +4,7 @@ import { onPostChanged, onPostDeleted } from "../../lib/postEvents";
 import { onBlockStatusChanged } from "../../lib/blockStatusCache";
 import { getPostDeleteExitDurationMs } from "../../lib/postDeleteExitAnimation";
 import { applyPostPatch } from "../../lib/applyPostPatch";
+import { useHomeFeedHostVisible } from "../../lib/homeFeedHostVisible";
 import Hangout from "../../components/Hangout";
 import HangoutRailCardSkeleton from "../../components/skeletons/HangoutRailCardSkeleton";
 import { type BatchLoadResult } from "../../types/legacy";
@@ -61,6 +62,12 @@ export default function HomeHangoutSection({
   tabId = "unknown",
   suppressFilteredEmptyCard = false,
 }: Props) {
+  // Phase 3B.3B: Feed-scoped provider wins when present (injected rails under
+  // memoized Posts); otherwise keep the explicit prop for top-level / non-Home.
+  const feedHostVisible = useHomeFeedHostVisible();
+  const effectiveVisible =
+    feedHostVisible !== null ? feedHostVisible : isVisible;
+
   // Skeleton while loading (horizontal cards)
   // Don't return early when progressive loading is enabled - let ProgressiveHorizontalRail handle its own loading state
   if (loading && !useProgressiveLoading) {
@@ -126,7 +133,7 @@ export default function HomeHangoutSection({
         getCachedItems={getCachedItems}
         setCachedItems={setCachedItems}
         loading={loading}
-        isVisible={isVisible}
+        isVisible={effectiveVisible}
         homeRecoveryEpoch={homeRecoveryEpoch}
         tabId={tabId}
         suppressFilteredEmptyCard={suppressFilteredEmptyCard}

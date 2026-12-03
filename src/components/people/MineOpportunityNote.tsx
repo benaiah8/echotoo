@@ -25,6 +25,7 @@ export default function MineOpportunityNote({
   onExpandedChange,
   personDisplayName,
   personAvatarUrl,
+  personEchoPreset,
   personUserId,
   anonymousIdentity = false,
 }: {
@@ -37,6 +38,8 @@ export default function MineOpportunityNote({
   /** Display name for the floating panel header (never an @handle). */
   personDisplayName: string;
   personAvatarUrl?: string | null;
+  /** Stored Echo already loaded with the candidate. */
+  personEchoPreset?: string | null;
   personUserId?: string | null;
   /** Open Plans pre-accept: floating header without avatar / real identity. */
   anonymousIdentity?: boolean;
@@ -52,6 +55,7 @@ export default function MineOpportunityNote({
         identityKey: resetKey,
         displayName: personDisplayName,
         avatarUrl: anonymousIdentity ? null : (personAvatarUrl ?? null),
+        echoPreset: anonymousIdentity ? null : (personEchoPreset ?? null),
         userId: anonymousIdentity ? null : (personUserId ?? null),
         anonymous: anonymousIdentity,
       }}

@@ -4,18 +4,31 @@
  * - groups: one unified text-first card (creator inside; no portrait)
  */
 import {
+  PEOPLE_DISCOVER_FEED_ROW_DIVIDER_HIDE_CLASS,
+  PEOPLE_DISCOVER_FEED_ROW_STYLE,
   PEOPLE_DISCOVER_MEDIA_INSET_BORDER,
   PEOPLE_FEED_MEDIA_RADIUS,
   PEOPLE_PERSONAL_NOTE_ACCENT_CLASS,
   peopleFeedCssVars,
 } from "../../lib/people/peopleFeedLayout";
+import PeopleDiscoverFeedRowDivider from "./PeopleDiscoverFeedRowDivider";
 import "./PeoplePlansGroupsFeedSkeleton.css";
 
 export type PeoplePlansGroupsFeedSkeletonVariant = "initial" | "pagination";
 export type PeoplePlansGroupsFeedSkeletonSurface = "plans" | "groups";
 
-function rowCount(variant: PeoplePlansGroupsFeedSkeletonVariant): number {
-  return variant === "pagination" ? 1 : 2;
+/**
+ * Default: two row placeholders. Combined RPC pagination passes `rows={1}`
+ * so Events+Plans footers total two actual cards.
+ */
+function rowCount(
+  _variant: PeoplePlansGroupsFeedSkeletonVariant,
+  rows?: number
+): number {
+  if (typeof rows === "number" && Number.isFinite(rows) && rows > 0) {
+    return Math.floor(rows);
+  }
+  return 2;
 }
 
 function Pulse({
@@ -42,15 +55,14 @@ function Pulse({
 function PlansSkeletonRow() {
   return (
     <article
-      className="w-full border-t border-[var(--border)] first:border-t-0"
-      style={{
-        paddingTop: "var(--people-discover-person-pad-y, 20px)",
-        paddingBottom: "var(--people-discover-person-pad-y, 20px)",
-      }}
+      className="relative w-full"
+      style={PEOPLE_DISCOVER_FEED_ROW_STYLE}
+      data-people-feed-row="true"
       data-people-plans-groups-feed-skeleton-row="true"
       data-people-plans-skeleton-layout="discover"
       aria-hidden
     >
+      <PeopleDiscoverFeedRowDivider />
       <div className="flex w-full justify-center">
         <div
           className="people-plans-groups-feed-shimmer relative w-full overflow-hidden"
@@ -181,26 +193,50 @@ function GroupsSkeletonRow() {
 export default function PeoplePlansGroupsFeedSkeleton({
   variant = "initial",
   surface = "groups",
+  /**
+   * Phase 3D — skip feed column gutter when parent already pads (Combined/Today
+   * / list-inner). Keeps initial width aligned with pagination and live cards.
+   */
+  embeddedInFeedColumn = false,
+  /** Override placeholder row count (Combined RPC pagination uses 1). */
+  rows,
 }: {
   variant?: PeoplePlansGroupsFeedSkeletonVariant;
   /** Open Plans uses Discover-style geometry; Groups keeps feed-row until redesigned. */
   surface?: PeoplePlansGroupsFeedSkeletonSurface;
+  embeddedInFeedColumn?: boolean;
+  rows?: number;
 }) {
-  const count = rowCount(variant);
+  const count = rowCount(variant, rows);
   const Row = surface === "plans" ? PlansSkeletonRow : GroupsSkeletonRow;
-  return (
-    <div
-      className="mx-auto w-full min-w-0"
-      style={{
+  const useFeedColumnShell = variant === "initial" && !embeddedInFeedColumn;
+  const columnShell = useFeedColumnShell
+    ? {
         ...peopleFeedCssVars(),
         maxWidth: "var(--people-feed-max-w, 640px)",
         paddingLeft: "var(--people-feed-gutter, var(--gutter))",
         paddingRight: "var(--people-feed-gutter, var(--gutter))",
-      }}
+      }
+    : { ...peopleFeedCssVars() };
+
+  return (
+    <div
+      className={
+        useFeedColumnShell
+          ? `mx-auto w-full min-w-0 ${PEOPLE_DISCOVER_FEED_ROW_DIVIDER_HIDE_CLASS}`
+          : "w-full min-w-0"
+      }
+      style={columnShell}
       data-people-plans-groups-feed-skeleton="true"
       data-people-plans-groups-feed-skeleton-variant={variant}
       data-people-plans-groups-feed-skeleton-surface={surface}
       data-people-plans-groups-feed-skeleton-count={String(count)}
+      data-people-plans-groups-feed-skeleton-column={
+        useFeedColumnShell ? "feed" : "list-inner"
+      }
+      data-people-plans-groups-feed-skeleton-embedded={
+        embeddedInFeedColumn ? "true" : undefined
+      }
       role="status"
       aria-busy="true"
       aria-live="polite"

@@ -35,12 +35,15 @@ function emitGroupUpCandidateCacheChanged(): void {
 }
 
 /** First-page Group Up browse cache for one viewer. */
-export function groupUpDeckCacheKey(userId: string): string {
-  return `group_up_deck:${userId}`;
+export function groupUpDeckCacheKey(userId: string, filterKey = ""): string {
+  return `group_up_deck:${userId}${filterKey}`;
 }
 
-function readDeckCacheEntry(userId: string): DeckCacheEntry | undefined {
-  const key = groupUpDeckCacheKey(userId);
+function readDeckCacheEntry(
+  userId: string,
+  filterKey = ""
+): DeckCacheEntry | undefined {
+  const key = groupUpDeckCacheKey(userId, filterKey);
   const entry = deckCache.get(key);
   if (!entry) return undefined;
   if (Date.now() - entry.ts >= TTL_MS) {
@@ -51,26 +54,34 @@ function readDeckCacheEntry(userId: string): DeckCacheEntry | undefined {
 }
 
 export function getCachedGroupUpDeck(
-  userId: string
+  userId: string,
+  filterKey = ""
 ): GroupUpCandidatesPage | undefined {
-  return readDeckCacheEntry(userId)?.value;
+  return readDeckCacheEntry(userId, filterKey)?.value;
 }
 
-export function getGroupUpDeckFetchedAt(userId: string): number | undefined {
-  return readDeckCacheEntry(userId)?.ts;
+export function getGroupUpDeckFetchedAt(
+  userId: string,
+  filterKey = ""
+): number | undefined {
+  return readDeckCacheEntry(userId, filterKey)?.ts;
 }
 
-export function isGroupUpDeckSoftStale(userId: string): boolean {
-  const fetchedAt = getGroupUpDeckFetchedAt(userId);
+export function isGroupUpDeckSoftStale(
+  userId: string,
+  filterKey = ""
+): boolean {
+  const fetchedAt = getGroupUpDeckFetchedAt(userId, filterKey);
   if (fetchedAt == null) return true;
   return Date.now() - fetchedAt >= GROUP_UP_DECK_SOFT_STALE_MS;
 }
 
 export function setCachedGroupUpDeck(
   userId: string,
-  value: GroupUpCandidatesPage
+  value: GroupUpCandidatesPage,
+  filterKey = ""
 ): void {
-  deckCache.set(groupUpDeckCacheKey(userId), {
+  deckCache.set(groupUpDeckCacheKey(userId, filterKey), {
     ts: Date.now(),
     value,
   });
@@ -136,10 +147,11 @@ export function removeCachedGroupUpDeckCandidate(
 /** Write first-page deck cache without emitting (hook merges after list fetch). */
 export function writeCachedGroupUpDeckSilent(
   userId: string,
-  value: GroupUpCandidatesPage
+  value: GroupUpCandidatesPage,
+  filterKey = ""
 ): void {
   if (!userId) return;
-  const key = groupUpDeckCacheKey(userId);
+  const key = groupUpDeckCacheKey(userId, filterKey);
   const entry = deckCache.get(key);
   deckCache.set(key, {
     ts: entry?.ts ?? Date.now(),

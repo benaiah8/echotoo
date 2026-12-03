@@ -15,8 +15,9 @@ describe("peopleDuoPortraitPaint", () => {
   it("photosKey resets front and slot paint readiness", () => {
     const media = read("components/people/PeopleCandidateMedia.tsx");
     const reset = media.slice(media.indexOf("Person / photo-list change"));
-    expect(reset).toContain("setFrontPaintReady(false)");
-    expect(reset).toContain("setSlotPaintReady(new Set())");
+    expect(reset).toContain("setFrontPaintReady(ready.has(safeIndex))");
+    expect(reset).toContain("setSlotPaintReady(ready)");
+    expect(reset).toContain("isMountedPhotoShowingSrc");
     expect(reset).toContain("setMineFailedPhotos(new Set())");
   });
 
@@ -58,7 +59,7 @@ describe("peopleDuoPortraitPaint", () => {
     expect(css).toContain("animation: social-shelf-resolving-shimmer");
     const duoReduce = css.slice(css.lastIndexOf("people-duo-portrait-shimmer::before"));
     expect(duoReduce).toContain("animation: none");
-    expect(duoReduce).toContain("color-mix(in oklab, var(--text) 22%, transparent)");
+    expect(duoReduce).toContain("color-mix(in oklab, var(--text) 14%, transparent)");
   });
 
   it("Echo and legacy Duo paths gate on mounted paint, not URL existence", () => {
@@ -78,7 +79,8 @@ describe("peopleDuoPortraitPaint", () => {
     expect(media).toContain("EmptyFallback");
     expect(media).toContain("if (!src)");
     expect(media).toContain("onMineAtmosphereChange({");
-    expect(media).toContain("ready: true");
+    // Empty / missing Echo reports ready without keeping the paint loader.
+    expect(media).toMatch(/onMineAtmosphereChange\(\{[\s\S]*?\bready\b/);
   });
 
   it("failed photo leaves loading and uses existing Echo/empty fallback", () => {

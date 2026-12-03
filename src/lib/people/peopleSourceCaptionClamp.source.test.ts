@@ -14,9 +14,7 @@ function read(rel: string): string {
 const CANONICAL = read(
   "src/components/people/PeopleCanonicalCandidatePresentation.tsx",
 );
-const GROUP = read(
-  "src/components/people/PeopleGroupUpCandidatePresentation.tsx",
-);
+const GROUP = read("src/components/people/PeopleGroupUpFeedCard.tsx");
 
 function captionClass(src: string): string {
   const start = src.indexOf("const CAPTION_CLASS =");
@@ -34,34 +32,34 @@ describe("People source caption clamp", () => {
     expect(caption).toContain("leading-tight");
   });
 
-  it("B: Group presentation keeps the same 3-line outer caption", () => {
-    const caption = captionClass(GROUP);
-    expect(caption).toContain("line-clamp-3");
-    expect(caption).toContain("min-h-0");
-    expect(caption).toContain("overflow-hidden");
-    expect(caption).toContain("text-[13px]");
-    expect(caption).toContain("leading-tight");
+  it("B: live Group card clamps description and source caption", () => {
+    expect(GROUP).toContain("line-clamp-6");
+    expect(GROUP).toContain("min-w-0");
+    expect(GROUP).toContain("overflow-hidden");
+    expect(GROUP).toContain('data-people-group-up-description-text="true"');
+    expect(GROUP).toContain('data-people-group-up-caption-text="true"');
   });
 
-  it("D/E: visible caption text is clamped on an inner span in both presentations", () => {
-    for (const src of [CANONICAL, GROUP]) {
-      expect(src).toContain(
-        'const CAPTION_CLAMP_CLASS = "min-h-0 overflow-hidden line-clamp-3"',
-      );
-      expect(src).not.toContain("block min-h-0 overflow-hidden line-clamp-3");
-      expect(src).toContain('data-people-source-caption-clamp="true"');
-      expect(src).toContain("{captionText}");
-      const clampAt = src.indexOf('data-people-source-caption-clamp="true"');
-      const textAt = src.indexOf("{captionText}", clampAt);
-      expect(textAt).toBeGreaterThan(clampAt);
-      expect(textAt - clampAt).toBeLessThan(80);
-    }
+  it("D/E: canonical caption stays on an inner span; Group card clamps its own text", () => {
+    expect(CANONICAL).toContain(
+      'const CAPTION_CLAMP_CLASS = "min-h-0 overflow-hidden line-clamp-3"',
+    );
+    expect(CANONICAL).not.toContain("block min-h-0 overflow-hidden line-clamp-3");
+    expect(CANONICAL).toContain('data-people-source-caption-clamp="true"');
+    expect(CANONICAL).toContain("{captionText}");
+    const clampAt = CANONICAL.indexOf('data-people-source-caption-clamp="true"');
+    const textAt = CANONICAL.indexOf("{captionText}", clampAt);
+    expect(textAt).toBeGreaterThan(clampAt);
+    expect(textAt - clampAt).toBeLessThan(80);
+    expect(GROUP).toContain("line-clamp-6");
+    expect(GROUP).not.toContain("line-clamp-3");
   });
 
   it("H/I: chrome reserve stays 93px and line-clamp-4 is absent", () => {
     expect(PEOPLE_MINE_SOURCE_CHROME_H_PX).toBe(93);
     expect(CANONICAL).not.toContain("line-clamp-4");
     expect(GROUP).not.toContain("line-clamp-4");
+    expect(GROUP).toContain("line-clamp-6");
     const media = read("src/lib/people/peopleCandidateMediaPresentation.ts");
     expect(media).toContain("PEOPLE_MINE_SOURCE_CAPTION_3LINE_H_PX = Math.ceil(13 * 1.25 * 3)");
   });
@@ -76,13 +74,14 @@ describe("People source caption clamp", () => {
   });
 
   it("L/M: See Post, date row, and portrait reserve are unchanged", () => {
-    for (const src of [CANONICAL, GROUP]) {
-      expect(src).toContain("<PeopleSeePostControl");
-      expect(src).toContain("data-people-source-date-row");
-      expect(src).toContain("DATE_PILL_BASE");
-      expect(src).toContain("minHeight: PEOPLE_MINE_SOURCE_CHROME_H_PX");
-      expect(src).toContain("paddingTop: PEOPLE_MINE_STACK_PAD_Y_TOP");
-    }
+    expect(CANONICAL).toContain("<PeopleSeePostControl");
+    expect(CANONICAL).toContain("data-people-source-date-row");
+    expect(CANONICAL).toContain("DATE_PILL_BASE");
+    expect(CANONICAL).toContain("minHeight: PEOPLE_MINE_SOURCE_CHROME_H_PX");
+    expect(CANONICAL).toContain("PEOPLE_MINE_STACK_PAD_Y_TOP");
     expect(CANONICAL).toContain('data-people-duo-portrait="true"');
+    expect(GROUP).toContain('data-people-group-up-see-post="true"');
+    expect(GROUP).toContain('data-people-group-up-date="true"');
+    expect(GROUP).not.toContain("PEOPLE_MINE_SOURCE_CHROME_H_PX");
   });
 });

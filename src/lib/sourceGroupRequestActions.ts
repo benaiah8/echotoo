@@ -123,6 +123,8 @@ export function isSourceGroupRequestBusy(opportunityId: string): boolean {
 type RequestCtx = {
   sourcePostId: string;
   row: SourceGroupRow;
+  /** Optional note from GroupUpRequestNoteComposer (same RPC as People). */
+  note?: string;
   /** Called after a failed request when the source list should re-fetch. */
   reloadSourceList?: (sourcePostId: string) => void;
 };
@@ -133,7 +135,7 @@ type RequestCtx = {
  */
 export async function runSourceGroupRequest(ctx: RequestCtx): Promise<void> {
   ensureSourceGroupRequestFlightsAuth();
-  const { sourcePostId, row, reloadSourceList } = ctx;
+  const { sourcePostId, row, note, reloadSourceList } = ctx;
   const id = row.opportunity_id;
   if (!sourcePostId || !id) return;
   if (flights.has(id)) return;
@@ -146,7 +148,12 @@ export async function runSourceGroupRequest(ctx: RequestCtx): Promise<void> {
   });
 
   try {
-    const request = await requestGroupUp(id);
+    const trimmedNote =
+      typeof note === "string" ? note.trim() : "";
+    const request = await requestGroupUp(
+      id,
+      trimmedNote.length > 0 ? { note: trimmedNote } : undefined
+    );
     const flight = flights.get(id);
 
     if (request.status === "accepted") {

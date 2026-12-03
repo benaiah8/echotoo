@@ -287,7 +287,8 @@ describe("People Back fail-safe (source)", () => {
     expect(page).toContain("closePeople()");
     expect(page).not.toMatch(/await[\s\S]*closePeople/);
     const overlay = readSrc("pages/people/MatchDeckOverlay.tsx");
-    expect(overlay).toContain("onBack={onClose}");
+    expect(page).toContain("subscribeAndroidHardwareBack");
+    expect(overlay).toContain("onClose()");
     expect(overlay).not.toMatch(/onBack=\{async/);
   });
 

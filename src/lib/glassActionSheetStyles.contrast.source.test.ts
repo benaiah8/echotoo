@@ -72,8 +72,12 @@ describe("light-mode glass contrast", () => {
     expect(groupUp).toContain("onSubmit");
     expect(openPlan).toContain("glassPeoplePanelClass");
     expect(filters).toContain("onClearAllFilters");
-    expect(filters).toContain("playAnimatedDismiss()");
-    expect(settings).toContain("onRequestDeleteAccount?.()");
+    expect(filters).toContain("playAnimatedDismiss");
     expect(settings).toContain("onRequestLogout?.()");
+    expect(settings).toContain("onRequestEditProfile?.()");
+    expect(settings).toContain("navigate(Paths.deleteAccount)");
+    expect(settings).toContain("Account deletion info");
+    expect(settings).not.toContain("onRequestDeleteAccount?.()");
+    expect(settings).not.toContain(">Delete account<");
   });
 });

@@ -7,6 +7,35 @@ import type { StorageManager } from './storage/StorageManager';
 import { getStorageManager } from './storage/StorageManager';
 import { cacheValidator, CACHE_SCHEMA_VERSION, type CacheEntry } from './cacheValidation';
 import { getCacheDurationMultiplier } from './connectionAware';
+import {
+  DATA_CACHE_MAX_MEMORY_ENTRIES,
+  pickDataCacheEvictionKey,
+} from './dataCacheEviction';
+
+export { DATA_CACHE_MAX_MEMORY_ENTRIES } from './dataCacheEviction';
+
+/** Pagination must not wait forever for storage preload. */
+export const DATA_CACHE_READY_WAIT_MS = 4_000;
+
+/**
+ * Resolve when preload finishes, or when `waitMs` elapses, whichever is first.
+ * A late preload still fills the cache for the next read.
+ */
+export function awaitDataCacheReady(
+  ready: Promise<void>,
+  waitMs = DATA_CACHE_READY_WAIT_MS,
+): Promise<void> {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      resolve();
+    };
+    ready.then(finish, finish);
+    setTimeout(finish, waitMs);
+  });
+}
 
 const DEBUG_DATACACHE = false;
 const dcDbg = (...a: Parameters<typeof console.log>) => {
@@ -23,8 +52,14 @@ const dcDbgVerbose = (...a: Parameters<typeof console.debug>) => {
 
 class DataCache {
   private cache = new Map<string, CacheEntry<any>>();
+  /** Parallel LRU clock — not persisted; does not alter CacheEntry / storage shape. */
+  private lastAccessedByKey = new Map<string, number>();
   private readonly LOCAL_STORAGE_KEY = "echotoo_cache";
-  private readonly MAX_CACHE_SIZE = 15; // Maximum number of cached post sets
+  /**
+   * @deprecated Unused legacy constant kept only as a historical marker.
+   * Production memory bound is DATA_CACHE_MAX_MEMORY_ENTRIES (see dataCacheEviction.ts).
+   */
+  private readonly MAX_CACHE_SIZE = 15;
   
   // [OPTIMIZATION: Phase 1 - Storage Abstraction] Optional storage manager
   // If available, uses unified storage layer for better performance and Capacitor support
@@ -37,6 +72,42 @@ class DataCache {
   private _readyPromise: Promise<void>;
   public get ready(): Promise<void> {
     return this._readyPromise;
+  }
+
+  /** Test/diagnostics: current in-memory entry count. */
+  get memorySize(): number {
+    return this.cache.size;
+  }
+
+  private touchAccess(key: string, now = Date.now()): void {
+    this.lastAccessedByKey.set(key, now);
+  }
+
+  /**
+   * Bound in-memory Map only. Does not delete StorageManager / persistent
+   * feed records — those remain available for async reload on next get().
+   */
+  private enforceMemoryLimit(now = Date.now()): void {
+    while (this.cache.size > DATA_CACHE_MAX_MEMORY_ENTRIES) {
+      const metas: Array<[string, { timestamp: number; ttl: number; lastAccessed: number }]> =
+        [];
+      for (const [key, entry] of this.cache) {
+        metas.push([
+          key,
+          {
+            timestamp: entry.timestamp,
+            ttl: entry.ttl,
+            lastAccessed:
+              this.lastAccessedByKey.get(key) ?? entry.timestamp,
+          },
+        ]);
+      }
+      const victim = pickDataCacheEvictionKey(metas, now);
+      if (!victim) break;
+      this.cache.delete(victim);
+      this.lastAccessedByKey.delete(victim);
+      dcDbgVerbose("[DataCache] Evicted in-memory key:", victim);
+    }
   }
 
   constructor() {
@@ -172,6 +243,14 @@ class DataCache {
       }
 
       if (loadedCount > 0) {
+        const now = Date.now();
+        for (const key of this.cache.keys()) {
+          if (!this.lastAccessedByKey.has(key)) {
+            const entry = this.cache.get(key);
+            this.touchAccess(key, entry?.timestamp ?? now);
+          }
+        }
+        this.enforceMemoryLimit(now);
         dcDbg(`[DataCache] Successfully preloaded ${loadedCount} feed cache entries into memory`);
       }
     } catch (error) {
@@ -203,6 +282,8 @@ class DataCache {
 
     // Always update in-memory cache for fast access
     this.cache.set(key, entry);
+    this.touchAccess(key, entry.timestamp);
+    this.enforceMemoryLimit(entry.timestamp);
 
     // [PHASE 1.1] For feed data, use StorageManager only (legacy localStorage removed)
     if (key.startsWith("feed:")) {
@@ -225,11 +306,14 @@ class DataCache {
     // First check in-memory cache (fastest)
     const entry = this.cache.get(key);
     if (entry) {
-      const isExpired = Date.now() - entry.timestamp > entry.ttl;
+      const now = Date.now();
+      const isExpired = now - entry.timestamp > entry.ttl;
       if (isExpired) {
         this.cache.delete(key);
+        this.lastAccessedByKey.delete(key);
         return null;
       }
+      this.touchAccess(key, now);
       return entry.data as T;
     }
 
@@ -247,6 +331,8 @@ class DataCache {
             // StorageManager already checked expiration, so entry is valid
             // Load back into memory cache for fast access
             this.cache.set(key, entry);
+            this.touchAccess(key, Date.now());
+            this.enforceMemoryLimit();
           }
         }).catch((error) => {
           // Silently fail - will fetch from API on next access
@@ -275,10 +361,12 @@ class DataCache {
 
   delete(key: string): void {
     this.cache.delete(key);
+    this.lastAccessedByKey.delete(key);
   }
 
   clear(): void {
     this.cache.clear();
+    this.lastAccessedByKey.clear();
   }
 
   // [CACHE FIX] Clear all feed-related cache entries (both in-memory and localStorage)
@@ -292,7 +380,10 @@ class DataCache {
         keysToDelete.push(key);
       }
     });
-    keysToDelete.forEach((key) => this.cache.delete(key));
+    keysToDelete.forEach((key) => {
+      this.cache.delete(key);
+      this.lastAccessedByKey.delete(key);
+    });
 
     // [PHASE 1.1] Clear from unified storage (legacy localStorage removed)
     if (this.useStorageManager && this.storageManager) {

@@ -1,7 +1,13 @@
 /**
  * DEV-only published video playback state traces (PV3.8.1+).
  * No URLs / user ids / secrets.
+ *
+ * Console output is opt-in via DBG_PUBLISHED_MEDIA_VERBOSE (OFF by default).
+ * Verbose console output is gated separately; this module records state only.
  */
+
+import { isPublishedMediaVerboseLogEnabled } from "./publishedMediaVerboseLog";
+
 
 export type PublishedVideoStateLogFields = {
   mediaKey?: string;
@@ -36,6 +42,23 @@ export type PublishedVideoStateLogFields = {
 
 let playerInstanceSeq = 0;
 const lastTransitionByKey = new Map<string, string>();
+
+type PublishedVideoStateDiagSink = (
+  event: string,
+  fields: PublishedVideoStateLogFields
+) => void;
+
+let publishedVideoStateDiagSink: PublishedVideoStateDiagSink | null = null;
+
+/**
+ * Optional DEV diagnostic sink (e.g. People freeze checkpoints).
+ * Must not throw; must not alter playback. No-op when unset.
+ */
+export function setPublishedVideoStateDiagSink(
+  sink: PublishedVideoStateDiagSink | null
+): void {
+  publishedVideoStateDiagSink = sink;
+}
 
 /** Opaque per-mount player id (`vp-1`, `vp-2`, …). Not a media/user id. */
 export function nextPublishedVideoPlayerInstanceId(): string {
@@ -103,15 +126,24 @@ export function logPublishedVideoState(
   fields: PublishedVideoStateLogFields = {},
 ): void {
   if (!import.meta.env.DEV) return;
-  try {
-    // eslint-disable-next-line no-console
-    console.info("[echotoo video state]", {
-      t: typeof performance !== "undefined" ? performance.now() : Date.now(),
-      event,
-      ...fields,
-    });
-  } catch {
-    /* ignore */
+  if (isPublishedMediaVerboseLogEnabled()) {
+    try {
+      // eslint-disable-next-line no-console
+      console.info("[echotoo video state]", {
+        t: typeof performance !== "undefined" ? performance.now() : Date.now(),
+        event,
+        ...fields,
+      });
+    } catch {
+      /* ignore */
+    }
+  }
+  if (publishedVideoStateDiagSink) {
+    try {
+      publishedVideoStateDiagSink(event, fields);
+    } catch {
+      /* never break playback for diagnostics */
+    }
   }
 }
 
@@ -146,4 +178,5 @@ export function logPublishedVideoStateTransition(
 export function __resetPublishedVideoStateLogForTests(): void {
   playerInstanceSeq = 0;
   lastTransitionByKey.clear();
+  publishedVideoStateDiagSink = null;
 }

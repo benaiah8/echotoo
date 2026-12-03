@@ -14,11 +14,14 @@ import {
   PUBLISHED_LIST_WARM_BUFFER_TARGET_SEC,
   getPublishedListVideoOwnerId,
   getPublishedListVideoWarmOwnerId,
+  registerPublishedListVideoHost,
   requestPublishedListVideoOwnership,
   requestPublishedListVideoWarmOwnership,
   releaseAllPublishedListVideoOwnership,
   __resetPublishedListVideoCoordinatorForTests,
 } from "./publishedMedia";
+
+const TEST_HOST = "test-host";
 
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
@@ -27,6 +30,7 @@ function read(rel: string): string {
 describe("PASS PV3.1 — seamless social video startup", () => {
   beforeEach(() => {
     __resetPublishedListVideoCoordinatorForTests();
+    registerPublishedListVideoHost(TEST_HOST);
   });
 
   it("A/B: Getting video ready absent from Feed/Profile and Post Detail player", () => {
@@ -56,12 +60,14 @@ describe("PASS PV3.1 — seamless social video startup", () => {
 
     requestPublishedListVideoWarmOwnership({
       ownerId: "warm-a",
+      hostId: TEST_HOST,
       onRevoke: () => warmRevoked.push("warm-a"),
     });
     expect(getPublishedListVideoWarmOwnerId()).toBe("warm-a");
 
     requestPublishedListVideoWarmOwnership({
       ownerId: "warm-b",
+      hostId: TEST_HOST,
       onRevoke: () => warmRevoked.push("warm-b"),
     });
     expect(getPublishedListVideoWarmOwnerId()).toBe("warm-b");
@@ -69,11 +75,13 @@ describe("PASS PV3.1 — seamless social video startup", () => {
 
     requestPublishedListVideoOwnership({
       ownerId: "active-a",
+      hostId: TEST_HOST,
       onRevoke: () => activeRevoked.push("active-a"),
     });
     expect(getPublishedListVideoOwnerId()).toBe("active-a");
     requestPublishedListVideoOwnership({
       ownerId: "active-b",
+      hostId: TEST_HOST,
       onRevoke: () => activeRevoked.push("active-b"),
     });
     expect(getPublishedListVideoOwnerId()).toBe("active-b");
@@ -128,15 +136,18 @@ describe("PASS PV3.1 — seamless social video startup", () => {
     let warmRevoked = false;
     requestPublishedListVideoWarmOwnership({
       ownerId: "promo",
+      hostId: TEST_HOST,
       onRevoke: () => {
         warmRevoked = true;
       },
     });
-    const { promotedFromWarm } = requestPublishedListVideoOwnership({
+    const claimed = requestPublishedListVideoOwnership({
       ownerId: "promo",
+      hostId: TEST_HOST,
       onRevoke: () => {},
     });
-    expect(promotedFromWarm).toBe(true);
+    expect(claimed).not.toBeNull();
+    expect(claimed!.promotedFromWarm).toBe(true);
     expect(warmRevoked).toBe(false);
     expect(getPublishedListVideoWarmOwnerId()).toBeNull();
     expect(getPublishedListVideoOwnerId()).toBe("promo");
@@ -161,10 +172,12 @@ describe("PASS PV3.1 — seamless social video startup", () => {
 
     requestPublishedListVideoWarmOwnership({
       ownerId: "w",
+      hostId: TEST_HOST,
       onRevoke: () => {},
     });
     requestPublishedListVideoOwnership({
       ownerId: "a",
+      hostId: TEST_HOST,
       onRevoke: () => {},
     });
     releaseAllPublishedListVideoOwnership();
@@ -201,7 +214,9 @@ describe("PASS PV3.1 — seamless social video startup", () => {
     expect(surface).toContain("PublishedMediaCarousel");
     expect(carousel).not.toContain("requestPublishedListVideoWarmOwnership");
     expect(carousel).toContain("PublishedVideoPlayer");
-    expect(carousel).toContain("isActive={i === index && !fullscreenOpen}");
+    expect(carousel).toMatch(
+      /isActive=\{\s*i === index && !fullscreenOpen && !obscuredByOverlay\s*\}/,
+    );
   });
 
   it("U: Edit unchanged by PV3.1", () => {
@@ -238,10 +253,12 @@ describe("PASS PV3.1 — seamless social video startup", () => {
   it("X: warm not claimed when already active; bandwidth guardrail constants", () => {
     requestPublishedListVideoOwnership({
       ownerId: "same",
+      hostId: TEST_HOST,
       onRevoke: () => {},
     });
     const warm = requestPublishedListVideoWarmOwnership({
       ownerId: "same",
+      hostId: TEST_HOST,
       onRevoke: () => {},
     });
     expect(warm).toBeNull();

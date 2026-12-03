@@ -67,10 +67,15 @@ describe("BUNNY_TUS client hardening constants", () => {
 describe("pickPreviousUploadForResume", () => {
   it("prefers the newest previous upload", () => {
     const selected = pickPreviousUploadForResume([
-      { uploadUrl: "https://old", creationTime: 1 },
-      { uploadUrl: "https://new", creationTime: 99 },
+      { uploadUrl: "https://old", creationTime: "2020-01-01T00:00:00.000Z" },
+      { uploadUrl: "https://new", creationTime: "2026-01-01T00:00:00.000Z" },
     ] as never);
     expect(selected?.uploadUrl).toBe("https://new");
+    const invalid = pickPreviousUploadForResume([
+      { uploadUrl: "https://bad", creationTime: "not-a-date" },
+      { uploadUrl: "https://real", creationTime: "2024-06-01T00:00:00.000Z" },
+    ] as never);
+    expect(invalid?.uploadUrl).toBe("https://real");
   });
 });
 

@@ -14,6 +14,8 @@ export type ShareDestinationTileModel = {
   id: string;
   label: string;
   avatarUrl?: string | null;
+  /** Stored Echo for person/direct tiles. Not assigned when absent. */
+  echoPreset?: string | null;
   /** Auth user id for DM/person avatars; null for groups. */
   userId?: string | null;
   variant: "person" | "direct" | "group";
@@ -70,6 +72,7 @@ export default function ShareDestinationTile({
         ) : (
           <Avatar
             url={tile.avatarUrl}
+            echoPreset={tile.echoPreset}
             name={name}
             userId={tile.userId ?? null}
             size={TILE_AVATAR_PX}

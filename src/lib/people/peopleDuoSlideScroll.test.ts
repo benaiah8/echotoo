@@ -99,7 +99,8 @@ describe("PeopleCanonicalCandidatePresentation Duo scroll wiring", () => {
     expect(carousel).not.toContain("data-people-duo-slide-scroll");
     expect(carousel).not.toContain(".scrollTop = 0");
     expect(overlay).not.toContain("shouldResetPeopleDuoSlideScroll");
-    expect(overlay).not.toContain(".scrollTop = 0");
+    expect(overlay).toContain("scrollVisiblePeopleFeedToTop");
+    expect(overlay).toContain('querySelectorAll("[data-people-feed-list]")');
     expect(carousel).toContain('emblaApi.on("scroll"');
     expect(carousel).toContain('emblaApi.on("select"');
     expect(carousel).toContain('emblaApi.on("settle"');

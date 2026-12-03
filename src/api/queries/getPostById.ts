@@ -232,7 +232,8 @@ export async function getPostById(id: string) {
     id,
     display_name,
     username,
-    avatar_url
+    avatar_url,
+    echo_preset
   ),
   activities:activities(
     title,

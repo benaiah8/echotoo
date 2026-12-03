@@ -32,7 +32,8 @@ describe("adaptive hero frames", () => {
     expect(classifyFinalizeVideoAspect(1920, 1080)).toBe("landscape");
     const frame = resolveFinalizeVideoHeroFrame(1920, 1080);
     expect(frame.aspectClass).toBe("landscape");
-    expect(frame.maxHeight).toContain("80dvh");
+    expect(frame.maxHeight).toContain("70dvh");
+    expect(frame.maxHeight).not.toContain("80dvh");
     expect(frame.minHeight).toContain("9 / 16");
   });
 
@@ -45,7 +46,8 @@ describe("adaptive hero frames", () => {
   it("L: portrait classification with tall cap", () => {
     expect(classifyFinalizeVideoAspect(1080, 1920)).toBe("portrait");
     const frame = resolveFinalizeVideoHeroFrame(1080, 1920);
-    expect(frame.maxHeight).toContain("80dvh");
+    expect(frame.maxHeight).toContain("70dvh");
+    expect(frame.maxHeight).not.toContain("80dvh");
   });
 });
 

@@ -62,6 +62,9 @@ describe("PeopleGroupsBrowseToggle", () => {
     expect(html).not.toContain("min-h-[44px]");
     expect(html).toContain(peopleUiCopy.groupUpBrowseTabNew);
     expect(html).toContain(peopleUiCopy.groupUpBrowseTabYours);
+    expect(html).not.toContain('data-people-date-clear="true"');
+    expect(html).not.toContain("About");
+    expect(toggle).not.toContain("PiInfo");
   });
 
   it("shows both New and Yours with selected styling on the active chip", () => {
@@ -86,6 +89,20 @@ describe("PeopleGroupsBrowseToggle", () => {
     expect(yours).toContain(
       'data-people-groups-browse-tab="yours" data-people-groups-browse-tab-active="true"'
     );
+
+    const withClear = renderToStaticMarkup(
+      createElement(PeopleGroupsBrowseToggle, {
+        browseTab: "new",
+        onToggle: () => {},
+        onClearDate: () => {},
+      })
+    );
+    expect(withClear).toContain('data-people-date-clear="true"');
+    expect(withClear).toContain(peopleUiCopy.peopleFilterClearDate);
+    expect(withClear.indexOf('data-people-groups-browse-tab="yours"')).toBeLessThan(
+      withClear.indexOf('data-people-date-clear="true"')
+    );
+    expect(withClear).not.toContain("PiInfo");
   });
 
   it("no-ops the active tab and toggles once for the other tab", () => {

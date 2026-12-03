@@ -14,6 +14,8 @@ export type PeopleGridPerson = {
   /** Optional; not rendered as a second line — profile routing may use separately. */
   username?: string | null;
   avatarUrl?: string | null;
+  /** Stored Echo already on the person. Not assigned when absent. */
+  echoPreset?: string | null;
   /** Compact marker under the name (e.g. Creator). */
   badge?: string | null;
   /** Optional secondary line (e.g. subtle role); prefer badge for primary markers. */
@@ -72,6 +74,7 @@ export default function PeopleGridItem({
       <div className="relative mx-auto h-14 w-14 shrink-0">
         <Avatar
           url={person.avatarUrl}
+          echoPreset={person.echoPreset}
           name={name}
           userId={person.id}
           size={56}

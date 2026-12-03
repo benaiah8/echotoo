@@ -38,6 +38,7 @@ import {
   isPairUpActiveOverlayStackOpen,
   subscribePairUpActiveOverlay,
 } from "../../lib/pairUpActiveOverlayStore";
+import { usePublishedVideoObscuringOverlay } from "../../lib/publishedMedia";
 import { glassPeoplePanelClass } from "../../lib/glassActionSheetStyles";
 import {
   getCachedPairUpDescription,
@@ -45,9 +46,7 @@ import {
   subscribePairUpJoinState,
 } from "../../lib/pairUpJoinStore";
 import { peopleUiCopy } from "../../pages/people/peopleUiCopy";
-import BottomDrawer, {
-  BOTTOM_DRAWER_CLOSE_UNMOUNT_MS,
-} from "./BottomDrawer";
+import BottomDrawer, { BOTTOM_DRAWER_CLOSE_UNMOUNT_MS } from "./BottomDrawer";
 
 /** Shared Duo editor action height — identical for Leave / Cancel / Save (36px). */
 const DUO_EDITOR_ACTION_H = "h-9";
@@ -98,10 +97,10 @@ function focusTextareaWithoutScroll(el: HTMLTextAreaElement): void {
 export default function PairUpActiveOverlay() {
   const overlay = useSyncExternalStore(
     subscribePairUpActiveOverlay,
-    getPairUpActiveOverlayState
+    getPairUpActiveOverlayState,
   );
   useSyncExternalStore(subscribePairUpJoinState, () =>
-    overlay.postId ? getCachedPairUpDescription(overlay.postId) : null
+    overlay.postId ? getCachedPairUpDescription(overlay.postId) : null,
   );
 
   const postId = overlay.postId;
@@ -117,10 +116,10 @@ export default function PairUpActiveOverlay() {
   const [swipeExitHold, setSwipeExitHold] = useState(false);
   const swipeExitGenerationRef = useRef(0);
   const swipeExitCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
-    null
+    null,
   );
   const swipeExitLingerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
-    null
+    null,
   );
   const swipeExitResetTokenRef = useRef<string | null>(null);
 
@@ -177,6 +176,10 @@ export default function PairUpActiveOverlay() {
   }, [editorOpen, noteDraft, syncTextareaHeight]);
 
   const stackOpen = isPairUpActiveOverlayStackOpen(overlay);
+  usePublishedVideoObscuringOverlay(
+    stackOpen || swipeExitHold,
+    "pair-up-active-overlay",
+  );
   const busy = noteBusy || leaveBusy;
   const swipeBlocked = busy || swipeExitHold;
 
@@ -285,7 +288,7 @@ export default function PairUpActiveOverlay() {
   };
 
   const onOverlayPointerDownCapture = (
-    e: ReactPointerEvent<HTMLDivElement>
+    e: ReactPointerEvent<HTMLDivElement>,
   ) => {
     panelSwipeProps.onPointerDownCapture(e);
   };
@@ -322,7 +325,7 @@ export default function PairUpActiveOverlay() {
 
   /** Prefer preventScroll focus so drawer keyboard lift is the only move. */
   const handleTextareaPointerDown = (
-    e: ReactPointerEvent<HTMLTextAreaElement>
+    e: ReactPointerEvent<HTMLTextAreaElement>,
   ) => {
     if (busy) return;
     const el = e.currentTarget;
@@ -354,44 +357,56 @@ export default function PairUpActiveOverlay() {
         className={`${glassPeoplePanelClass} mx-auto max-w-lg`}
       >
         <div className="relative flex flex-col gap-2 px-3 pb-3 pt-3 sm:px-4">
-          {showGuide ? (
-            <div
-              className={[
-                "pointer-events-none absolute inset-x-3 top-3 z-[1] sm:inset-x-4",
-                "px-1 py-1 text-base leading-relaxed text-[var(--text)]/42",
-                placeholderPulse ? "duo-note-guide--pulse" : "",
-              ].join(" ")}
-              aria-hidden
-            >
-              <p className="m-0">{peopleUiCopy.noteSheetPlaceholder}</p>
-            </div>
-          ) : null}
+          <h2
+            id="pair-up-note-title"
+            className="px-1 text-left text-base font-semibold leading-snug text-[var(--text)]"
+          >
+            {peopleUiCopy.duoNoteSheetTitle}
+          </h2>
 
-          <textarea
-            ref={textareaRef}
-            id="pair-up-note-editor"
-            value={noteDraft}
-            maxLength={PAIR_UP_NOTE_MAX_LENGTH}
-            onChange={(e) => setNoteDraft(e.target.value)}
-            onPointerDown={handleTextareaPointerDown}
-            placeholder=""
-            rows={NOTE_MIN_LINES}
-            disabled={busy}
-            autoFocus={false}
-            data-duo-note-canvas
-            className={[
-              "duo-note-canvas relative z-0 w-full resize-none border-0 bg-transparent",
-              "px-1 py-1 text-base leading-relaxed text-[var(--text)]",
-              "outline-none ring-0 focus:outline-none focus:ring-0",
-              "overscroll-contain touch-pan-y",
-            ].join(" ")}
-            style={{
-              minHeight: NOTE_MIN_H,
-              maxHeight: NOTE_MAX_H,
-              overflowY: "hidden",
-            }}
-            aria-label={peopleUiCopy.noteSheetPlaceholder}
-          />
+          <div className="relative">
+            {showGuide ? (
+              <div
+                id="pair-up-note-placeholder-hint"
+                className={[
+                  "pointer-events-none absolute inset-x-0 top-0 z-[1]",
+                  "px-1 py-1 text-base leading-relaxed text-[var(--text)]/42",
+                  placeholderPulse ? "duo-note-guide--pulse" : "",
+                ].join(" ")}
+              >
+                <p className="m-0">{peopleUiCopy.duoNoteSheetPlaceholder}</p>
+              </div>
+            ) : null}
+
+            <textarea
+              ref={textareaRef}
+              id="pair-up-note-editor"
+              value={noteDraft}
+              maxLength={PAIR_UP_NOTE_MAX_LENGTH}
+              onChange={(e) => setNoteDraft(e.target.value)}
+              onPointerDown={handleTextareaPointerDown}
+              placeholder=""
+              rows={NOTE_MIN_LINES}
+              disabled={busy}
+              autoFocus={false}
+              data-duo-note-canvas
+              aria-labelledby="pair-up-note-title"
+              aria-describedby={
+                showGuide ? "pair-up-note-placeholder-hint" : undefined
+              }
+              className={[
+                "duo-note-canvas relative z-0 w-full resize-none border-0 bg-transparent",
+                "px-1 py-1 text-base leading-relaxed text-[var(--text)]",
+                "outline-none ring-0 focus:outline-none focus:ring-0",
+                "overscroll-contain touch-pan-y",
+              ].join(" ")}
+              style={{
+                minHeight: NOTE_MIN_H,
+                maxHeight: NOTE_MAX_H,
+                overflowY: "hidden",
+              }}
+            />
+          </div>
 
           <p className="px-1 text-right text-[10px] tabular-nums text-[var(--text)]/35">
             {noteDraft.trim().length}/{PAIR_UP_NOTE_MAX_LENGTH}

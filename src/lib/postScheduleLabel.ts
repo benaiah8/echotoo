@@ -68,11 +68,109 @@ function logPostScheduleLabel(payload: Record<string, unknown>): void {
   console.log("[PostScheduleLabel]", payload);
 }
 
+/**
+ * Bounded Intl.DateTimeFormat reuse (Phase 2J).
+ * Keyed by kind + timeZone. LRU eviction. Does not change label semantics.
+ * Invalid timezones still throw on construction (uncached).
+ */
+const POST_SCHEDULE_FORMATTER_CACHE_LIMIT = 48;
+
+type PostScheduleFormatterKind =
+  | "resolvedTz"
+  | "calendarDay"
+  | "weekdayShort"
+  | "clockH23";
+
+const postScheduleFormatterCache = new Map<string, Intl.DateTimeFormat>();
+let postScheduleFormatterConstructionCount = 0;
+
+function postScheduleFormatterCacheKey(
+  kind: PostScheduleFormatterKind,
+  timeZone: string
+): string {
+  return `${kind}|${timeZone}`;
+}
+
+function createPostScheduleFormatter(
+  kind: PostScheduleFormatterKind,
+  timeZone: string
+): Intl.DateTimeFormat {
+  switch (kind) {
+    case "resolvedTz":
+      return new Intl.DateTimeFormat();
+    case "calendarDay":
+      return new Intl.DateTimeFormat("en-US", {
+        timeZone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      });
+    case "weekdayShort":
+      return new Intl.DateTimeFormat("en-US", {
+        timeZone,
+        weekday: "short",
+      });
+    case "clockH23":
+      return new Intl.DateTimeFormat("en-US", {
+        timeZone,
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hourCycle: "h23",
+      });
+    default: {
+      const _exhaustive: never = kind;
+      return _exhaustive;
+    }
+  }
+}
+
+function getCachedPostScheduleFormatter(
+  kind: PostScheduleFormatterKind,
+  timeZone: string
+): Intl.DateTimeFormat {
+  const key = postScheduleFormatterCacheKey(kind, timeZone);
+  const hit = postScheduleFormatterCache.get(key);
+  if (hit) {
+    // Refresh LRU insertion order.
+    postScheduleFormatterCache.delete(key);
+    postScheduleFormatterCache.set(key, hit);
+    return hit;
+  }
+  const created = createPostScheduleFormatter(kind, timeZone);
+  postScheduleFormatterConstructionCount += 1;
+  if (postScheduleFormatterCache.size >= POST_SCHEDULE_FORMATTER_CACHE_LIMIT) {
+    const oldest = postScheduleFormatterCache.keys().next().value;
+    if (oldest != null) postScheduleFormatterCache.delete(oldest);
+  }
+  postScheduleFormatterCache.set(key, created);
+  return created;
+}
+
+/** @internal Vitest / manual benchmark */
+export function __getPostScheduleFormatterConstructionCountForTests(): number {
+  return postScheduleFormatterConstructionCount;
+}
+
+/** @internal Vitest */
+export function __getPostScheduleFormatterCacheSizeForTests(): number {
+  return postScheduleFormatterCache.size;
+}
+
+/** @internal Vitest */
+export function __resetPostScheduleFormatterCacheForTests(): void {
+  postScheduleFormatterCache.clear();
+  postScheduleFormatterConstructionCount = 0;
+}
+
 /** Viewer-local IANA timezone (device default when omitted). */
 export function resolveViewerTimeZone(explicit?: string): string {
   if (explicit) return explicit;
   try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    return (
+      getCachedPostScheduleFormatter("resolvedTz", "").resolvedOptions()
+        .timeZone || "UTC"
+    );
   } catch {
     return "UTC";
   }
@@ -84,12 +182,10 @@ function resolveTimeZone(explicit?: string): string {
 
 /** Calendar YYYY-MM-DD in `timeZone` for instant `d`. */
 export function calendarDayKey(d: Date, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(d);
+  const parts = getCachedPostScheduleFormatter(
+    "calendarDay",
+    timeZone
+  ).formatToParts(d);
   const year = parts.find((p) => p.type === "year")?.value;
   const month = parts.find((p) => p.type === "month")?.value;
   const day = parts.find((p) => p.type === "day")?.value;
@@ -192,10 +288,10 @@ export function upcomingSelectedDateKeys(
 
 /** Viewer-local weekday index: 0=Sun … 6=Sat (matches JS getDay). */
 function weekdayIndexInTimeZone(day: Date, timeZone: string): number {
-  const short = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    weekday: "short",
-  }).format(day);
+  const short = getCachedPostScheduleFormatter(
+    "weekdayShort",
+    timeZone
+  ).format(day);
   const map: Record<string, number> = {
     Sun: 0,
     Mon: 1,
@@ -287,13 +383,10 @@ function clockPartsInTimeZone(
   instant: Date,
   timeZone: string
 ): { hour: number; minute: number; second: number } {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(instant);
+  const parts = getCachedPostScheduleFormatter(
+    "clockH23",
+    timeZone
+  ).formatToParts(instant);
   return {
     hour: Number(parts.find((p) => p.type === "hour")?.value ?? 0),
     minute: Number(parts.find((p) => p.type === "minute")?.value ?? 0),
@@ -320,6 +413,158 @@ function extractStartTimeFromIso(
   return extractStartTimeFromInstant(instant, timeZone);
 }
 
+/** Same window the legacy minute scan walks: [anchor−12h, anchor+36h]. */
+const OCCURRENCE_SCAN_BEFORE_MIN = 12 * 60;
+const OCCURRENCE_SCAN_AFTER_MIN = 36 * 60;
+
+type OccurrenceResolutionStats = {
+  constructiveProbes: number;
+  scanProbes: number;
+  fallbackCount: number;
+};
+
+let occurrenceResolutionStats: OccurrenceResolutionStats = {
+  constructiveProbes: 0,
+  scanProbes: 0,
+  fallbackCount: 0,
+};
+
+/** @internal Vitest / benchmark */
+export function __getOccurrenceResolutionStatsForTests(): OccurrenceResolutionStats {
+  return { ...occurrenceResolutionStats };
+}
+
+/** @internal Vitest / benchmark */
+export function __resetOccurrenceResolutionStatsForTests(): void {
+  occurrenceResolutionStats = {
+    constructiveProbes: 0,
+    scanProbes: 0,
+    fallbackCount: 0,
+  };
+}
+
+function occurrenceWallMatches(
+  probe: Date,
+  dayKey: string,
+  target: CreateFlowStartTime,
+  timeZone: string
+): boolean {
+  if (calendarDayKey(probe, timeZone) !== dayKey) return false;
+  const clock = clockPartsInTimeZone(probe, timeZone);
+  return clock.hour === target.hours && clock.minute === target.minutes;
+}
+
+/**
+ * UTC offset of `instant` in `timeZone`: wallClockAsUtcMs − instantMs.
+ * Positive east of UTC (e.g. Addis ≈ +3h).
+ */
+function timeZoneOffsetMs(instant: Date, timeZone: string): number {
+  const key = calendarDayKey(instant, timeZone);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
+  if (!m) return 0;
+  const clock = clockPartsInTimeZone(instant, timeZone);
+  const asUtc = Date.UTC(
+    Number(m[1]),
+    Number(m[2]) - 1,
+    Number(m[3]),
+    clock.hour,
+    clock.minute,
+    clock.second
+  );
+  return asUtc - instant.getTime();
+}
+
+/**
+ * Legacy exhaustive minute scan (Phase 2K reference / narrow fallback).
+ * First match in ascending probe order — earlier UTC wins on DST overlaps.
+ */
+function occurrenceInstantForCalendarDayMinuteScan(
+  dayKey: string,
+  target: CreateFlowStartTime,
+  timeZone: string,
+  anchor: Date
+): Date | null {
+  for (
+    let deltaMin = -OCCURRENCE_SCAN_BEFORE_MIN;
+    deltaMin <= OCCURRENCE_SCAN_AFTER_MIN;
+    deltaMin++
+  ) {
+    occurrenceResolutionStats.scanProbes += 1;
+    const probe = new Date(anchor.getTime() + deltaMin * 60_000);
+    if (occurrenceWallMatches(probe, dayKey, target, timeZone)) {
+      return probe;
+    }
+  }
+  return null;
+}
+
+type ConstructiveOccurrenceResult =
+  | { status: "hit"; instant: Date }
+  /** Wall time resolved, but outside the legacy scan window (scan would also miss). */
+  | { status: "outside_window" }
+  /** No verified candidate — DST gap or unresolved; caller may scan. */
+  | { status: "unresolved" };
+
+/**
+ * Constructive local-wall → UTC guess with DST disambiguation.
+ * Tries offsets sampled around the day so spring gaps fail verify and
+ * fall-back overlaps yield both pre/post transition instants.
+ */
+function occurrenceInstantForCalendarDayConstructive(
+  dayKey: string,
+  target: CreateFlowStartTime,
+  timeZone: string,
+  anchor: Date
+): ConstructiveOccurrenceResult {
+  const parsed = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dayKey);
+  if (!parsed) return { status: "unresolved" };
+  const y = Number(parsed[1]);
+  const mo = Number(parsed[2]) - 1;
+  const d = Number(parsed[3]);
+  const desiredAsUtc = Date.UTC(y, mo, d, target.hours, target.minutes, 0);
+
+  const windowLo =
+    anchor.getTime() - OCCURRENCE_SCAN_BEFORE_MIN * 60_000;
+  const windowHi =
+    anchor.getTime() + OCCURRENCE_SCAN_AFTER_MIN * 60_000;
+
+  const offsetSamplesMs = [
+    0,
+    -3 * 60 * 60 * 1000,
+    3 * 60 * 60 * 1000,
+    -12 * 60 * 60 * 1000,
+    12 * 60 * 60 * 1000,
+  ];
+
+  const candidateMs = new Set<number>();
+  for (const sample of offsetSamplesMs) {
+    occurrenceResolutionStats.constructiveProbes += 1;
+    const sampleInstant = new Date(anchor.getTime() + sample);
+    let guess = desiredAsUtc - timeZoneOffsetMs(sampleInstant, timeZone);
+    // One refine at the guessed instant (offset can flip across DST).
+    occurrenceResolutionStats.constructiveProbes += 1;
+    guess = desiredAsUtc - timeZoneOffsetMs(new Date(guess), timeZone);
+    candidateMs.add(guess);
+  }
+
+  const inWindow: Date[] = [];
+  let matchedOutside = false;
+  for (const ms of candidateMs) {
+    occurrenceResolutionStats.constructiveProbes += 1;
+    const probe = new Date(ms);
+    if (!occurrenceWallMatches(probe, dayKey, target, timeZone)) continue;
+    if (ms >= windowLo && ms <= windowHi) inWindow.push(probe);
+    else matchedOutside = true;
+  }
+
+  if (inWindow.length) {
+    inWindow.sort((a, b) => a.getTime() - b.getTime());
+    return { status: "hit", instant: inWindow[0]! };
+  }
+  if (matchedOutside) return { status: "outside_window" };
+  return { status: "unresolved" };
+}
+
 function occurrenceInstantForCalendarDay(
   dayKey: string,
   time: CreateFlowStartTime,
@@ -328,15 +573,50 @@ function occurrenceInstantForCalendarDay(
   const anchor = parseCalendarDayKey(dayKey, timeZone);
   if (!anchor) return null;
   const target = normalizeCreateFlowStartTime(time);
-  for (let deltaMin = -12 * 60; deltaMin <= 36 * 60; deltaMin++) {
-    const probe = new Date(anchor.getTime() + deltaMin * 60_000);
-    if (calendarDayKey(probe, timeZone) !== dayKey) continue;
-    const clock = clockPartsInTimeZone(probe, timeZone);
-    if (clock.hour === target.hours && clock.minute === target.minutes) {
-      return probe;
-    }
-  }
-  return null;
+
+  const constructive = occurrenceInstantForCalendarDayConstructive(
+    dayKey,
+    target,
+    timeZone,
+    anchor
+  );
+  if (constructive.status === "hit") return constructive.instant;
+  // Outside the legacy window ⇒ minute scan would also miss — skip fallback.
+  if (constructive.status === "outside_window") return null;
+
+  occurrenceResolutionStats.fallbackCount += 1;
+  return occurrenceInstantForCalendarDayMinuteScan(
+    dayKey,
+    target,
+    timeZone,
+    anchor
+  );
+}
+
+/** @internal Equivalence reference — always uses the legacy minute scan. */
+export function __occurrenceInstantForCalendarDayMinuteScanForTests(
+  dayKey: string,
+  time: CreateFlowStartTime,
+  timeZone: string
+): Date | null {
+  const anchor = parseCalendarDayKey(dayKey, timeZone);
+  if (!anchor) return null;
+  const target = normalizeCreateFlowStartTime(time);
+  return occurrenceInstantForCalendarDayMinuteScan(
+    dayKey,
+    target,
+    timeZone,
+    anchor
+  );
+}
+
+/** @internal Production path for equivalence / benchmarks. */
+export function __occurrenceInstantForCalendarDayForTests(
+  dayKey: string,
+  time: CreateFlowStartTime,
+  timeZone: string
+): Date | null {
+  return occurrenceInstantForCalendarDay(dayKey, time, timeZone);
 }
 
 /** Start time for the selected next occurrence (shared time across stamped dates). */
@@ -363,71 +643,290 @@ function resolveOccurrenceStartTime(
   return null;
 }
 
-function enrichHangoutLabelWithStartTime(
+/**
+ * Expensive occurrence resolution result + day-scoped base label.
+ * Relative today wording is applied later via `formatPreparedPostScheduleLabel`
+ * without re-resolving the occurrence instant.
+ */
+export type PreparedPostScheduleLabel = {
+  timeZone: string;
+  base: PostScheduleLabelResult;
+  occurrenceDayKey: string | null;
+  dayOffset: number;
+  /** Resolved once; null when date-only or unresolved. */
+  startInstantMs: number | null;
+  /** `· 6 PM` style suffix for future days — stable within a calendar day. */
+  futureClockSuffix: string | null;
+  /** When true, `formatPreparedPostScheduleLabel` may change as `now` advances. */
+  relativeToday: boolean;
+};
+
+function relativeTodayLabelFromStartMs(
   base: PostScheduleLabelResult,
-  offset: number,
-  now: Date,
-  occurrenceDayKey: string,
-  startTime: CreateFlowStartTime | null,
-  timeZone: string
+  startInstantMs: number,
+  now: Date
 ): PostScheduleLabelResult {
-  if (!startTime) return base;
-
-  const todayKey = calendarDayKey(now, timeZone);
-  const startInstant = occurrenceInstantForCalendarDay(
-    occurrenceDayKey,
-    startTime,
-    timeZone
-  );
-  if (!startInstant) return base;
-
-  if (occurrenceDayKey === todayKey) {
-    const msUntil = startInstant.getTime() - now.getTime();
-    if (msUntil <= 60_000) {
-      return { label: "Happening now", kind: "today", highlight: true };
-    }
-    if (now.getTime() >= startInstant.getTime()) {
-      return { label: "Happening now", kind: "today", highlight: true };
-    }
-    const minutesUntil = Math.floor(msUntil / 60_000);
-    if (minutesUntil >= 60) {
-      const hours = Math.floor(minutesUntil / 60);
-      return { ...base, label: `${base.label} · in ${hours}h` };
-    }
-    return { ...base, label: `${base.label} · in ${minutesUntil}m` };
+  const msUntil = startInstantMs - now.getTime();
+  if (msUntil <= 60_000) {
+    return { label: "Happening now", kind: "today", highlight: true };
   }
-
-  if (offset >= 1) {
-    return {
-      ...base,
-      label: `${base.label} · ${formatCreateFlowStartTimeCompact(startTime)}`,
-    };
+  if (now.getTime() >= startInstantMs) {
+    return { label: "Happening now", kind: "today", highlight: true };
   }
-
-  return base;
+  const minutesUntil = Math.floor(msUntil / 60_000);
+  if (minutesUntil >= 60) {
+    const hours = Math.floor(minutesUntil / 60);
+    return { ...base, label: `${base.label} · in ${hours}h` };
+  }
+  return { ...base, label: `${base.label} · in ${minutesUntil}m` };
 }
 
-function finalizeHangoutScheduleLabel(
+/** Apply inexpensive relative / clock wording from a prepared occurrence. */
+export function formatPreparedPostScheduleLabel(
+  prepared: PreparedPostScheduleLabel,
+  now: Date = new Date()
+): PostScheduleLabelResult {
+  if (
+    prepared.relativeToday &&
+    prepared.startInstantMs != null &&
+    prepared.occurrenceDayKey
+  ) {
+    const todayKey = calendarDayKey(now, prepared.timeZone);
+    if (prepared.occurrenceDayKey === todayKey) {
+      return relativeTodayLabelFromStartMs(
+        prepared.base,
+        prepared.startInstantMs,
+        now
+      );
+    }
+    // Midnight crossed without structural rebuild — fall back to base day label.
+    return prepared.base;
+  }
+  if (prepared.futureClockSuffix) {
+    return {
+      ...prepared.base,
+      label: `${prepared.base.label} · ${prepared.futureClockSuffix}`,
+    };
+  }
+  return prepared.base;
+}
+
+function prepareHangoutEnrichment(
   base: PostScheduleLabelResult,
   offset: number,
-  now: Date,
   occurrenceDayKey: string,
   selectedDates: string[] | null | undefined,
-  timeZone: string
-): PostScheduleLabelResult {
+  timeZone: string,
+  now: Date
+): PreparedPostScheduleLabel {
   const startTime = resolveOccurrenceStartTime(
     selectedDates,
     occurrenceDayKey,
     timeZone
   );
-  return enrichHangoutLabelWithStartTime(
-    base,
-    offset,
-    now,
+  if (!startTime) {
+    return {
+      timeZone,
+      base,
+      occurrenceDayKey,
+      dayOffset: offset,
+      startInstantMs: null,
+      futureClockSuffix: null,
+      relativeToday: false,
+    };
+  }
+
+  const startInstant = occurrenceInstantForCalendarDay(
     occurrenceDayKey,
     startTime,
     timeZone
   );
+  if (!startInstant) {
+    return {
+      timeZone,
+      base,
+      occurrenceDayKey,
+      dayOffset: offset,
+      startInstantMs: null,
+      futureClockSuffix: null,
+      relativeToday: false,
+    };
+  }
+
+  const todayKey = calendarDayKey(now, timeZone);
+  if (occurrenceDayKey === todayKey) {
+    return {
+      timeZone,
+      base,
+      occurrenceDayKey,
+      dayOffset: offset,
+      startInstantMs: startInstant.getTime(),
+      futureClockSuffix: null,
+      relativeToday: true,
+    };
+  }
+
+  if (offset >= 1) {
+    return {
+      timeZone,
+      base,
+      occurrenceDayKey,
+      dayOffset: offset,
+      startInstantMs: startInstant.getTime(),
+      futureClockSuffix: formatCreateFlowStartTimeCompact(startTime),
+      relativeToday: false,
+    };
+  }
+
+  return {
+    timeZone,
+    base,
+    occurrenceDayKey,
+    dayOffset: offset,
+    startInstantMs: startInstant.getTime(),
+    futureClockSuffix: null,
+    relativeToday: false,
+  };
+}
+
+function staticPrepared(
+  result: PostScheduleLabelResult,
+  timeZone: string
+): PreparedPostScheduleLabel {
+  return {
+    timeZone,
+    base: result,
+    occurrenceDayKey: null,
+    dayOffset: 0,
+    startInstantMs: null,
+    futureClockSuffix: null,
+    relativeToday: false,
+  };
+}
+
+/**
+ * Resolve occurrence identity and day-scoped base label once.
+ * Pair with `formatPreparedPostScheduleLabel` for `now`-dependent wording.
+ */
+export function preparePostScheduleLabel(
+  input: PostScheduleLabelInput
+): PreparedPostScheduleLabel {
+  const now = input.now ?? new Date();
+  const timeZone = resolveTimeZone(input.timeZone);
+  const recurring =
+    Boolean(input.isRecurring) ||
+    normalizeRecurrenceCodes(input.recurrenceDays).length > 0;
+  const recurrenceDays = normalizeRecurrenceCodes(input.recurrenceDays);
+  const hasSchedule = hasAnyValidSelectedDate(input.selectedDates);
+
+  const matchedDayKey = input.matchedOccurrenceDayKey?.trim() || null;
+  if (matchedDayKey) {
+    const todayKey = calendarDayKey(now, timeZone);
+    const offset = dayOffset(todayKey, matchedDayKey, timeZone);
+    const base = labelForDayOffsetWithContext(offset, now, timeZone);
+    if (input.type === "hangout") {
+      return prepareHangoutEnrichment(
+        base,
+        offset,
+        matchedDayKey,
+        input.selectedDates,
+        timeZone,
+        now
+      );
+    }
+    return {
+      timeZone,
+      base,
+      occurrenceDayKey: matchedDayKey,
+      dayOffset: offset,
+      startInstantMs: null,
+      futureClockSuffix: null,
+      relativeToday: false,
+    };
+  }
+
+  if (input.type === "hangout" && recurring && recurrenceDays.length > 0) {
+    const offset = daysUntilNextRecurrence(recurrenceDays, now, timeZone);
+    if (offset >= 0) {
+      const occurrenceDayKey = calendarDayKey(
+        addCalendarDays(now, offset, timeZone),
+        timeZone
+      );
+      const base = labelForDayOffsetWithContext(offset, now, timeZone);
+      return prepareHangoutEnrichment(
+        base,
+        offset,
+        occurrenceDayKey,
+        input.selectedDates,
+        timeZone,
+        now
+      );
+    }
+    if (hasSchedule) {
+      const upcoming = upcomingSelectedDateKeys(
+        input.selectedDates!,
+        now,
+        timeZone
+      );
+      if (upcoming.length > 0) {
+        const todayKey = calendarDayKey(now, timeZone);
+        const occurrenceDayKey = upcoming[0]!;
+        const off = dayOffset(todayKey, occurrenceDayKey, timeZone);
+        const base = labelForDayOffsetWithContext(off, now, timeZone);
+        return prepareHangoutEnrichment(
+          base,
+          off,
+          occurrenceDayKey,
+          input.selectedDates,
+          timeZone,
+          now
+        );
+      }
+      return staticPrepared(
+        { label: "Event passed", kind: "passed", highlight: false },
+        timeZone
+      );
+    }
+    return staticPrepared(formatPostedAgo(input.createdAt, now, timeZone), timeZone);
+  }
+
+  if (hasSchedule) {
+    const upcoming = upcomingSelectedDateKeys(input.selectedDates!, now, timeZone);
+    if (upcoming.length > 0) {
+      const todayKey = calendarDayKey(now, timeZone);
+      const occurrenceDayKey = upcoming[0]!;
+      const offset = dayOffset(todayKey, occurrenceDayKey, timeZone);
+      const base = labelForDayOffsetWithContext(offset, now, timeZone);
+      if (input.type === "hangout") {
+        return prepareHangoutEnrichment(
+          base,
+          offset,
+          occurrenceDayKey,
+          input.selectedDates,
+          timeZone,
+          now
+        );
+      }
+      return {
+        timeZone,
+        base,
+        occurrenceDayKey,
+        dayOffset: offset,
+        startInstantMs: null,
+        futureClockSuffix: null,
+        relativeToday: false,
+      };
+    }
+    if (input.type === "hangout") {
+      return staticPrepared(
+        { label: "Event passed", kind: "passed", highlight: false },
+        timeZone
+      );
+    }
+    return staticPrepared(formatPostedAgo(input.createdAt, now, timeZone), timeZone);
+  }
+
+  return staticPrepared(formatPostedAgo(input.createdAt, now, timeZone), timeZone);
 }
 
 function formatPostedAgo(createdAt: string, now: Date, timeZone: string): PostScheduleLabelResult {
@@ -475,131 +974,28 @@ function hasAnyValidSelectedDate(selectedDates: string[] | null | undefined): bo
 
 /**
  * Primary label for feed cards (Post + Hangout rail).
+ * Backward-compatible: prepare once, then format relative wording for `now`.
  */
 export function getPostScheduleLabel(
   input: PostScheduleLabelInput
 ): PostScheduleLabelResult {
   const now = input.now ?? new Date();
-  const timeZone = resolveTimeZone(input.timeZone);
+  const prepared = preparePostScheduleLabel({ ...input, now });
+  const result = formatPreparedPostScheduleLabel(prepared, now);
   const recurring =
     Boolean(input.isRecurring) ||
     normalizeRecurrenceCodes(input.recurrenceDays).length > 0;
-  const recurrenceDays = normalizeRecurrenceCodes(input.recurrenceDays);
-  const hasSchedule = hasAnyValidSelectedDate(input.selectedDates);
-
-  let result: PostScheduleLabelResult;
-
-  const matchedDayKey = input.matchedOccurrenceDayKey?.trim() || null;
-  if (matchedDayKey) {
-    const todayKey = calendarDayKey(now, timeZone);
-    const offset = dayOffset(todayKey, matchedDayKey, timeZone);
-    const base = labelForDayOffsetWithContext(offset, now, timeZone);
-    result =
-      input.type === "hangout"
-        ? finalizeHangoutScheduleLabel(
-            base,
-            offset,
-            now,
-            matchedDayKey,
-            input.selectedDates,
-            timeZone
-          )
-        : base;
-    logPostScheduleLabel({
-      type: input.type,
-      recurring,
-      recurrenceDays,
-      hasSchedule,
-      matchedOccurrenceDayKey: matchedDayKey,
-      label: result.label,
-      kind: result.kind,
-      highlight: result.highlight,
-      timeZone,
-    });
-    return result;
-  }
-
-  if (input.type === "hangout" && recurring && recurrenceDays.length > 0) {
-    const offset = daysUntilNextRecurrence(recurrenceDays, now, timeZone);
-    if (offset >= 0) {
-      const occurrenceDayKey = calendarDayKey(
-        addCalendarDays(now, offset, timeZone),
-        timeZone
-      );
-      const base = labelForDayOffsetWithContext(offset, now, timeZone);
-      result = finalizeHangoutScheduleLabel(
-        base,
-        offset,
-        now,
-        occurrenceDayKey,
-        input.selectedDates,
-        timeZone
-      );
-    } else if (hasSchedule) {
-      const upcoming = upcomingSelectedDateKeys(
-        input.selectedDates!,
-        now,
-        timeZone
-      );
-      if (upcoming.length > 0) {
-        const todayKey = calendarDayKey(now, timeZone);
-        const occurrenceDayKey = upcoming[0]!;
-        const offset = dayOffset(todayKey, occurrenceDayKey, timeZone);
-        const base = labelForDayOffsetWithContext(offset, now, timeZone);
-        result = finalizeHangoutScheduleLabel(
-          base,
-          offset,
-          now,
-          occurrenceDayKey,
-          input.selectedDates,
-          timeZone
-        );
-      } else {
-        result = { label: "Event passed", kind: "passed", highlight: false };
-      }
-    } else {
-      result = formatPostedAgo(input.createdAt, now, timeZone);
-    }
-  } else if (hasSchedule) {
-    const upcoming = upcomingSelectedDateKeys(input.selectedDates!, now, timeZone);
-    if (upcoming.length > 0) {
-      const todayKey = calendarDayKey(now, timeZone);
-      const occurrenceDayKey = upcoming[0]!;
-      const offset = dayOffset(todayKey, occurrenceDayKey, timeZone);
-      const base = labelForDayOffsetWithContext(offset, now, timeZone);
-      result =
-        input.type === "hangout"
-          ? finalizeHangoutScheduleLabel(
-              base,
-              offset,
-              now,
-              occurrenceDayKey,
-              input.selectedDates,
-              timeZone
-            )
-          : base;
-    } else if (input.type === "hangout") {
-      result = { label: "Event passed", kind: "passed", highlight: false };
-    } else {
-      result = formatPostedAgo(input.createdAt, now, timeZone);
-    }
-  } else if (input.type === "experience" || input.type === "hangout") {
-    result = formatPostedAgo(input.createdAt, now, timeZone);
-  } else {
-    result = formatPostedAgo(input.createdAt, now, timeZone);
-  }
-
   logPostScheduleLabel({
     type: input.type,
     recurring,
-    recurrenceDays,
-    hasSchedule,
+    recurrenceDays: normalizeRecurrenceCodes(input.recurrenceDays),
+    hasSchedule: hasAnyValidSelectedDate(input.selectedDates),
+    matchedOccurrenceDayKey: input.matchedOccurrenceDayKey ?? null,
     label: result.label,
     kind: result.kind,
     highlight: result.highlight,
-    timeZone,
+    timeZone: prepared.timeZone,
   });
-
   return result;
 }
 

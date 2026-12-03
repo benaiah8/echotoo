@@ -1,6 +1,12 @@
 // src/router/Paths.ts
 export const Paths = {
+  /** Native Home + conceptual home. Web marketing landing is also `/` (see webAppRouting). */
   home: "/",
+  /**
+   * Web-only interactive Home Feed entry (Phase 2A).
+   * Native should not require this path — prefer Paths.home / appHomePath().
+   */
+  webApp: "/app",
   games: "/games", // [TAB ARCHITECTURE] Games tab
   create: "/create",
   createTitle: "/create/title",
@@ -39,6 +45,8 @@ export const Paths = {
   internalCrashReports: "/internal/crash-reports",
   /** Reviewer-only usage totals (same allowlist as reports). */
   internalUsage: "/internal/usage",
+  /** Admin Manager page. The feature gate decides whether it calls management RPCs. */
+  internalAdministrators: "/internal/administrators",
   hangoutDetail: "/hangout/:id",
 
   // Profile routes
@@ -56,6 +64,10 @@ export const Paths = {
   reporting: "/reporting",
   support: "/support",
   safety: "/safety",
+  /** Public Instagram/TikTok links page. Not an authenticated app screen. */
+  links: "/links",
+  /** Public support page linked from /links. Not the in-app help page. */
+  supportEchoToo: "/support-echotoo",
 } as const;
 
 // Helper function for profile by username

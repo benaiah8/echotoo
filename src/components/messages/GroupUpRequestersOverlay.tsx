@@ -20,6 +20,11 @@ import {
 } from "../../lib/groupUpRequestersOverlayStore";
 import { patchGroupUpRequestGroupsMarkSeen } from "../../lib/groupUpRequestGroupsCache";
 import { formatSocialOccursSchedule } from "../../lib/openPlanSchedule";
+import { subscribeAndroidHardwareBack } from "../../lib/androidPostDetailModalBack";
+import {
+  notifyGroupUpRequestersOverlayClosed,
+  notifyGroupUpRequestersOverlayOpened,
+} from "../../lib/people/groupUpRequestersOverlayBackGuard";
 import { resolveGroupUpRequesterProfileOpenKey } from "../../lib/people/resolveRequesterProfileOpenKey";
 import type { GroupUpRequester } from "../../lib/people/types";
 import { getTabFromPath } from "../../router/PersistentTabContainer.new";
@@ -99,6 +104,8 @@ export default function GroupUpRequestersOverlay() {
     requestId: string;
     requestedAt: string;
   } | null>(null);
+  const profilePreviewRef = useRef(profilePreview);
+  profilePreviewRef.current = profilePreview;
 
   const {
     requests,
@@ -114,6 +121,28 @@ export default function GroupUpRequestersOverlay() {
     conversationId: opening?.conversationId ?? null,
     enabled: held,
   });
+
+  /**
+   * Own People/underlying Back while the sheet is visible.
+   * Nested RequesterProfileOverlay has its own Android Back via synthetic history —
+   * this listener no-ops while the profile is open so one press closes only the top layer.
+   */
+  useEffect(() => {
+    if (!sheetVisible) return;
+    notifyGroupUpRequestersOverlayOpened();
+    return () => {
+      notifyGroupUpRequestersOverlayClosed();
+    };
+  }, [sheetVisible]);
+
+  useEffect(() => {
+    if (!sheetVisible) return;
+    return subscribeAndroidHardwareBack(() => {
+      if (profilePreviewRef.current) return;
+      setProfilePreview(null);
+      closeGroupUpRequestersOverlay();
+    });
+  }, [sheetVisible]);
 
   // Mark seen through captured opening cursor after first successful load.
   useEffect(() => {
@@ -251,11 +280,22 @@ export default function GroupUpRequestersOverlay() {
         opening.occursTimeExplicit !== false
       ).trim() || null
     : null;
+  // Opening snapshot until first load; then live list length (never stale-positive).
   const pendingCount = Math.max(
     0,
-    Math.floor(Math.max(opening.pendingCount, requests.length))
+    Math.floor(hasLoaded ? requests.length : opening.pendingCount)
   );
   const pendingBadge = pendingCount > 99 ? "99+" : String(pendingCount);
+
+  const remainingAfterRemove = (requestId: string) =>
+    requests.filter((row) => row.request_id !== requestId).length;
+
+  /** Close only after a successful final Accept/Decline — never on empty initial fetch. */
+  const closeOverlayIfFinalRequestResolved = (remaining: number) => {
+    if (remaining > 0) return;
+    setProfilePreview(null);
+    closeGroupUpRequestersOverlay();
+  };
 
   const handleProfile = (request: GroupUpRequester) => {
     const openKey = resolveGroupUpRequesterProfileOpenKey(request);
@@ -277,11 +317,13 @@ export default function GroupUpRequestersOverlay() {
         requestedAt,
       });
       if (result.accepted === true) {
+        const remaining = remainingAfterRemove(requestId);
         removeRequest(requestId);
         setProfilePreview((prev) =>
           prev?.requestId === requestId ? null : prev
         );
         toast.success(peopleUiCopy.groupUpIncomingAcceptSuccess);
+        closeOverlayIfFinalRequestResolved(remaining);
         return;
       }
       if (result.reason === "group_unavailable") {
@@ -320,8 +362,13 @@ export default function GroupUpRequestersOverlay() {
         requestedAt,
       });
       if (result.declined === true) {
+        const remaining = remainingAfterRemove(requestId);
         removeRequest(requestId);
+        setProfilePreview((prev) =>
+          prev?.requestId === requestId ? null : prev
+        );
         toast.success(peopleUiCopy.groupUpIncomingDeclineSuccess);
+        closeOverlayIfFinalRequestResolved(remaining);
         return;
       }
       toast.error(peopleUiCopy.groupUpIncomingDeclineError);
@@ -356,12 +403,14 @@ export default function GroupUpRequestersOverlay() {
           className={`${glassPeoplePanelClass} mx-auto flex max-h-[min(82vh,720px)] w-full max-w-lg flex-col`}
         >
           <div className="flex shrink-0 items-start gap-2 px-3 pt-3 pb-1.5">
-            <span
-              data-pending-count-badge
-              className="mt-0.5 inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[var(--brand)] px-1 text-[10px] font-bold tabular-nums leading-none text-[var(--brand-ink)]"
-            >
-              {pendingBadge}
-            </span>
+            {pendingCount > 0 ? (
+              <span
+                data-pending-count-badge
+                className="mt-0.5 inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[var(--brand)] px-1 text-[10px] font-bold tabular-nums leading-none text-[var(--brand-ink)]"
+              >
+                {pendingBadge}
+              </span>
+            ) : null}
             <div className="min-w-0 flex-1">
               <p className="truncate text-[15px] font-semibold leading-snug text-[var(--text)]">
                 {title}

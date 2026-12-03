@@ -25,7 +25,13 @@ import {
   isToday,
   isYesterday,
 } from "date-fns";
-import { PiArrowLeft, PiBellSlash, PiGearSix, PiPaperPlaneRight } from "react-icons/pi";
+import {
+  PiArrowLeft,
+  PiBellSlash,
+  PiCheck,
+  PiGearSix,
+  PiPaperPlaneRight,
+} from "react-icons/pi";
 import toast from "react-hot-toast";
 import Avatar from "../../components/ui/Avatar";
 import ChooserPillAvatar from "../../components/create/ChooserPillAvatar";
@@ -35,6 +41,9 @@ import GroupMemberAvatarStack, {
 } from "../../components/messages/GroupMemberAvatarStack";
 import GroupSettingsSheet from "../../components/messages/GroupSettingsSheet";
 import AddPeoplePicker from "../../components/messages/AddPeoplePicker";
+import DmImageBubble from "../../components/messages/DmImageBubble";
+import DmPrivateImageLightbox from "../../components/messages/DmPrivateImageLightbox";
+import { DmComposerImagePlus } from "../../components/messages/DmComposerImagePlus";
 import SharedPostMessageCard from "../../components/messages/SharedPostMessageCard";
 import MatchContextMessage from "../../components/messages/MatchContextMessage";
 import PlanSourceContextBar from "../../components/messages/PlanSourceContextBar";
@@ -78,18 +87,45 @@ import {
   isDmStrangerLimitError,
   leaveConversation,
   listConversationMembers,
+  getConversationMessageWindow,
+  listGroupMessagePins,
   listMessages,
   markConversationRead,
+  PIN_MESSAGE_WINDOW_DEFAULT_LIMIT,
+  pinGroupMessage,
   removeConversationMember,
   sendMessage,
   setConversationNotificationsMuted,
+  unpinGroupMessage,
   updateGroupDetails,
+  updateMessage,
   type ConversationMemberRow,
   type DirectMessagingAccess,
+  type GroupMessagePinRow,
   type MessageKind,
   type MessageListCursor,
   type MessageRow,
 } from "../../api/services/messaging";
+import { sendDirectImageMessage } from "../../api/services/dmImage";
+import {
+  dmImageAttachmentRejection,
+  isDmImageExpired,
+  pendingPhotoResolved,
+  planIndependentDmComposeSend,
+} from "../../lib/dmImage/clientPolicy";
+import { rememberDmSenderImagePreview } from "../../lib/dmImage/privateImageCache";
+import {
+  prepareDmImageFile,
+  yieldForDmImageUi,
+} from "../../lib/dmImage/prepareDmImage";
+import {
+  DM_PROGRAMMATIC_SCROLL_IGNORE_MS,
+  DM_USER_SCROLL_DELTA_PX,
+  movementExceedsScrollIntent,
+  shouldIgnoreProgrammaticScroll,
+  wheelExceedsScrollIntent,
+} from "../../lib/dmImage/dmScrollIntent";
+import { isCameraUserCancellation, pickImagesFromLibrary } from "../../lib/mediaAcquisition";
 import {
   getProfileByUserId,
   getViewerAuthUserId,
@@ -97,18 +133,68 @@ import {
 import {
   appendDmMessageCache,
   getDmMessagesCache,
-  isDmMessagesFresh,
   isDmMessagesUsable,
+  patchDmMessageCache,
   removeDmMessagesCache,
   setDmMessagesCache,
   DM_MESSAGES_FRESH_MS,
 } from "../../lib/dmMessagesCache";
 import {
+  applyMessageEditToList,
   dedupePrepend,
   mergeNewestPage,
   messageKey,
   tipFromMessages,
 } from "../../lib/dmMessageMerge";
+import {
+  decideFailedInitialListHandling,
+  inboxTipIsNewerThanThread,
+  readInboxLastMessageAt,
+  shouldSkipFocusNewestReconcile,
+  shouldSkipSoftNewestAfterFailedOpenRecovery,
+  threadTipCreatedAtFromMessages,
+} from "../../lib/dmThreadReconcile";
+import {
+  MESSAGE_REPLY_BACKEND_UNAVAILABLE,
+  MESSAGE_REPLY_SEND_ENABLED,
+  buildComposerReplyTarget,
+  copyableTextFromMessage,
+  findLoadedReplyParent,
+  messageHasReplyQuote,
+  messageSupportsReplyActions,
+  type ComposerReplyTarget,
+} from "../../lib/messages/messageReply";
+import {
+  MESSAGE_EDIT_BACKEND_UNAVAILABLE,
+  canShowMessageEditAction,
+  messageShowsEditedMarker,
+  type ComposerEditTarget,
+} from "../../lib/messages/messageEdit";
+import {
+  buildOptimisticGroupPinRow,
+  canShowMessagePinAction,
+  groupPinUserFacingError,
+  isPinnedMessageLoaded,
+  mergePinnedMessageRows,
+  PIN_MESSAGE_NOT_LOADED_COPY,
+  removePinnedMessageRow,
+} from "../../lib/messages/groupMessagePins";
+import {
+  groupPinWindowUserFacingError,
+  PIN_MESSAGE_WINDOW_BACK_TO_LATEST_COPY,
+  PIN_MESSAGE_WINDOW_JUMP_LOADING_COPY,
+  validateAvailablePinMessageWindow,
+} from "../../lib/messages/groupMessagePinWindow";
+import { decideLoadOlderCompletion } from "../../lib/messages/loadOlderPinWindowGuard";
+import { canShowMessageTextSizeAction } from "../../lib/messages/dmMessageTextSize";
+import DmMessageActionTarget from "../../components/messages/DmMessageActionTarget";
+import DmMessageActionsSheet from "../../components/messages/DmMessageActionsSheet";
+import DmGroupPinnedMessagesStrip from "../../components/messages/DmGroupPinnedMessagesStrip";
+import DmComposerReplyPreview from "../../components/messages/DmComposerReplyPreview";
+import DmComposerEditPreview from "../../components/messages/DmComposerEditPreview";
+import DmReplyQuote from "../../components/messages/DmReplyQuote";
+import { hapticImpactLight } from "../../lib/hapticsLight";
+import type { MenuAnchorRect } from "../../lib/messages/dmMessageActionMenuPosition";
 import {
   getDmConversationParticipantsCache,
   participantsEntryToMemberRows,
@@ -142,12 +228,11 @@ import { invalidateGroupUpSourceList } from "../../lib/groupUpSourceListCache";
 import {
   emitConversationPreviewPatch,
   emitInboxRequestPromoted,
+  subscribeConversationPreviewPatches,
 } from "../../lib/conversationPreviewEvents";
 import { logDmRealtime } from "../../lib/messagesRealtimeDebug";
-import {
-  useDirectConversationRealtime,
-  isThreadRealtimeHealthy,
-} from "../../hooks/useDirectConversationRealtime";
+import { useDirectConversationRealtime } from "../../hooks/useDirectConversationRealtime";
+import { watchConversationMembersRealtime } from "../../lib/conversationMembersRealtimeAuth";
 import { supabase } from "../../lib/supabaseClient";
 import { getErrorMessage } from "../../lib/errorHandling";
 import { MESSAGES_TAB_REFRESH_EVENT } from "../../lib/homeRefreshEvents";
@@ -162,6 +247,8 @@ import { profileByUsername } from "../../router/Paths";
 
 const DM_CONTENT_SWIPE_EXCLUDE_SELECTOR = [
   "[data-no-overlay-swipe]",
+  "[data-dm-image-bubble]",
+  "img[alt='Photo']",
   "[data-mention-row]",
   "a[href]",
   "button",
@@ -202,6 +289,7 @@ type OtherProfile = {
   username: string | null;
   display_name: string | null;
   avatar_url: string | null;
+  echo_preset: string | null;
 };
 
 type LocationState = {
@@ -210,6 +298,8 @@ type LocationState = {
   otherDisplayName?: string;
   otherUsername?: string;
   otherAvatarUrl?: string;
+  /** Instant direct Echo seed from inbox (optional). */
+  otherEchoPreset?: string | null;
   memberCount?: number;
   groupTitle?: string;
   /** Instant group avatar stack seed from inbox (camelCase). */
@@ -230,7 +320,7 @@ function rpcLikeMessage(error: unknown, fallback: string): string {
 }
 
 function isQualifyingMessageKind(kind: MessageKind | string): boolean {
-  return kind === "text" || kind === "shared_post";
+  return kind === "text" || kind === "shared_post" || kind === "image";
 }
 
 function unlockMessagingAccess(
@@ -306,6 +396,9 @@ function partnerFirstName(profile: OtherProfile | null): string {
 }
 
 function inboxPreviewFromMessage(m: MessageRow): string {
+  if (m.message_kind === "image") {
+    return isDmImageExpired(m, Date.now()) ? "Photo expired" : "Photo";
+  }
   if (m.message_kind === "match_context") {
     return (m.body ?? "").trim().slice(0, 200) || "Match";
   }
@@ -328,7 +421,7 @@ function inboxPreviewFromMessage(m: MessageRow): string {
 
 /** Mine/other text bubble chrome — shared by plain text and shared_post notes. */
 function dmTextBubbleClass(mine: boolean): string {
-  return `min-w-0 rounded-[1.15rem] px-3.5 py-2.5 text-[15px] leading-snug shadow-sm ${
+  return `min-w-0 rounded-[1.15rem] px-3.5 py-2.5 text-[length:var(--dm-bubble-font-size,14px)] leading-snug shadow-sm ${
     mine
       ? "bg-gradient-to-br from-amber-100/95 via-yellow-50/98 to-amber-50/88 text-neutral-900/[0.91] ring-1 ring-amber-200/55 app-dark:from-amber-300/34 app-dark:via-amber-400/22 app-dark:to-amber-500/26 app-dark:text-[var(--text)]/[0.94] app-dark:ring-amber-400/22"
       : "bg-[color-mix(in_oklab,var(--surface-2)_84%,var(--bg))] text-[var(--text)]/88 ring-1 ring-black/[0.04] app-dark:bg-[color-mix(in_oklab,var(--surface-2)_56%,var(--bg))] app-dark:text-[var(--text)]/92 app-dark:ring-white/[0.08]"
@@ -346,7 +439,7 @@ function duoCommentBubbleClass(mine: boolean): string {
 
 /** Border only. Opaque underpaint stops the gradient from tinting the fill. */
 const duoCommentFrameClass =
-  "rounded-[calc(1.15rem+1.5px)] bg-[linear-gradient(115deg,#f97316_0%,#eab308_20%,#22c55e_40%,#22d3ee_60%,#3b82f6_80%,#a855f7_100%)] p-[1.5px]";
+  "min-w-0 max-w-full rounded-[calc(1.15rem+1.5px)] bg-[linear-gradient(115deg,#f97316_0%,#eab308_20%,#22c55e_40%,#22d3ee_60%,#3b82f6_80%,#a855f7_100%)] p-[1.5px]";
 
 function sharedPostNote(body: string): string | null {
   const note = body.trim();
@@ -476,6 +569,7 @@ function conversationMemberToMentionParticipant(
     username: m.username,
     display_name: m.display_name,
     avatar_url: m.avatar_url,
+    ...(m.echo_preset !== undefined ? { echo_preset: m.echo_preset } : {}),
   };
 }
 
@@ -494,7 +588,7 @@ function sanitizeRouteMemberPreview(
           ? o.user_id.trim()
           : "";
     if (!userId) continue;
-    out.push({
+    const member: GroupMemberAvatarStackMember = {
       userId,
       avatarUrl:
         typeof o.avatarUrl === "string"
@@ -510,7 +604,19 @@ function sanitizeRouteMemberPreview(
             : null,
       username:
         typeof o.username === "string" ? o.username : null,
-    });
+    };
+    if ("echoPreset" in o) {
+      const echo = o.echoPreset;
+      if (typeof echo === "string" || echo === null) {
+        member.echoPreset = echo;
+      }
+    } else if ("echo_preset" in o) {
+      const echo = o.echo_preset;
+      if (typeof echo === "string" || echo === null) {
+        member.echoPreset = echo;
+      }
+    }
+    out.push(member);
     if (out.length >= 3) break;
   }
   return out;
@@ -528,6 +634,15 @@ export default function DirectMessagePage() {
   const routeOtherDisplayName = locationState?.otherDisplayName?.trim() || null;
   const routeOtherUsername = locationState?.otherUsername?.trim() || null;
   const routeOtherAvatarUrl = locationState?.otherAvatarUrl?.trim() || null;
+  const routeOtherEchoPreset =
+    locationState &&
+    Object.prototype.hasOwnProperty.call(locationState, "otherEchoPreset")
+      ? typeof locationState.otherEchoPreset === "string"
+        ? locationState.otherEchoPreset
+        : locationState.otherEchoPreset === null
+          ? null
+          : undefined
+      : undefined;
   const routeMemberCount =
     typeof locationState?.memberCount === "number" &&
     Number.isFinite(locationState.memberCount)
@@ -590,7 +705,12 @@ export default function DirectMessagePage() {
   );
   const [otherProfile, setOtherProfile] = useState<OtherProfile | null>(() => {
     if (!routeOtherUserId) return null;
-    if (!routeOtherDisplayName && !routeOtherUsername && !routeOtherAvatarUrl) {
+    if (
+      !routeOtherDisplayName &&
+      !routeOtherUsername &&
+      !routeOtherAvatarUrl &&
+      routeOtherEchoPreset === undefined
+    ) {
       return null;
     }
     return {
@@ -598,6 +718,8 @@ export default function DirectMessagePage() {
       username: routeOtherUsername,
       display_name: routeOtherDisplayName,
       avatar_url: routeOtherAvatarUrl,
+      echo_preset:
+        routeOtherEchoPreset !== undefined ? routeOtherEchoPreset : null,
     };
   });
   const [messages, setMessages] = useState<MessageRow[]>([]);
@@ -605,18 +727,128 @@ export default function DirectMessagePage() {
     useSharedPostResolution(conversationId);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  /** M8.2B — Non-blocking refresh failure while cached messages stay visible. */
+  const [newestRefreshError, setNewestRefreshError] = useState<string | null>(
+    null
+  );
   const [draft, setDraft] = useState("");
   const [composerCaret, setComposerCaret] = useState(0);
+  /** M4.4: one active edit target for the shared DM/group composer. */
+  const [editTarget, setEditTarget] = useState<ComposerEditTarget | null>(null);
+  const [editSaving, setEditSaving] = useState(false);
+  /** M3.3: one active reply target for the shared DM/group composer. */
+  const [replyTarget, setReplyTarget] = useState<ComposerReplyTarget | null>(
+    null
+  );
+  /** M3.4.1: at most one floating message action menu. */
+  const [messageActions, setMessageActions] = useState<{
+    message: MessageRow;
+    senderLabel: string;
+    anchorRect: MenuAnchorRect;
+    align: "start" | "end";
+    scrollParent: HTMLElement | null;
+  } | null>(null);
+  /** M6.4A / M6.5A: full pin rows for open group (RPC list; no Realtime). */
+  const [groupPins, setGroupPins] = useState<GroupMessagePinRow[]>([]);
+  const [groupPinsExpanded, setGroupPinsExpanded] = useState(false);
+  const [pinActionBusy, setPinActionBusy] = useState(false);
+  const pinListGenRef = useRef(0);
+  const pinActionBusyRef = useRef(false);
+  /**
+   * M6.5B.4 — Anchored historical window mode (Option B).
+   * Replaces the rendered timeline with a validated RPC window; latest
+   * pagination state is held in latestTimelineSnapshotRef until restore.
+   */
+  const [pinWindowMode, setPinWindowMode] = useState<{
+    targetMessageId: string;
+    hasOlder: boolean;
+    hasNewer: boolean;
+  } | null>(null);
+  const pinWindowModeRef = useRef<typeof pinWindowMode>(null);
+  pinWindowModeRef.current = pinWindowMode;
+  const [pinWindowJumpLoading, setPinWindowJumpLoading] = useState(false);
+  const pinWindowLookupGenRef = useRef(0);
+  const pinWindowLookupInFlightRef = useRef(false);
+  const pendingPinJumpIdRef = useRef<string | null>(null);
+  const latestTimelineSnapshotRef = useRef<{
+    messages: MessageRow[];
+    hasMoreOlder: boolean;
+    olderCursor: MessageListCursor | null;
+  } | null>(null);
+  const hasMoreOlderRef = useRef(false);
+  const olderCursorRef = useRef<MessageListCursor | null>(null);
+  /** M6.6B — invalidate in-flight Load Older on chat switch / supersede. */
+  const loadOlderGenRef = useRef(0);
+  const pinnedMessageIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const p of groupPins) ids.add(p.message_id);
+    return ids;
+  }, [groupPins]);
+  const [highlightedMessageId, setHighlightedMessageId] = useState<
+    string | null
+  >(null);
+  const highlightClearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
   const [mentionSuggestionsDismissed, setMentionSuggestionsDismissed] =
     useState(false);
   const [sending, setSending] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [photoUi, setPhotoUi] = useState<{
+    clientMessageId: string;
+    previewUrl: string;
+    phase: "ready" | "sending" | "failed";
+    error: string | null;
+  } | null>(null);
+  const [photoPreparing, setPhotoPreparing] = useState(false);
+  /** M5.6A/B: one private fullscreen image viewer (DM + group). */
+  const [privateImageViewer, setPrivateImageViewer] = useState<{
+    messageId: string;
+    hintSrc: string;
+    image_expires_at: string | null;
+    image_expired_at: string | null;
+  } | null>(null);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const photoAttemptRef = useRef<{
+    clientMessageId: string;
+    blob: Blob;
+    contentType: "image/jpeg" | "image/webp";
+    previewUrl: string;
+    /** When true, preview URL was handed to privateImageCache — do not revoke. */
+    previewOwnedByCache: boolean;
+  } | null>(null);
+  const photoBusyRef = useRef(false);
+  /** Stable text idempotency key until that text send succeeds or draft body changes. */
+  const textClientMessageIdRef = useRef<string | null>(null);
+  const textAttemptBodyRef = useRef<string | null>(null);
+  const textAttemptReplyIdRef = useRef<string | null>(null);
+  const textBusyRef = useRef(false);
+  const replyTargetRef = useRef<ComposerReplyTarget | null>(null);
+  replyTargetRef.current = replyTarget;
+  const editTargetRef = useRef<ComposerEditTarget | null>(null);
+  editTargetRef.current = editTarget;
+  /** Draft text captured when entering edit mode — restored on Cancel. */
+  const draftBeforeEditRef = useRef<string | null>(null);
+  const editBusyRef = useRef(false);
+  /** Only genuine user scroll movement may flip stickiness to free. */
+  const userScrollIntentRef = useRef(false);
+  /** Ignore scroll events from programmatic pin / ResizeObserver adjustments. */
+  const programmaticScrollIgnoreUntilRef = useRef(0);
+  const touchScrollStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  const markProgrammaticScroll = useCallback(() => {
+    userScrollIntentRef.current = false;
+    programmaticScrollIgnoreUntilRef.current =
+      Date.now() + DM_PROGRAMMATIC_SCROLL_IGNORE_MS;
+  }, []);
   const [messagingAccess, setMessagingAccess] =
     useState<DirectMessagingAccess | null>(null);
   const [hasMoreOlder, setHasMoreOlder] = useState(false);
   const [olderCursor, setOlderCursor] = useState<MessageListCursor | null>(
     null
   );
+  hasMoreOlderRef.current = hasMoreOlder;
+  olderCursorRef.current = olderCursor;
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [loadOlderError, setLoadOlderError] = useState<string | null>(null);
   const [composerInputShape, setComposerInputShape] = useState<
@@ -636,6 +868,44 @@ export default function DirectMessagePage() {
     stickinessRef.current = mode;
     shouldPinBottomRef.current = mode === "pin_bottom";
   }, []);
+  /**
+   * M6.5B.4 / M8.2C — Leave anchored window, restore latest contiguous timeline,
+   * then soft-reconcile newest (covers tips missed while Realtime only patched
+   * the snapshot / inbox during the historical view).
+   */
+  const restoreLatestFromPinWindow = useCallback(() => {
+    // Invalidate in-flight pin lookups and Load Older before swapping timelines.
+    pinWindowLookupGenRef.current += 1;
+    pinWindowLookupInFlightRef.current = false;
+    pendingPinJumpIdRef.current = null;
+    setPinWindowJumpLoading(false);
+    loadOlderGenRef.current += 1;
+    pendingScrollRestoreRef.current = null;
+
+    const snap = latestTimelineSnapshotRef.current;
+    latestTimelineSnapshotRef.current = null;
+
+    // Eager exit so Realtime INSERT and reconcile see the latest timeline
+    // (state updates alone would leave pinWindowModeRef stale until render).
+    pinWindowModeRef.current = null;
+    setPinWindowMode(null);
+
+    if (snap) {
+      // Eager messagesRef so the immediate soft reconcile merges onto latest,
+      // not the historical window still painted until the next render.
+      messagesRef.current = snap.messages;
+      hasMoreOlderRef.current = snap.hasMoreOlder;
+      olderCursorRef.current = snap.olderCursor;
+      setMessages(snap.messages);
+      setHasMoreOlder(snap.hasMoreOlder);
+      setOlderCursor(snap.olderCursor);
+    }
+    setStickiness("pin_bottom");
+
+    // M8.2C — Existing soft reconcile path (tip-ahead / !syncOk / skip when synced).
+    // Do not force: synchronized snapshots skip the network.
+    reconcileNewestRef.current?.({ force: false });
+  }, [setStickiness]);
   const messagesRef = useRef<MessageRow[]>([]);
   messagesRef.current = messages;
   const messagingAccessRef = useRef<DirectMessagingAccess | null>(null);
@@ -645,6 +915,20 @@ export default function DirectMessagePage() {
   const lastMarkedTipRef = useRef<MessageListCursor | null>(null);
   const accessFetchedAtRef = useRef<number>(0);
   const focusMergeInFlightRef = useRef(false);
+  /** M1-0: newest-page listMessages succeeded for this open session (not Realtime health). */
+  const newestListSyncOkRef = useRef(false);
+  const lastSuccessfulNewestListAtRef = useRef(0);
+  const focusMergeGenerationRef = useRef(0);
+  const pendingForceReconcileRef = useRef(false);
+  /**
+   * M8.2B — Initial listMessages failed with usable cache; one auto recovery
+   * is allowed for this open cycle (via post-open soft reconcile).
+   */
+  const failedOpenNewestNeedsRecoveryRef = useRef(false);
+  const openNewestAutoRecoveryDoneRef = useRef(false);
+  const reconcileNewestRef = useRef<(opts?: { force?: boolean }) => void>(
+    () => {}
+  );
   const viewerUserIdRef = useRef<string | null>(null);
   viewerUserIdRef.current = viewerUserId;
   const draftTextareaRef = useRef<HTMLTextAreaElement>(null);
@@ -818,10 +1102,16 @@ export default function DirectMessagePage() {
 
   useEffect(() => {
     setSourceContextExpanded(false);
+    setGroupPinsExpanded(false);
   }, [conversationId]);
 
+  const headerDockNeedsExtraMeasure =
+    isGroup &&
+    !membershipInactive &&
+    (!!groupUpSourceContext || groupPins.length > 0);
+
   useEffect(() => {
-    if (!groupUpSourceContext) {
+    if (!headerDockNeedsExtraMeasure) {
       setHeaderDockHeightPx(0);
       return;
     }
@@ -835,14 +1125,18 @@ export default function DirectMessagePage() {
     ro.observe(el);
     return () => ro.disconnect();
   }, [
+    headerDockNeedsExtraMeasure,
     groupUpSourceContext,
     sourceContextExpanded,
+    groupPinsExpanded,
+    groupPins.length,
     isGroup,
     groupTitle,
     notificationsMuted,
+    membershipInactive,
   ]);
 
-  const planSourceContextExtraPx = groupUpSourceContext
+  const planSourceContextExtraPx = headerDockNeedsExtraMeasure
     ? Math.max(
         0,
         Math.ceil(headerDockHeightPx - INVITE_THREAD_SCROLL_PAD_TOP_PX)
@@ -871,18 +1165,60 @@ export default function DirectMessagePage() {
       composerInputShape,
       hasMoreOlder,
       planSourceContextExtraPx,
+      photoUi?.phase ?? null,
+      photoUi?.previewUrl ?? null,
+      photoPreparing,
     ],
     scrollPadTopExtraPx: planSourceContextExtraPx,
     scrollPadBottomFallbackPx: DM_SCROLL_PAD_BOTTOM_FALLBACK_PX,
     shouldPinBottomRef,
   });
 
-  // M3B: user scroll updates stickiness (T = NEAR_BOTTOM_THRESHOLD_PX).
+  // M3B: only meaningful user scroll movement updates stickiness (not touchstart alone).
   useEffect(() => {
     const el = scrollLayerRef.current;
     if (!el) return;
+    userScrollIntentRef.current = false;
+    touchScrollStartRef.current = null;
+
+    const onWheel = (event: WheelEvent) => {
+      if (wheelExceedsScrollIntent(event.deltaY, DM_USER_SCROLL_DELTA_PX)) {
+        userScrollIntentRef.current = true;
+      }
+    };
+    const onTouchStart = (event: TouchEvent) => {
+      const touch = event.touches[0];
+      if (!touch) return;
+      touchScrollStartRef.current = { x: touch.clientX, y: touch.clientY };
+    };
+    const onTouchMove = (event: TouchEvent) => {
+      const start = touchScrollStartRef.current;
+      const touch = event.touches[0];
+      if (!start || !touch) return;
+      if (
+        movementExceedsScrollIntent(
+          touch.clientX - start.x,
+          touch.clientY - start.y,
+          DM_USER_SCROLL_DELTA_PX
+        )
+      ) {
+        userScrollIntentRef.current = true;
+      }
+    };
+    const onTouchEnd = () => {
+      touchScrollStartRef.current = null;
+    };
     const onScroll = () => {
       if (stickinessRef.current === "pin_anchor") return;
+      if (
+        shouldIgnoreProgrammaticScroll(
+          Date.now(),
+          programmaticScrollIgnoreUntilRef.current
+        )
+      ) {
+        return;
+      }
+      if (!userScrollIntentRef.current) return;
       const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
       if (distance > NEAR_BOTTOM_THRESHOLD_PX) {
         setStickiness("free");
@@ -890,8 +1226,18 @@ export default function DirectMessagePage() {
         setStickiness("pin_bottom");
       }
     };
+    el.addEventListener("wheel", onWheel, { passive: true });
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchmove", onTouchMove, { passive: true });
+    el.addEventListener("touchend", onTouchEnd, { passive: true });
+    el.addEventListener("touchcancel", onTouchEnd, { passive: true });
     el.addEventListener("scroll", onScroll, { passive: true });
     return () => {
+      el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("touchcancel", onTouchEnd);
       el.removeEventListener("scroll", onScroll);
     };
   }, [scrollLayerRef, conversationId, setStickiness]);
@@ -909,13 +1255,14 @@ export default function DirectMessagePage() {
       if (stickinessRef.current !== "pin_bottom") return;
       const el = scrollLayerRef.current;
       if (!el) return;
+      markProgrammaticScroll();
       el.scrollTop += delta;
     });
     ro.observe(content);
     return () => {
       ro.disconnect();
     };
-  }, [scrollLayerRef, conversationId, loading, loadError]);
+  }, [scrollLayerRef, conversationId, loading, loadError, markProgrammaticScroll]);
 
   const dismissConversation = useCallback(() => {
     dismissConversationOverlay(navigate, location.state);
@@ -987,6 +1334,8 @@ export default function DirectMessagePage() {
     leaveConfirmOpen ||
     dissolveConfirmOpen ||
     !!removeTarget ||
+    !!messageActions ||
+    !!privateImageViewer ||
     showGroupMentionSuggestions;
 
   const { overlayMotionStyle, edgeStripProps, playAnimatedDismiss } =
@@ -1004,6 +1353,25 @@ export default function DirectMessagePage() {
   useEffect(() => {
     return subscribeAndroidHardwareBack(() => {
       if (blurActiveEditableFirst()) return;
+      // M5.6A: close private image viewer before conversation dismiss.
+      if (privateImageViewer) {
+        setPrivateImageViewer(null);
+        return;
+      }
+      if (messageActions) {
+        setMessageActions(null);
+        return;
+      }
+      if (editTargetRef.current) {
+        const restored = draftBeforeEditRef.current;
+        draftBeforeEditRef.current = null;
+        setEditTarget(null);
+        setEditSaving(false);
+        editBusyRef.current = false;
+        setDraft(restored ?? "");
+        setSubmitError(null);
+        return;
+      }
       if (removeTarget) {
         setRemoveTarget(null);
         return;
@@ -1035,8 +1403,10 @@ export default function DirectMessagePage() {
     addPeopleOpen,
     dissolveConfirmOpen,
     leaveConfirmOpen,
+    messageActions,
     peopleSheetOpen,
     playAnimatedDismiss,
+    privateImageViewer,
     removeTarget,
     settingsSheetOpen,
   ]);
@@ -1121,7 +1491,7 @@ export default function DirectMessagePage() {
         !!viewerUserId && incoming.sender_user_id === viewerUserId;
       const qualifying = isQualifyingMessageKind(incoming.message_kind);
 
-      const already = messagesRef.current.some(
+      const alreadyInView = messagesRef.current.some(
         (m) =>
           m.id === incoming.id ||
           m.client_message_id === incoming.client_message_id ||
@@ -1138,7 +1508,45 @@ export default function DirectMessagePage() {
         }
       }
 
-      if (already) return;
+      // M6.5B.4: while viewing a disjoint pin window, keep tip inserts on the
+      // restored latest snapshot + cache only — never fake continuity in-view.
+      if (pinWindowModeRef.current) {
+        const snap = latestTimelineSnapshotRef.current;
+        if (snap) {
+          const alreadyInSnap = snap.messages.some(
+            (m) =>
+              m.id === incoming.id ||
+              m.client_message_id === incoming.client_message_id ||
+              messageKey(m) === messageKey(incoming)
+          );
+          if (!alreadyInSnap) {
+            latestTimelineSnapshotRef.current = {
+              ...snap,
+              messages: [...snap.messages, incoming],
+            };
+          }
+        }
+        appendDmMessageCache(
+          viewerUserIdRef.current ?? "",
+          conversationId,
+          incoming
+        );
+        patchInboxPreviewFromLiveMessage(incoming);
+        if (
+          incoming.message_kind === "shared_post" &&
+          incoming.reference_type === "post" &&
+          incoming.reference_id
+        ) {
+          void ensureSharedPostsResolved([incoming.reference_id]);
+        }
+        scheduleMarkRead({
+          created_at: incoming.created_at,
+          id: incoming.id,
+        });
+        return;
+      }
+
+      if (alreadyInView) return;
 
       setMessages((prev) => {
         if (
@@ -1191,11 +1599,70 @@ export default function DirectMessagePage() {
     ]
   );
 
+  /**
+   * M4.3 — Realtime UPDATE: patch body/edited_at in place.
+   * Never append, reorder, bump unread, mark-read, or scroll.
+   * Tip-only inbox preview refresh keeps last_message_at unchanged.
+   */
+  const handleRealtimeUpdate = useCallback(
+    (incoming: MessageRow) => {
+      if (incoming.conversation_id !== conversationId) return;
+      if (!(incoming.id ?? "").trim()) return;
+
+      const tipSource = pinWindowModeRef.current
+        ? latestTimelineSnapshotRef.current?.messages ?? messagesRef.current
+        : messagesRef.current;
+      const tip = tipFromMessages(tipSource);
+      const isTip = !!tip && tip.id === incoming.id;
+
+      setMessages((prev) => {
+        const { messages, patched } = applyMessageEditToList(prev, incoming);
+        return patched ? messages : prev;
+      });
+
+      if (pinWindowModeRef.current && latestTimelineSnapshotRef.current) {
+        const { messages: snapNext, patched } = applyMessageEditToList(
+          latestTimelineSnapshotRef.current.messages,
+          incoming
+        );
+        if (patched) {
+          latestTimelineSnapshotRef.current = {
+            ...latestTimelineSnapshotRef.current,
+            messages: snapNext,
+          };
+        }
+      }
+
+      patchDmMessageCache(
+        viewerUserIdRef.current ?? "",
+        conversationId,
+        incoming
+      );
+
+      if (!isTip) return;
+
+      const viewer = viewerUserIdRef.current;
+      if (!viewer) return;
+      const preview = inboxPreviewFromMessage(incoming);
+      // Preview only — do not change last_message_at / sender / unread.
+      patchDmInboxConversationSummary(viewer, incoming.conversation_id, {
+        last_message_preview: preview,
+      });
+      emitConversationPreviewPatch({
+        conversationId: incoming.conversation_id,
+        preview,
+        // Omit lastMessageAt / senderUserId so inbox preserves sort + sender.
+      });
+    },
+    [conversationId]
+  );
+
   useDirectConversationRealtime({
     conversationId,
     enabled:
       !!conversationId && !loading && !loadError && !membershipInactive,
     onInsert: handleRealtimeInsert,
+    onUpdate: handleRealtimeUpdate,
     onStatus: (status) => {
       threadChannelHealthyRef.current = status === "SUBSCRIBED";
     },
@@ -1216,39 +1683,46 @@ export default function DirectMessagePage() {
       return;
     }
 
-    const channel = supabase
-      .channel(`dm-membership:${id}:${me}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "conversation_members",
-          filter: `user_id=eq.${me}`,
-        },
-        (payload) => {
-          const row = payload.new as {
-            conversation_id?: string;
-            left_at?: string | null;
-          };
-          if (row.conversation_id !== id) return;
-          if (row.left_at == null) return;
-          setMembershipInactive(true);
-          setPeopleSheetOpen(false);
-          setPeopleManageMode(false);
-          setSettingsSheetOpen(false);
-          setAddPeopleOpen(false);
-          setLeaveConfirmOpen(false);
-          setDissolveConfirmOpen(false);
-          setRemoveTarget(null);
-          toast("You are no longer in this group");
-          playAnimatedDismiss();
-        }
-      )
-      .subscribe();
+    let cancelled = false;
+    const stop = watchConversationMembersRealtime({
+      expectedUserId: me,
+      isCurrent: () => !cancelled && (viewerUserId ?? "").trim() === me,
+      subscribe: () =>
+        supabase
+          .channel(`dm-membership:${id}:${me}`)
+          .on(
+            "postgres_changes",
+            {
+              event: "UPDATE",
+              schema: "public",
+              table: "conversation_members",
+              filter: `user_id=eq.${me}`,
+            },
+            (payload) => {
+              const row = payload.new as {
+                conversation_id?: string;
+                left_at?: string | null;
+              };
+              if (row.conversation_id !== id) return;
+              if (row.left_at == null) return;
+              setMembershipInactive(true);
+              setPeopleSheetOpen(false);
+              setPeopleManageMode(false);
+              setSettingsSheetOpen(false);
+              setAddPeopleOpen(false);
+              setLeaveConfirmOpen(false);
+              setDissolveConfirmOpen(false);
+              setRemoveTarget(null);
+              toast("You are no longer in this group");
+              playAnimatedDismiss();
+            }
+          )
+          .subscribe(),
+    });
 
     return () => {
-      void supabase.removeChannel(channel);
+      cancelled = true;
+      stop();
     };
   }, [
     viewerUserId,
@@ -1269,10 +1743,13 @@ export default function DirectMessagePage() {
     }
 
     let cancelled = false;
+    /** M8.2B — Track whether this open painted usable cache before list settles. */
+    let paintedFromCache = false;
 
     (async () => {
       setLoading(true);
       setLoadError(null);
+      setNewestRefreshError(null);
       setLoadOlderError(null);
       setMembershipInactive(false);
       setPeopleSheetOpen(false);
@@ -1286,6 +1763,13 @@ export default function DirectMessagePage() {
       setConversationKind(routeKind);
       setMessagingAccess(null);
       accessFetchedAtRef.current = 0;
+      newestListSyncOkRef.current = false;
+      lastSuccessfulNewestListAtRef.current = 0;
+      focusMergeGenerationRef.current += 1;
+      pendingForceReconcileRef.current = false;
+      failedOpenNewestNeedsRecoveryRef.current = false;
+      openNewestAutoRecoveryDoneRef.current = false;
+      setNewestRefreshError(null);
       lastMarkedTipRef.current = null;
       countedQualifyingIdsRef.current = new Set();
       setGroupTitle(routeGroupTitle);
@@ -1297,6 +1781,41 @@ export default function DirectMessagePage() {
       setStickiness("pin_bottom");
       pendingScrollRestoreRef.current = null;
       setComposerCaret(0);
+      setReplyTarget(null);
+      // Exit edit mode safely on conversation switch; restore unsent draft.
+      if (editTargetRef.current) {
+        const restored = draftBeforeEditRef.current;
+        draftBeforeEditRef.current = null;
+        setEditTarget(null);
+        setEditSaving(false);
+        editBusyRef.current = false;
+        setDraft(restored ?? "");
+      } else {
+        draftBeforeEditRef.current = null;
+        setEditTarget(null);
+        setEditSaving(false);
+        editBusyRef.current = false;
+      }
+      setMessageActions(null);
+      pinListGenRef.current += 1;
+      pinActionBusyRef.current = false;
+      setPinActionBusy(false);
+      setGroupPins([]);
+      setGroupPinsExpanded(false);
+      pinWindowLookupGenRef.current += 1;
+      pinWindowLookupInFlightRef.current = false;
+      pendingPinJumpIdRef.current = null;
+      latestTimelineSnapshotRef.current = null;
+      setPinWindowMode(null);
+      setPinWindowJumpLoading(false);
+      loadOlderGenRef.current += 1;
+      setLoadingOlder(false);
+      setHighlightedMessageId(null);
+      if (highlightClearTimerRef.current) {
+        clearTimeout(highlightClearTimerRef.current);
+        highlightClearTimerRef.current = null;
+      }
+      textAttemptReplyIdRef.current = null;
       setMentionSuggestionsDismissed(false);
       pendingCaretAfterMentionRef.current = null;
       prevMentionAtIndexRef.current = null;
@@ -1414,6 +1933,7 @@ export default function DirectMessagePage() {
         const cached = getDmMessagesCache(viewer, conversationId);
         const hasCachedMessages = !!(cached && cached.messages.length > 0);
         if (hasCachedMessages && cached) {
+          paintedFromCache = true;
           setMessages(cached.messages);
           setHasMoreOlder(cached.hasMoreOlder);
           setOlderCursor(cached.olderCursor);
@@ -1491,10 +2011,18 @@ export default function DirectMessagePage() {
 
           if (listResult.error || !listResult.data) {
             // Keep painted cache; do not advance read on failed newest-page fetch.
-            if (!hasCachedMessages) {
+            newestListSyncOkRef.current = false;
+            const failureMode = decideFailedInitialListHandling(
+              hasCachedMessages
+            );
+            if (failureMode === "blocking_load_error") {
               setLoadError(
                 rpcLikeMessage(listResult.error, "Could not load messages.")
               );
+            } else {
+              // M8.2B — Preserve cache; one post-open soft recovery will run.
+              failedOpenNewestNeedsRecoveryRef.current = true;
+              openNewestAutoRecoveryDoneRef.current = false;
             }
             setLoading(false);
             return;
@@ -1526,6 +2054,8 @@ export default function DirectMessagePage() {
               listResult.data.next_cursor
             );
           }
+          newestListSyncOkRef.current = true;
+          lastSuccessfulNewestListAtRef.current = Date.now();
           void ensureSharedPostsResolved(
             collectSharedPostReferenceIds(chronological)
           );
@@ -1561,7 +2091,12 @@ export default function DirectMessagePage() {
         const seedComplete =
           !!routeOtherUserId &&
           routeOtherUserId === resolvedOther &&
-          !!(routeOtherDisplayName || routeOtherUsername || routeOtherAvatarUrl);
+          !!(
+            routeOtherDisplayName ||
+            routeOtherUsername ||
+            routeOtherAvatarUrl ||
+            routeOtherEchoPreset !== undefined
+          );
 
         if (seedComplete) {
           setOtherProfile({
@@ -1569,6 +2104,10 @@ export default function DirectMessagePage() {
             username: routeOtherUsername,
             display_name: routeOtherDisplayName,
             avatar_url: routeOtherAvatarUrl,
+            echo_preset:
+              routeOtherEchoPreset !== undefined
+                ? routeOtherEchoPreset
+                : null,
           });
         }
 
@@ -1587,13 +2126,20 @@ export default function DirectMessagePage() {
         const listOk = !listResult.error && !!listResult.data;
         if (!listOk) {
           // Keep painted cache; do not advance read on failed newest-page fetch.
-          if (!hasCachedMessages) {
+          newestListSyncOkRef.current = false;
+          const failureMode = decideFailedInitialListHandling(
+            hasCachedMessages
+          );
+          if (failureMode === "blocking_load_error") {
             setLoadError(
               rpcLikeMessage(listResult.error, "Could not load messages.")
             );
             setLoading(false);
             return;
           }
+          // M8.2B — Preserve cache; one post-open soft recovery will run.
+          failedOpenNewestNeedsRecoveryRef.current = true;
+          openNewestAutoRecoveryDoneRef.current = false;
         } else {
           const chronological = [...listResult.data!.messages].reverse();
           if (silentMerge && cached) {
@@ -1621,6 +2167,8 @@ export default function DirectMessagePage() {
               listResult.data!.next_cursor
             );
           }
+          newestListSyncOkRef.current = true;
+          lastSuccessfulNewestListAtRef.current = Date.now();
           void ensureSharedPostsResolved(
             collectSharedPostReferenceIds(chronological)
           );
@@ -1644,6 +2192,7 @@ export default function DirectMessagePage() {
               username: profile.username,
               display_name: profile.display_name,
               avatar_url: profile.avatar_url,
+              echo_preset: profile.echo_preset ?? null,
             });
           } else {
             setOtherProfile((prev) =>
@@ -1654,13 +2203,29 @@ export default function DirectMessagePage() {
                     username: null,
                     display_name: null,
                     avatar_url: null,
+                    echo_preset: null,
                   }
             );
           }
         }
       } catch (e) {
         if (!cancelled) {
-          setLoadError(rpcLikeMessage(e, "Could not open conversation."));
+          const hasVisibleCache =
+            paintedFromCache || messagesRef.current.length > 0;
+          if (
+            decideFailedInitialListHandling(hasVisibleCache) ===
+            "preserve_cache_and_recover"
+          ) {
+            // M8.2B — Do not hide cached timeline behind blocking loadError.
+            newestListSyncOkRef.current = false;
+            failedOpenNewestNeedsRecoveryRef.current = true;
+            openNewestAutoRecoveryDoneRef.current = false;
+            setNewestRefreshError(
+              rpcLikeMessage(e, "Could not refresh messages.")
+            );
+          } else {
+            setLoadError(rpcLikeMessage(e, "Could not open conversation."));
+          }
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -1676,6 +2241,7 @@ export default function DirectMessagePage() {
     routeOtherDisplayName,
     routeOtherUsername,
     routeOtherAvatarUrl,
+    routeOtherEchoPreset,
     routeMemberCount,
     routeGroupTitle,
     routeKind,
@@ -1686,6 +2252,7 @@ export default function DirectMessagePage() {
   ]);
 
   // Mounted focus/reconnect: merge newest page; preserve older loaded pages.
+  // M1-0: skip only after confirmed list sync + tip covered — never SUBSCRIBED alone.
   useEffect(() => {
     if (!conversationId || loading || loadError || membershipInactive) return;
 
@@ -1693,33 +2260,73 @@ export default function DirectMessagePage() {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") {
         return;
       }
-      if (focusMergeInFlightRef.current) return;
+      // M6.5B.4: do not merge newest page into a disjoint pin window view.
+      if (pinWindowModeRef.current) return;
+      const force = opts?.force === true;
+      if (focusMergeInFlightRef.current) {
+        if (force) pendingForceReconcileRef.current = true;
+        return;
+      }
 
       const viewer = viewerUserIdRef.current;
-      const cached = viewer
-        ? getDmMessagesCache(viewer, conversationId)
-        : null;
-      const force = opts?.force === true;
-      const threadHealthy =
-        threadChannelHealthyRef.current ||
-        isThreadRealtimeHealthy(conversationId);
+      const inboxLastMessageAt = readInboxLastMessageAt(
+        viewer,
+        conversationId,
+        getDmInboxCache
+      );
+      const threadTipCreatedAt = threadTipCreatedAtFromMessages(
+        messagesRef.current
+      );
+      const tipAhead = inboxTipIsNewerThanThread({
+        inboxLastMessageAt,
+        threadTipCreatedAt,
+      });
+      const now = Date.now();
+
+      // M8.2B — After one failed-open auto recovery, do not soft-hammer the network.
       if (
-        !force &&
-        cached &&
-        isDmMessagesFresh(cached) &&
-        threadHealthy
+        shouldSkipSoftNewestAfterFailedOpenRecovery({
+          force,
+          tipAhead,
+          autoRecoveryDone: openNewestAutoRecoveryDoneRef.current,
+          failedOpenNeedsRecovery: failedOpenNewestNeedsRecoveryRef.current,
+          syncOk: newestListSyncOkRef.current,
+          lastSuccessfulFetchAt: lastSuccessfulNewestListAtRef.current,
+          now,
+          freshMs: DM_MESSAGES_FRESH_MS,
+        })
       ) {
         return;
       }
-      if (force || !threadHealthy) {
-        logDmRealtime("thread-reconcile", {
-          conversationId,
-          realtime_gap: !threadHealthy,
-          forceMerge: true,
-        });
+
+      if (
+        shouldSkipFocusNewestReconcile({
+          force,
+          syncOk: newestListSyncOkRef.current,
+          lastSuccessfulFetchAt: lastSuccessfulNewestListAtRef.current,
+          now,
+          freshMs: DM_MESSAGES_FRESH_MS,
+          inboxLastMessageAt,
+          threadTipCreatedAt,
+        })
+      ) {
+        return;
       }
 
+      const recoveringFailedOpen =
+        failedOpenNewestNeedsRecoveryRef.current && !force;
+
+      logDmRealtime("thread-reconcile", {
+        conversationId,
+        tip_ahead: tipAhead,
+        sync_ok: newestListSyncOkRef.current,
+        channel_subscribed: threadChannelHealthyRef.current,
+        forceMerge: force || tipAhead || !newestListSyncOkRef.current,
+        failed_open_recovery: failedOpenNewestNeedsRecoveryRef.current,
+      });
+
       focusMergeInFlightRef.current = true;
+      const generation = ++focusMergeGenerationRef.current;
       try {
         const shouldRepinAfterMerge =
           stickinessRef.current === "pin_bottom";
@@ -1733,16 +2340,46 @@ export default function DirectMessagePage() {
             : null;
 
         const { data, error } = await listMessages(conversationId);
+        if (generation !== focusMergeGenerationRef.current) {
+          return;
+        }
+        // M6.6B: same class of race as Load Older — do not merge newest into
+        // an anchored pin window (or overwrite its rendered timeline).
+        if (pinWindowModeRef.current) {
+          return;
+        }
         if (error || !data) {
+          newestListSyncOkRef.current = false;
+          // M8.2B — Bound automatic recovery after a definitive failed attempt.
+          if (recoveringFailedOpen) {
+            openNewestAutoRecoveryDoneRef.current = true;
+          }
+          if (failedOpenNewestNeedsRecoveryRef.current) {
+            setNewestRefreshError(
+              rpcLikeMessage(error, "Could not refresh messages.")
+            );
+          }
           if (accessPromise) {
             const accessResult = await accessPromise;
-            if (!accessResult.error && accessResult.data) {
+            if (
+              generation === focusMergeGenerationRef.current &&
+              !accessResult.error &&
+              accessResult.data
+            ) {
               setMessagingAccess(accessResult.data);
               accessFetchedAtRef.current = Date.now();
             }
           }
           return;
         }
+
+        newestListSyncOkRef.current = true;
+        lastSuccessfulNewestListAtRef.current = Date.now();
+        if (recoveringFailedOpen) {
+          openNewestAutoRecoveryDoneRef.current = true;
+        }
+        failedOpenNewestNeedsRecoveryRef.current = false;
+        setNewestRefreshError(null);
 
         const newestChronological = [...data.messages].reverse();
         setMessages((prev) => {
@@ -1772,14 +2409,29 @@ export default function DirectMessagePage() {
 
         if (accessPromise) {
           const accessResult = await accessPromise;
-          if (!accessResult.error && accessResult.data) {
+          if (
+            generation === focusMergeGenerationRef.current &&
+            !accessResult.error &&
+            accessResult.data
+          ) {
             setMessagingAccess(accessResult.data);
             accessFetchedAtRef.current = Date.now();
           }
         }
       } finally {
         focusMergeInFlightRef.current = false;
+        if (
+          pendingForceReconcileRef.current &&
+          generation === focusMergeGenerationRef.current
+        ) {
+          pendingForceReconcileRef.current = false;
+          void reconcile({ force: true });
+        }
       }
+    };
+
+    reconcileNewestRef.current = (opts) => {
+      void reconcile(opts);
     };
 
     const onFocus = () => {
@@ -1794,14 +2446,45 @@ export default function DirectMessagePage() {
         }
         return;
       }
-      void reconcile({ force: true });
+      // Same gate as focus — tip/syncOk decide; avoid refetch when already current.
+      void reconcile({ force: false });
     };
+
+    const unsubPreview = subscribeConversationPreviewPatches((patch) => {
+      if (patch.conversationId.trim() !== conversationId.trim()) return;
+      const tipAt = patch.lastMessageAt ?? null;
+      if (
+        !inboxTipIsNewerThanThread({
+          inboxLastMessageAt: tipAt,
+          threadTipCreatedAt: threadTipCreatedAtFromMessages(
+            messagesRef.current
+          ),
+        })
+      ) {
+        return;
+      }
+      void reconcile({ force: true });
+    });
 
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVisibilityChange);
+
+    // M8.2A / M8.2B — One soft post-open reconcile when this open cycle is ready.
+    // Covers tip-ahead during the Realtime-off loading gap and the single
+    // failed-open-with-cache recovery. Skip gate avoids redundant listMessages
+    // when already synced; no continuous retry loop.
+    void reconcile({ force: false });
+
     return () => {
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisibilityChange);
+      unsubPreview();
+      // Invalidate in-flight post-open / focus merges on unmount or re-arm.
+      focusMergeGenerationRef.current += 1;
+      pendingForceReconcileRef.current = false;
+      if (reconcileNewestRef.current) {
+        reconcileNewestRef.current = () => {};
+      }
     };
   }, [
     conversationId,
@@ -1834,13 +2517,23 @@ export default function DirectMessagePage() {
     setStickiness(pending.returnStickiness);
   }, [messages, scrollLayerRef, setStickiness]);
 
-  // M3B: pin bottom after initial load / cache paint when stickiness is pin_bottom.
+  // M3B: pin bottom after initial load / cache paint / newest-tip merge when pin_bottom.
   // messageId deep links are intentionally ignored for scroll (URL may remain).
+  const newestTipId =
+    messages.length > 0 ? messages[messages.length - 1]?.id ?? null : null;
   useLayoutEffect(() => {
     if (loading || loadError) return;
     if (stickinessRef.current !== "pin_bottom") return;
+    markProgrammaticScroll();
     scrollToBottomAfterSend();
-  }, [loading, loadError, conversationId, scrollToBottomAfterSend]);
+  }, [
+    loading,
+    loadError,
+    conversationId,
+    newestTipId,
+    scrollToBottomAfterSend,
+    markProgrammaticScroll,
+  ]);
 
   const handleLoadOlder = useCallback(async () => {
     if (
@@ -1848,11 +2541,15 @@ export default function DirectMessagePage() {
       !hasMoreOlder ||
       !olderCursor ||
       loadingOlder ||
-      loading
+      loading ||
+      pinWindowModeRef.current
     ) {
       return;
     }
 
+    const requestConversationId = conversationId;
+    const requestCursor = olderCursor;
+    const gen = ++loadOlderGenRef.current;
     setLoadingOlder(true);
     setLoadOlderError(null);
     try {
@@ -1869,10 +2566,28 @@ export default function DirectMessagePage() {
       }
 
       const { data, error } = await listMessages(
-        conversationId,
+        requestConversationId,
         20,
-        olderCursor
+        requestCursor
       );
+
+      // M6.6B: revalidate after await — never merge into an anchored pin window
+      // or write a contaminated page into dmMessagesCache.
+      const decision = decideLoadOlderCompletion({
+        requestConversationId,
+        activeConversationId: conversationId,
+        requestGeneration: gen,
+        activeGeneration: loadOlderGenRef.current,
+        pinWindowActive: !!pinWindowModeRef.current,
+      });
+      if (decision.action === "discard") {
+        // Drop pending Load Older scroll restore. Do not touch messages, cache,
+        // cursors, snapshot, or pin-window stickiness — gen bump / open effect
+        // / Back to latest own those.
+        pendingScrollRestoreRef.current = null;
+        return;
+      }
+
       if (error || !data) {
         pendingScrollRestoreRef.current = null;
         setStickiness(returnStickiness);
@@ -1889,7 +2604,7 @@ export default function DirectMessagePage() {
         if (viewer) {
           setDmMessagesCache(
             viewer,
-            conversationId,
+            requestConversationId,
             merged,
             data.has_more,
             data.next_cursor
@@ -1903,12 +2618,25 @@ export default function DirectMessagePage() {
       setHasMoreOlder(data.has_more);
       setOlderCursor(data.next_cursor);
     } catch (e) {
+      const decision = decideLoadOlderCompletion({
+        requestConversationId,
+        activeConversationId: conversationId,
+        requestGeneration: gen,
+        activeGeneration: loadOlderGenRef.current,
+        pinWindowActive: !!pinWindowModeRef.current,
+      });
+      if (decision.action === "discard") {
+        pendingScrollRestoreRef.current = null;
+        return;
+      }
       const pending = pendingScrollRestoreRef.current;
       pendingScrollRestoreRef.current = null;
       setStickiness(pending?.returnStickiness ?? "free");
       setLoadOlderError(rpcLikeMessage(e, "Could not load older messages."));
     } finally {
-      setLoadingOlder(false);
+      if (loadOlderGenRef.current === gen) {
+        setLoadingOlder(false);
+      }
     }
   }, [
     conversationId,
@@ -1926,30 +2654,789 @@ export default function DirectMessagePage() {
     conversationKind === "direct" &&
     messagingAccess != null &&
     !messagingAccess.can_send;
-  const sendDisabled =
-    sending ||
+  const photoSending = photoUi?.phase === "sending";
+  const photoNeedsReselect =
+    photoUi?.phase === "failed" &&
+    (photoUi.error?.includes("choose it again") ?? false);
+  const canSendPhoto = !!photoUi && !photoSending && !photoNeedsReselect;
+  const editSaveDisabled =
+    editSaving ||
     trimmedDraft.length === 0 ||
     !conversationId ||
     membershipInactive ||
-    accessBlocksSend;
+    !!loadError;
+  const sendDisabled = editTarget
+    ? editSaveDisabled
+    : sending ||
+      photoSending ||
+      photoPreparing ||
+      (!canSendPhoto && trimmedDraft.length === 0) ||
+      !conversationId ||
+      membershipInactive ||
+      accessBlocksSend;
 
-  const handleSend = useCallback(async () => {
-    if (sendDisabled || !conversationId || membershipInactive) return;
+  const releasePhotoAttempt = useCallback(() => {
+    const attempt = photoAttemptRef.current;
+    if (attempt && !attempt.previewOwnedByCache) {
+      try {
+        URL.revokeObjectURL(attempt.previewUrl);
+      } catch {
+        /* ignore */
+      }
+    }
+    photoAttemptRef.current = null;
+    setPhotoUi(null);
+  }, []);
+
+  const removeSelectedPhoto = useCallback(() => {
+    if (photoBusyRef.current || photoUi?.phase === "sending") return;
+    releasePhotoAttempt();
+    setSubmitError(null);
+  }, [photoUi?.phase, releasePhotoAttempt]);
+
+  const appendCommittedImage = useCallback(
+    (message: MessageRow, created: boolean) => {
+      if (pinWindowModeRef.current) {
+        restoreLatestFromPinWindow();
+      }
+      setMessages((prev) => {
+        if (
+          prev.some(
+            (m) =>
+              m.id === message.id ||
+              m.client_message_id === message.client_message_id
+          )
+        ) {
+          return prev;
+        }
+        return [...prev, message];
+      });
+      appendDmMessageCache(
+        viewerUserIdRef.current ?? "",
+        conversationId,
+        message
+      );
+      patchInboxPreviewFromLiveMessage(message);
+      if (created && message.message_kind === "image") {
+        const wasRequest = messagingAccessRef.current?.is_request === true;
+        if (
+          wasRequest &&
+          shouldPromoteRequestAfterReply({
+            wasRequest: true,
+            delivered: true,
+            messageKind: "image",
+          })
+        ) {
+          applyUnlockAccess();
+          const viewer = viewerUserIdRef.current;
+          if (viewer) {
+            patchDmInboxIsRequest(viewer, conversationId, false);
+            emitInboxRequestPromoted(conversationId);
+          }
+          window.dispatchEvent(new CustomEvent(MESSAGES_TAB_REFRESH_EVENT));
+        } else {
+          applyOwnQualifyingBump(message.id);
+        }
+      }
+      markProgrammaticScroll();
+      setStickiness("pin_bottom");
+      scrollToBottomAfterSend();
+      scheduleMarkRead({
+        created_at: message.created_at,
+        id: message.id,
+      });
+    },
+    [
+      conversationId,
+      restoreLatestFromPinWindow,
+      scrollToBottomAfterSend,
+      scheduleMarkRead,
+      applyOwnQualifyingBump,
+      applyUnlockAccess,
+      setStickiness,
+      patchInboxPreviewFromLiveMessage,
+      markProgrammaticScroll,
+    ]
+  );
+
+  const runPhotoSend = useCallback(async () => {
+    const attempt = photoAttemptRef.current;
+    if (!attempt || !conversationId || photoBusyRef.current || membershipInactive) {
+      return;
+    }
     if (accessBlocksSend) return;
+    photoBusyRef.current = true;
+    setPhotoUi({
+      clientMessageId: attempt.clientMessageId,
+      previewUrl: attempt.previewUrl,
+      phase: "sending",
+      error: null,
+    });
+    setSubmitError(null);
+    try {
+      const { data, error } = await sendDirectImageMessage({
+        conversationId,
+        clientMessageId: attempt.clientMessageId,
+        blob: attempt.blob,
+        contentType: attempt.contentType,
+      });
+      if (error || !data) {
+        const code = (error as { dmCode?: string } | null)?.dmCode ?? "";
+        if (isDmStrangerLimitError({ message: code })) {
+          const next = forceWaitingMessagingAccess(
+            messagingAccessRef.current,
+            conversationId
+          );
+          messagingAccessRef.current = next;
+          setMessagingAccess(next);
+        }
+        setPhotoUi({
+          clientMessageId: attempt.clientMessageId,
+          previewUrl: attempt.previewUrl,
+          phase: "failed",
+          error: rpcLikeMessage(error, "Could not send photo."),
+        });
+        return;
+      }
+      const viewer = viewerUserIdRef.current ?? "";
+      if (viewer) {
+        rememberDmSenderImagePreview(
+          viewer,
+          data.message.id,
+          attempt.blob,
+          attempt.previewUrl
+        );
+        attempt.previewOwnedByCache = true;
+      }
+      appendCommittedImage(data.message, data.created === true);
+      releasePhotoAttempt();
+    } catch (error) {
+      setPhotoUi({
+        clientMessageId: attempt.clientMessageId,
+        previewUrl: attempt.previewUrl,
+        phase: "failed",
+        error: rpcLikeMessage(error, "Could not send photo."),
+      });
+    } finally {
+      photoBusyRef.current = false;
+    }
+  }, [
+    accessBlocksSend,
+    appendCommittedImage,
+    conversationId,
+    membershipInactive,
+    releasePhotoAttempt,
+  ]);
 
+  const beginPhotoFile = useCallback(
+    async (file: File) => {
+      // M5.4A: same picker/upload path for DM + group; backend enforces membership.
+      if (
+        !conversationId ||
+        membershipInactive ||
+        accessBlocksSend ||
+        photoBusyRef.current ||
+        editTargetRef.current
+      ) {
+        return;
+      }
+      photoBusyRef.current = true;
+      setPhotoPreparing(true);
+      const rejected = dmImageAttachmentRejection(file);
+      if (rejected) {
+        photoBusyRef.current = false;
+        setPhotoPreparing(false);
+        setSubmitError(rejected);
+        return;
+      }
+      let prepared: Awaited<ReturnType<typeof prepareDmImageFile>>;
+      try {
+        // Extra frame so setPhotoPreparing(true) can paint before encode.
+        await yieldForDmImageUi();
+        prepared = await prepareDmImageFile(file);
+      } catch (error) {
+        photoBusyRef.current = false;
+        setPhotoPreparing(false);
+        const message = error instanceof Error ? error.message : "";
+        setSubmitError(
+          message === "DM_IMAGE_TOO_LARGE"
+            ? "This photo is too large to send."
+            : message === "Not a supported image file" ||
+                message.includes("Only a still photo")
+              ? "Only a still photo can be sent."
+              : message.includes("GIF")
+                ? message
+                : message.includes("HEIC") || message.includes("HEIF")
+                  ? "Couldn't read this HEIC photo on this device. Try a JPEG or PNG."
+                  : "Couldn't prepare that photo."
+        );
+        return;
+      }
+      if (photoAttemptRef.current) {
+        URL.revokeObjectURL(photoAttemptRef.current.previewUrl);
+      }
+      const previewUrl = URL.createObjectURL(prepared.blob);
+      const clientMessageId = createClientMessageId();
+      photoAttemptRef.current = {
+        clientMessageId,
+        blob: prepared.blob,
+        contentType: prepared.contentType,
+        previewUrl,
+        previewOwnedByCache: false,
+      };
+      setPhotoUi({
+        clientMessageId,
+        previewUrl,
+        phase: "ready",
+        error: null,
+      });
+      photoBusyRef.current = false;
+      setPhotoPreparing(false);
+    },
+    [accessBlocksSend, conversationId, membershipInactive]
+  );
+
+  const handlePickPhoto = useCallback(async () => {
+    if (
+      photoBusyRef.current ||
+      accessBlocksSend ||
+      membershipInactive ||
+      editTargetRef.current
+    ) {
+      return;
+    }
+    if (!isNativeApp()) {
+      photoInputRef.current?.click();
+      return;
+    }
+    try {
+      const picked = await pickImagesFromLibrary({ maxCount: 1 });
+      if (picked.failedCount > 0 && picked.files.length === 0) {
+        setSubmitError("Couldn't read that photo.");
+        return;
+      }
+      const file = picked.files[0];
+      if (file) await beginPhotoFile(file);
+    } catch (error) {
+      if (!isCameraUserCancellation(error)) {
+        setSubmitError("Couldn't open your photos.");
+      }
+    }
+  }, [accessBlocksSend, beginPhotoFile, membershipInactive]);
+
+  useEffect(() => {
+    const id = photoUi?.clientMessageId;
+    if (!id || !pendingPhotoResolved(messages, id)) return;
+    releasePhotoAttempt();
+  }, [messages, photoUi?.clientMessageId, releasePhotoAttempt]);
+
+  useEffect(() => {
+    return () => {
+      const attempt = photoAttemptRef.current;
+      if (attempt) URL.revokeObjectURL(attempt.previewUrl);
+    };
+  }, []);
+
+  useEffect(() => {
+    releasePhotoAttempt();
+    textClientMessageIdRef.current = null;
+    textAttemptBodyRef.current = null;
+    textAttemptReplyIdRef.current = null;
+    setPrivateImageViewer(null);
+  }, [conversationId, releasePhotoAttempt]);
+
+  // M5.4A: inactive/dissolved membership clears staged photo (never treat as sent).
+  useEffect(() => {
+    if (!membershipInactive) return;
+    if (photoBusyRef.current) return;
+    releasePhotoAttempt();
+  }, [membershipInactive, releasePhotoAttempt]);
+
+  const clearReplyTarget = useCallback(() => {
+    setReplyTarget(null);
+  }, []);
+
+  const cancelEditMessage = useCallback(() => {
+    const restored = draftBeforeEditRef.current;
+    draftBeforeEditRef.current = null;
+    setEditTarget(null);
+    setEditSaving(false);
+    editBusyRef.current = false;
+    setDraft(restored ?? "");
+    setSubmitError(null);
+  }, []);
+
+  const beginEditMessage = useCallback(
+    (message: MessageRow) => {
+      if (!conversationId) return;
+      if (message.conversation_id !== conversationId) return;
+      if (!canShowMessageEditAction(message, viewerUserId)) return;
+      // Mutual exclusion with Reply.
+      setReplyTarget(null);
+      if (draftBeforeEditRef.current == null) {
+        draftBeforeEditRef.current = draft;
+      }
+      setEditTarget({
+        messageId: message.id,
+        conversationId: message.conversation_id,
+        originalBody: message.body,
+      });
+      setDraft(message.body);
+      setComposerCaret(message.body.length);
+      if (submitError) setSubmitError(null);
+      requestAnimationFrame(() => {
+        const el = draftTextareaRef.current;
+        if (!el) return;
+        el.focus();
+        const len = el.value.length;
+        try {
+          el.setSelectionRange(len, len);
+        } catch {
+          /* ignore */
+        }
+      });
+    },
+    [conversationId, draft, submitError, viewerUserId]
+  );
+
+  const saveEditMessage = useCallback(async () => {
+    const active = editTargetRef.current;
+    if (!active || !conversationId) return;
+    if (active.conversationId !== conversationId) {
+      setSubmitError("Edit target is from another conversation.");
+      return;
+    }
+    if (editBusyRef.current || editSaving) return;
+    const body = draft.trim();
+    if (!body) {
+      setSubmitError("Message body is empty");
+      return;
+    }
+
+    editBusyRef.current = true;
+    setEditSaving(true);
+    try {
+      const { data, error } = await updateMessage(active.messageId, body);
+      if (error || !data?.message) {
+        const msg = String(
+          (error as { message?: string } | null)?.message ?? error ?? ""
+        );
+        if (
+          msg.includes(MESSAGE_EDIT_BACKEND_UNAVAILABLE) ||
+          msg === MESSAGE_EDIT_BACKEND_UNAVAILABLE
+        ) {
+          setSubmitError("Editing isn’t available yet.");
+        } else {
+          setSubmitError(rpcLikeMessage(error, "Could not save edit."));
+        }
+        // Preserve edit target + composer text + prior draft snapshot.
+        return;
+      }
+
+      const updated = data.message;
+      const { messages: nextList, patched } = applyMessageEditToList(
+        messagesRef.current,
+        updated
+      );
+      if (patched) setMessages(nextList);
+      patchDmMessageCache(
+        viewerUserIdRef.current ?? "",
+        conversationId,
+        updated
+      );
+
+      const tip = tipFromMessages(patched ? nextList : messagesRef.current);
+      if (tip?.id === updated.id) {
+        const viewer = viewerUserIdRef.current;
+        if (viewer) {
+          const preview = inboxPreviewFromMessage(updated);
+          patchDmInboxConversationSummary(viewer, updated.conversation_id, {
+            last_message_preview: preview,
+          });
+          emitConversationPreviewPatch({
+            conversationId: updated.conversation_id,
+            preview,
+          });
+        }
+      }
+
+      const restored = draftBeforeEditRef.current;
+      draftBeforeEditRef.current = null;
+      setEditTarget(null);
+      setDraft(restored ?? "");
+      setSubmitError(null);
+    } finally {
+      editBusyRef.current = false;
+      setEditSaving(false);
+    }
+  }, [conversationId, draft, editSaving]);
+
+  const resolveMessageSenderLabel = useCallback(
+    (message: MessageRow): string => {
+      const mine =
+        !!viewerUserId && message.sender_user_id === viewerUserId;
+      if (mine) return "You";
+      if (isGroup) {
+        const member = groupMembers.find(
+          (row) => row.user_id === message.sender_user_id
+        );
+        return memberPrimaryLabel(member);
+      }
+      return (
+        otherProfile?.display_name?.trim() ||
+        otherProfile?.username?.trim() ||
+        "Member"
+      );
+    },
+    [viewerUserId, isGroup, groupMembers, otherProfile]
+  );
+
+  const resolveSnapshotSenderLabel = useCallback(
+    (senderUserId: string): string => {
+      if (viewerUserId && senderUserId === viewerUserId) return "You";
+      if (isGroup) {
+        const member = groupMembers.find((row) => row.user_id === senderUserId);
+        return memberPrimaryLabel(member);
+      }
+      if (otherUserId && senderUserId === otherUserId) {
+        return (
+          otherProfile?.display_name?.trim() ||
+          otherProfile?.username?.trim() ||
+          "Member"
+        );
+      }
+      return "Member";
+    },
+    [viewerUserId, isGroup, groupMembers, otherUserId, otherProfile]
+  );
+
+  const closeMessageActions = useCallback(() => {
+    setMessageActions(null);
+  }, []);
+
+  /** Top of fixed composer chrome — excludes reply preview + input from the menu band. */
+  const getMessageActionObstructionTop = useCallback((): number | null => {
+    const el = bottomChromeOuterRef.current;
+    if (!el) return null;
+    const top = el.getBoundingClientRect().top;
+    return Number.isFinite(top) ? top : null;
+  }, [bottomChromeOuterRef]);
+
+  const openMessageActions = useCallback(
+    (message: MessageRow) => {
+      if (!messageSupportsReplyActions(message.message_kind)) return;
+      const root = scrollLayerRef.current;
+      const safeId =
+        typeof CSS !== "undefined" && typeof CSS.escape === "function"
+          ? CSS.escape(message.id)
+          : message.id.replace(/["\\]/g, "");
+      const row =
+        root?.querySelector(`[data-dm-message-id="${safeId}"]`) ?? null;
+      const target =
+        row?.querySelector("[data-dm-message-action-target]") ?? row;
+      const rect =
+        target instanceof HTMLElement
+          ? target.getBoundingClientRect()
+          : null;
+      if (!rect || rect.width <= 0 || rect.height <= 0) return;
+      const mine =
+        !!viewerUserId && message.sender_user_id === viewerUserId;
+      setMessageActions({
+        message,
+        senderLabel: resolveMessageSenderLabel(message),
+        anchorRect: {
+          top: rect.top,
+          bottom: rect.bottom,
+          left: rect.left,
+          right: rect.right,
+          width: rect.width,
+          height: rect.height,
+        },
+        align: mine ? "end" : "start",
+        scrollParent: scrollLayerRef.current,
+      });
+    },
+    [resolveMessageSenderLabel, scrollLayerRef, viewerUserId]
+  );
+
+  const beginReplyToMessage = useCallback(
+    (message: MessageRow) => {
+      if (!conversationId) return;
+      if (message.conversation_id !== conversationId) return;
+      if (!messageSupportsReplyActions(message.message_kind)) return;
+      // Mutual exclusion with Edit — restore pre-edit draft first.
+      if (editTargetRef.current) {
+        const restored = draftBeforeEditRef.current;
+        draftBeforeEditRef.current = null;
+        setEditTarget(null);
+        setEditSaving(false);
+        editBusyRef.current = false;
+        if (restored != null) setDraft(restored);
+      }
+      setReplyTarget(
+        buildComposerReplyTarget(message, resolveMessageSenderLabel(message))
+      );
+      if (submitError) setSubmitError(null);
+    },
+    [conversationId, resolveMessageSenderLabel, submitError]
+  );
+
+  const flashHighlightMessage = useCallback((messageId: string) => {
+    if (highlightClearTimerRef.current) {
+      clearTimeout(highlightClearTimerRef.current);
+    }
+    setHighlightedMessageId(messageId);
+    highlightClearTimerRef.current = setTimeout(() => {
+      setHighlightedMessageId(null);
+      highlightClearTimerRef.current = null;
+    }, 1400);
+  }, []);
+
+  const scrollToLoadedMessage = useCallback(
+    (messageId: string) => {
+      const id = messageId.trim();
+      if (!id) return false;
+      const root = scrollLayerRef.current;
+      const safeId =
+        typeof CSS !== "undefined" && typeof CSS.escape === "function"
+          ? CSS.escape(id)
+          : id.replace(/["\\]/g, "");
+      const el =
+        root?.querySelector(`[data-dm-message-id="${safeId}"]`) ?? null;
+      if (!el || !(el instanceof HTMLElement)) return false;
+      el.scrollIntoView({ block: "center", behavior: "smooth" });
+      flashHighlightMessage(id);
+      return true;
+    },
+    [scrollLayerRef, flashHighlightMessage]
+  );
+
+  /**
+   * M6.5B.2 / M6.5B.4 — Loaded pin: scroll in place.
+   * Unloaded: bounded window RPC → temporary anchored timeline (Option B).
+   */
+  const handleSelectPinnedMessage = useCallback(
+    (pin: GroupMessagePinRow) => {
+      if (!isGroup || membershipInactive || !conversationId) return;
+      if (pin.conversation_id !== conversationId) return;
+      const messageId = (pin.message_id ?? "").trim();
+      if (!messageId) return;
+
+      // Collapse before scroll so the dock height / backdrop do not fight layout.
+      setGroupPinsExpanded(false);
+
+      if (isPinnedMessageLoaded(messagesRef.current, messageId)) {
+        setStickiness("free");
+        const jumped = scrollToLoadedMessage(messageId);
+        if (!jumped) {
+          toast(PIN_MESSAGE_NOT_LOADED_COPY, { duration: 1800 });
+        }
+        return;
+      }
+
+      // Single-flight: ignore rapid duplicate taps while a lookup is in flight.
+      if (pinWindowLookupInFlightRef.current) return;
+
+      const gen = ++pinWindowLookupGenRef.current;
+      pinWindowLookupInFlightRef.current = true;
+      setPinWindowJumpLoading(true);
+      toast(PIN_MESSAGE_WINDOW_JUMP_LOADING_COPY, { duration: 1200 });
+
+      void (async () => {
+        try {
+          const { data, error } = await getConversationMessageWindow(
+            conversationId,
+            messageId,
+            PIN_MESSAGE_WINDOW_DEFAULT_LIMIT,
+            PIN_MESSAGE_WINDOW_DEFAULT_LIMIT
+          );
+          if (pinWindowLookupGenRef.current !== gen) return;
+          if (error || !data) {
+            toast.error(groupPinWindowUserFacingError(error), {
+              duration: 2200,
+            });
+            return;
+          }
+          if (
+            data.conversation_id !== conversationId ||
+            data.target_message_id !== messageId
+          ) {
+            toast.error(groupPinWindowUserFacingError(null), {
+              duration: 2200,
+            });
+            return;
+          }
+          if (!data.available) {
+            toast(groupPinWindowUserFacingError(null, data.reason), {
+              duration: 2200,
+            });
+            return;
+          }
+
+          const validated = validateAvailablePinMessageWindow({
+            requestedConversationId: conversationId,
+            requestedMessageId: messageId,
+            result: data,
+          });
+          if (!validated.ok) {
+            toast(
+              groupPinWindowUserFacingError(
+                null,
+                validated.code === "unavailable" ? validated.reason : null
+              ),
+              { duration: 2200 }
+            );
+            return;
+          }
+
+          // Snapshot the contiguous latest timeline once; later window replaces
+          // do not nest snapshots on top of a prior window view.
+          if (!pinWindowModeRef.current) {
+            latestTimelineSnapshotRef.current = {
+              messages: [...messagesRef.current],
+              hasMoreOlder: hasMoreOlderRef.current,
+              olderCursor: olderCursorRef.current,
+            };
+          }
+
+          // M8.2C — Drop in-flight Back-to-latest newest merges before painting
+          // the historical window; eager pin ref so post-await reconcile bails.
+          focusMergeGenerationRef.current += 1;
+          pendingForceReconcileRef.current = false;
+          const nextPinMode = {
+            targetMessageId: messageId,
+            hasOlder: validated.has_older,
+            hasNewer: validated.has_newer,
+          };
+          pinWindowModeRef.current = nextPinMode;
+
+          setMessages(validated.messages);
+          // Window is not a keyset page — hide Load older and clear cursors.
+          // Never write pin windows into dmMessagesCache.
+          setHasMoreOlder(false);
+          setOlderCursor(null);
+          setLoadOlderError(null);
+          setPinWindowMode(nextPinMode);
+          setStickiness("free");
+          pendingPinJumpIdRef.current = messageId;
+          void ensureSharedPostsResolved(
+            collectSharedPostReferenceIds(validated.messages)
+          );
+        } catch (e) {
+          if (pinWindowLookupGenRef.current !== gen) return;
+          toast.error(groupPinWindowUserFacingError(e), { duration: 2200 });
+        } finally {
+          if (pinWindowLookupGenRef.current === gen) {
+            pinWindowLookupInFlightRef.current = false;
+            setPinWindowJumpLoading(false);
+          }
+        }
+      })();
+    },
+    [
+      conversationId,
+      ensureSharedPostsResolved,
+      isGroup,
+      membershipInactive,
+      scrollToLoadedMessage,
+      setStickiness,
+    ]
+  );
+
+  // M6.5B.4: scroll/highlight after the anchored window commits to the DOM.
+  useLayoutEffect(() => {
+    const id = pendingPinJumpIdRef.current;
+    if (!id || !pinWindowMode) return;
+    if (!isPinnedMessageLoaded(messages, id)) return;
+    markProgrammaticScroll();
+    const jumped = scrollToLoadedMessage(id);
+    if (jumped) {
+      pendingPinJumpIdRef.current = null;
+    }
+  }, [
+    messages,
+    pinWindowMode,
+    scrollToLoadedMessage,
+    markProgrammaticScroll,
+  ]);
+
+  const activateReplyQuote = useCallback(
+    (replyToMessageId: string | null | undefined) => {
+      const id = (replyToMessageId ?? "").trim();
+      if (!id) {
+        toast("Original unavailable", { duration: 1800 });
+        return;
+      }
+      const parent = findLoadedReplyParent(messagesRef.current, id);
+      if (!parent) {
+        toast("Original not loaded", { duration: 1800 });
+        return;
+      }
+      void scrollToLoadedMessage(id);
+    },
+    [scrollToLoadedMessage]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (highlightClearTimerRef.current) {
+        clearTimeout(highlightClearTimerRef.current);
+      }
+    };
+  }, []);
+
+  const runTextSend = useCallback(async () => {
+    if (!conversationId || membershipInactive || textBusyRef.current) return;
+    // M4.4: never create a new message while editing.
+    if (editTargetRef.current) return;
     const body = trimmedDraft;
-    const clientMessageId = createClientMessageId();
+    if (!body) return;
+
+    const activeReply = replyTargetRef.current;
+    if (
+      activeReply &&
+      activeReply.conversationId !== conversationId
+    ) {
+      setSubmitError("Reply target is from another conversation.");
+      return;
+    }
+    const replyToMessageId = activeReply?.messageId ?? null;
+
+    // M3.3 gate: do not silently send a normal message when a reply is intended.
+    if (replyToMessageId && !MESSAGE_REPLY_SEND_ENABLED) {
+      setSubmitError("Replies aren’t available yet.");
+      return;
+    }
+
+    if (
+      !textClientMessageIdRef.current ||
+      textAttemptBodyRef.current !== body ||
+      textAttemptReplyIdRef.current !== replyToMessageId
+    ) {
+      textClientMessageIdRef.current = createClientMessageId();
+      textAttemptBodyRef.current = body;
+      textAttemptReplyIdRef.current = replyToMessageId;
+    }
+    const clientMessageId = textClientMessageIdRef.current;
     const wasRequest = messagingAccessRef.current?.is_request === true;
 
-    setSubmitError(null);
+    textBusyRef.current = true;
     setSending(true);
     try {
       const { data, error } = await sendMessage(
         conversationId,
         body,
-        clientMessageId
+        clientMessageId,
+        { replyToMessageId }
       );
       if (error || !data) {
+        if (
+          error instanceof Error &&
+          error.message === MESSAGE_REPLY_BACKEND_UNAVAILABLE
+        ) {
+          setSubmitError("Replies aren’t available yet.");
+          return;
+        }
         if (isDmStrangerLimitError(error)) {
           const next = forceWaitingMessagingAccess(
             messagingAccessRef.current,
@@ -1961,6 +3448,11 @@ export default function DirectMessagePage() {
         }
         setSubmitError(rpcLikeMessage(error, "Could not send message."));
         return;
+      }
+
+      // Leave anchored pin window so the send lands on the latest timeline.
+      if (pinWindowModeRef.current) {
+        restoreLatestFromPinWindow();
       }
 
       setMessages((prev) => {
@@ -2003,13 +3495,17 @@ export default function DirectMessagePage() {
         data.created === true &&
         isQualifyingMessageKind(data.message.message_kind)
       ) {
-        // Immediate local transition — do not wait for Realtime.
         applyOwnQualifyingBump(data.message.id);
       }
 
+      textClientMessageIdRef.current = null;
+      textAttemptBodyRef.current = null;
+      textAttemptReplyIdRef.current = null;
+      setReplyTarget(null);
       setDraft("");
       setComposerCaret(0);
       setMentionSuggestionsDismissed(false);
+      markProgrammaticScroll();
       setStickiness("pin_bottom");
       scrollToBottomAfterSend();
       scheduleMarkRead({
@@ -2028,20 +3524,81 @@ export default function DirectMessagePage() {
         setSubmitError(rpcLikeMessage(e, "Could not send message."));
       }
     } finally {
+      textBusyRef.current = false;
       setSending(false);
     }
   }, [
-    sendDisabled,
-    accessBlocksSend,
     conversationId,
     trimmedDraft,
     membershipInactive,
+    restoreLatestFromPinWindow,
     scrollToBottomAfterSend,
     scheduleMarkRead,
     applyOwnQualifyingBump,
     applyUnlockAccess,
     setStickiness,
     patchInboxPreviewFromLiveMessage,
+    markProgrammaticScroll,
+  ]);
+
+  const handleSend = useCallback(async () => {
+    if (photoPreparing) return;
+    if (!conversationId || membershipInactive) return;
+    // M4.4: editing uses Save — never sendMessage / photo while edit mode is on.
+    if (editTargetRef.current) return;
+    if (accessBlocksSend) return;
+
+    const wantPhoto =
+      canSendPhoto && !photoSending && !photoBusyRef.current;
+    const wantText =
+      trimmedDraft.length > 0 && !sending && !textBusyRef.current;
+    if (!wantPhoto && !wantText) return;
+
+    const access = messagingAccessRef.current;
+    const plan = planIndependentDmComposeSend({
+      hasText: wantText,
+      hasPhoto: wantPhoto,
+      isGroup,
+      unlocked: access?.unlocked === true || isGroup,
+      canSend: access ? access.can_send : true,
+      messagesRemaining: access?.messages_remaining ?? null,
+      qualifyingSentCount: access?.qualifying_sent_count ?? 0,
+    });
+
+    if (plan.mode === "none") {
+      if (plan.reason) setSubmitError(plan.reason);
+      return;
+    }
+
+    setSubmitError(plan.reason);
+
+    const tasks: Array<Promise<void>> = [];
+    if (
+      (plan.mode === "both" || plan.mode === "text_only") &&
+      wantText
+    ) {
+      tasks.push(runTextSend());
+    }
+    if (
+      (plan.mode === "both" || plan.mode === "photo_only") &&
+      wantPhoto
+    ) {
+      tasks.push(runPhotoSend());
+    }
+    if (tasks.length === 0) return;
+    await Promise.allSettled(tasks);
+  }, [
+    accessBlocksSend,
+    canSendPhoto,
+    conversationId,
+    isGroup,
+    membershipInactive,
+    photoPreparing,
+    photoSending,
+    runPhotoSend,
+    runTextSend,
+    sending,
+    trimmedDraft.length,
   ]);
 
   const partnerLabel = partnerFirstName(otherProfile);
@@ -2156,6 +3713,145 @@ export default function DirectMessagePage() {
     return groupMembers.find((m) => m.user_id === viewerUserId) ?? null;
   }, [groupMembers, viewerUserId]);
   const isGroupAdmin = viewerGroupMember?.role === "admin";
+
+  const messageActionsCanPin =
+    !!messageActions &&
+    canShowMessagePinAction({
+      isGroup,
+      isGroupAdmin,
+      membershipInactive,
+      message: messageActions.message,
+    }) &&
+    !pinnedMessageIds.has(messageActions.message.id);
+
+  const messageActionsCanUnpin =
+    !!messageActions &&
+    canShowMessagePinAction({
+      isGroup,
+      isGroupAdmin,
+      membershipInactive,
+      message: messageActions.message,
+    }) &&
+    pinnedMessageIds.has(messageActions.message.id);
+
+  /** M6.4A / M6.5A: load pins once per open group; no polling / Realtime. */
+  useEffect(() => {
+    if (!isGroup || !conversationId || membershipInactive || loading) {
+      if (!isGroup || membershipInactive) {
+        pinListGenRef.current += 1;
+        setGroupPins([]);
+        setGroupPinsExpanded(false);
+      }
+      return;
+    }
+    const id = conversationId;
+    const gen = ++pinListGenRef.current;
+    let cancelled = false;
+    void (async () => {
+      const { data, error } = await listGroupMessagePins(id);
+      if (cancelled || pinListGenRef.current !== gen) return;
+      if (error || !data || data.conversation_id !== id) return;
+      setGroupPins(data.pins.slice(0, 5));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isGroup, conversationId, membershipInactive, loading]);
+
+  const handlePinMessage = useCallback(async () => {
+    if (!conversationId || !messageActions || pinActionBusyRef.current) return;
+    const message = messageActions.message;
+    if (
+      !canShowMessagePinAction({
+        isGroup,
+        isGroupAdmin,
+        membershipInactive,
+        message,
+      })
+    ) {
+      return;
+    }
+    const gen = pinListGenRef.current;
+    const cid = conversationId;
+    const mid = message.id;
+    pinActionBusyRef.current = true;
+    setPinActionBusy(true);
+    try {
+      const { data, error } = await pinGroupMessage(cid, mid);
+      if (pinListGenRef.current !== gen) return;
+      if (error || !data) {
+        toast.error(groupPinUserFacingError(error));
+        return;
+      }
+      const optimistic = buildOptimisticGroupPinRow(message, data);
+      if (optimistic) {
+        setGroupPins((prev) => mergePinnedMessageRows(prev, optimistic));
+      }
+      void hapticImpactLight();
+      toast.success(data.already_pinned ? "Already pinned" : "Pinned", {
+        duration: 1400,
+      });
+      closeMessageActions();
+    } finally {
+      pinActionBusyRef.current = false;
+      setPinActionBusy(false);
+    }
+  }, [
+    closeMessageActions,
+    conversationId,
+    isGroup,
+    isGroupAdmin,
+    membershipInactive,
+    messageActions,
+  ]);
+
+  const handleUnpinMessage = useCallback(async () => {
+    if (!conversationId || !messageActions || pinActionBusyRef.current) return;
+    const message = messageActions.message;
+    if (
+      !canShowMessagePinAction({
+        isGroup,
+        isGroupAdmin,
+        membershipInactive,
+        message,
+      })
+    ) {
+      return;
+    }
+    const gen = pinListGenRef.current;
+    const cid = conversationId;
+    const mid = message.id;
+    pinActionBusyRef.current = true;
+    setPinActionBusy(true);
+    try {
+      const { data, error } = await unpinGroupMessage(cid, mid);
+      if (pinListGenRef.current !== gen) return;
+      if (error || !data) {
+        toast.error(groupPinUserFacingError(error));
+        return;
+      }
+      setGroupPins((prev) => removePinnedMessageRow(prev, data.message_id));
+      void hapticImpactLight();
+      toast.success("Unpinned", { duration: 1400 });
+      closeMessageActions();
+    } finally {
+      pinActionBusyRef.current = false;
+      setPinActionBusy(false);
+    }
+  }, [
+    closeMessageActions,
+    conversationId,
+    isGroup,
+    isGroupAdmin,
+    membershipInactive,
+    messageActions,
+  ]);
+
+  useEffect(() => {
+    if (groupPins.length === 0 && groupPinsExpanded) {
+      setGroupPinsExpanded(false);
+    }
+  }, [groupPins.length, groupPinsExpanded]);
 
   const activeMemberIds = useMemo(
     () => groupMembers.map((m) => m.user_id),
@@ -2638,6 +4334,7 @@ export default function DirectMessagePage() {
                 >
                   <ChooserPillAvatar
                     url={otherProfile?.avatar_url}
+                    echoPreset={otherProfile?.echo_preset}
                     name={headerTitle}
                     userId={otherUserId}
                     className={inviteThreadHeaderSidePillSizeClass}
@@ -2647,6 +4344,7 @@ export default function DirectMessagePage() {
               ) : (
                 <ChooserPillAvatar
                   url={otherProfile?.avatar_url}
+                  echoPreset={otherProfile?.echo_preset}
                   name={headerTitle}
                   userId={otherUserId}
                   className={inviteThreadHeaderSidePillSizeClass}
@@ -2680,6 +4378,19 @@ export default function DirectMessagePage() {
             </div>
           ) : null}
 
+          {isGroup && !membershipInactive && groupPins.length > 0 ? (
+            <DmGroupPinnedMessagesStrip
+              pins={groupPins}
+              expanded={groupPinsExpanded}
+              tuckUnderHeader={!groupUpSourceContext}
+              onToggleExpand={() =>
+                setGroupPinsExpanded((open) => !open)
+              }
+              onCollapse={() => setGroupPinsExpanded(false)}
+              onSelectPin={handleSelectPinnedMessage}
+            />
+          ) : null}
+
           <div className="pb-2.5" />
         </div>
       </div>
@@ -2707,13 +4418,52 @@ export default function DirectMessagePage() {
             <p className="py-8 text-center text-sm text-red-500/90" role="alert">
               {loadError}
             </p>
-          ) : showMessageList && messages.length === 0 ? (
+          ) : (
+            <>
+          {newestRefreshError && showMessageList ? (
+            <div
+              className="mb-2 flex flex-col items-center gap-1.5 px-3 pt-2"
+              role="status"
+              data-dm-newest-refresh-error=""
+            >
+              <p className="text-center text-[11px] text-red-500/90">
+                {newestRefreshError}
+              </p>
+              <button
+                type="button"
+                data-dm-newest-refresh-retry=""
+                className="rounded-full border border-[var(--border)] bg-[var(--surface-2)]/90 px-3 py-1 text-[11px] font-medium text-[var(--text)]/80"
+                onClick={() => {
+                  reconcileNewestRef.current?.({ force: true });
+                }}
+              >
+                Retry
+              </button>
+            </div>
+          ) : null}
+          {showMessageList && messages.length === 0 && !photoUi ? (
             <p className="py-8 text-center text-sm text-[var(--text)]/50">
               No messages yet. Say hello.
             </p>
           ) : (
             <>
-              {hasMoreOlder ? (
+              {pinWindowMode ? (
+                <div className="mb-3 flex flex-col items-center gap-1.5 pt-1">
+                  <button
+                    type="button"
+                    data-dm-pin-window-back-to-latest=""
+                    onClick={restoreLatestFromPinWindow}
+                    className="rounded-full border border-[var(--border)] bg-[var(--surface-2)]/90 px-3 py-1.5 text-[11px] font-medium text-[var(--text)]/75 transition-opacity"
+                  >
+                    {PIN_MESSAGE_WINDOW_BACK_TO_LATEST_COPY}
+                  </button>
+                  {pinWindowJumpLoading ? (
+                    <p className="text-center text-[11px] text-[var(--text)]/55">
+                      {PIN_MESSAGE_WINDOW_JUMP_LOADING_COPY}
+                    </p>
+                  ) : null}
+                </div>
+              ) : hasMoreOlder ? (
                 <div className="mb-3 flex flex-col items-center gap-1.5 pt-1">
                   <button
                     type="button"
@@ -2756,6 +4506,9 @@ export default function DirectMessagePage() {
                   const senderAvatarUrl = isGroup
                     ? senderMember?.avatar_url
                     : otherProfile?.avatar_url;
+                  const senderEchoPreset = isGroup
+                    ? senderMember?.echo_preset
+                    : otherProfile?.echo_preset;
                   const senderAvatarUserId = isGroup
                     ? senderMember?.user_id ?? null
                     : otherUserId;
@@ -2807,6 +4560,126 @@ export default function DirectMessagePage() {
                     );
                   }
 
+                  const replySnap = m.reply_snapshot ?? null;
+                  const showReplyQuote = messageHasReplyQuote(m) && !!replySnap;
+                  const replyParentLoaded = findLoadedReplyParent(
+                    messages,
+                    m.reply_to_message_id
+                  );
+                  const replyOriginalStatus = !replySnap
+                    ? ("unavailable" as const)
+                    : !(m.reply_to_message_id ?? "").trim()
+                      ? ("unavailable" as const)
+                      : replyParentLoaded
+                        ? ("loaded" as const)
+                        : ("not_loaded" as const);
+                  const canMessageActions = messageSupportsReplyActions(
+                    m.message_kind
+                  );
+                  /** Scroll-to-parent flash only — no amber selection ring for the action menu. */
+                  const isScrollFlash = highlightedMessageId === m.id;
+
+                  const replyQuoteEl = showReplyQuote && replySnap ? (
+                    <DmReplyQuote
+                      snapshot={replySnap}
+                      senderLabel={resolveSnapshotSenderLabel(
+                        replySnap.sender_user_id
+                      )}
+                      mine={mine}
+                      originalStatus={replyOriginalStatus}
+                      onActivate={() =>
+                        activateReplyQuote(m.reply_to_message_id)
+                      }
+                    />
+                  ) : messageHasReplyQuote(m) && !replySnap ? (
+                    <p
+                      className={`mb-1.5 text-[10px] leading-none ${
+                        mine
+                          ? "text-neutral-700/45 app-dark:text-[var(--text)]/40"
+                          : "text-[var(--text)]/38"
+                      }`}
+                      data-dm-reply-quote-missing
+                    >
+                      Original unavailable
+                    </p>
+                  ) : null;
+
+                  const bubbleBody = isSharedPost ? (
+                    <div className="flex min-w-0 max-w-full flex-col gap-1.5">
+                      {replyQuoteEl}
+                      {isDuoCommentMessage(m) ? (
+                        <p className="text-[11px] font-medium leading-none text-orange-800 supports-[background-clip:text]:bg-gradient-to-r supports-[background-clip:text]:from-orange-700 supports-[background-clip:text]:via-amber-500 supports-[background-clip:text]:to-yellow-400 supports-[background-clip:text]:bg-clip-text supports-[background-clip:text]:text-transparent app-dark:text-amber-200 app-dark:supports-[background-clip:text]:from-orange-300 app-dark:supports-[background-clip:text]:via-amber-200 app-dark:supports-[background-clip:text]:to-yellow-200">
+                          Duo comment
+                        </p>
+                      ) : null}
+                      {sharedNote ? (
+                        isDuoCommentMessage(m) ? (
+                          <div className={duoCommentFrameClass}>
+                            <div className="overflow-hidden rounded-[1.15rem] bg-[var(--bg)]">
+                              <div className={duoCommentBubbleClass(mine)}>
+                                <p className="whitespace-pre-wrap break-words">
+                                  {sharedNote}
+                                </p>
+                              </div>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className={dmTextBubbleClass(mine)}>
+                            <p className="whitespace-pre-wrap break-words">
+                              {sharedNote}
+                            </p>
+                          </div>
+                        )
+                      ) : null}
+                      <SharedPostMessageCard
+                        status={sharedCardStatus}
+                        data={sharedEntry?.data}
+                        fallbackPostType={sharedPostFallbackType(m)}
+                        onOpen={
+                          sharedCardStatus === "ready" && sharedEntry?.data
+                            ? () =>
+                                navigateToPostDetailInApp(
+                                  navigate,
+                                  location,
+                                  sharedEntry.data!.post_type,
+                                  sharedEntry.data!.id
+                                )
+                            : undefined
+                        }
+                        onRetry={
+                          sharedCardStatus === "error" && sharedRefId
+                            ? () => {
+                                void ensureSharedPostsResolved([sharedRefId]);
+                              }
+                            : undefined
+                        }
+                      />
+                    </div>
+                  ) : m.message_kind === "image" ? (
+                    <div className="flex min-w-0 max-w-full flex-col">
+                      {replyQuoteEl}
+                      <DmImageBubble
+                        message={m}
+                        mine={mine}
+                        viewerUserId={viewerUserId}
+                        preferEager={m.id === newestTipId}
+                        onOpenImage={(src) => {
+                          setPrivateImageViewer({
+                            messageId: m.id,
+                            hintSrc: src,
+                            image_expires_at: m.image_expires_at ?? null,
+                            image_expired_at: m.image_expired_at ?? null,
+                          });
+                        }}
+                      />
+                    </div>
+                  ) : (
+                    <div className={dmTextBubbleClass(mine)}>
+                      {replyQuoteEl}
+                      <p className="whitespace-pre-wrap break-words">{m.body}</p>
+                    </div>
+                  );
+
                   return (
                     <Fragment key={messageKey(m)}>
                       {showDaySep && dayLabel ? (
@@ -2817,23 +4690,29 @@ export default function DirectMessagePage() {
                         </li>
                       ) : null}
                       <li
+                        data-dm-message-id={m.id}
                         className={`mb-3 flex last:mb-1 ${
                           mine ? "justify-end" : "justify-start"
+                        } ${
+                          isScrollFlash
+                            ? "rounded-2xl bg-[color-mix(in_oklab,var(--text)_5%,transparent)]"
+                            : ""
                         }`}
                       >
                         <div
-                          className={`flex max-w-[min(79%,20.35rem)] flex-col gap-1 ${
+                          className={`flex min-w-0 max-w-[min(100%,79%,20.35rem)] flex-col gap-1 ${
                             mine ? "items-end" : "items-start"
                           }`}
                         >
                           <div
-                            className={`flex items-start gap-1.5 ${
+                            className={`flex min-w-0 max-w-full items-start gap-1.5 ${
                               mine ? "flex-row-reverse" : "flex-row"
                             }`}
                           >
-                            {!mine ? (
+                            {/* Group only: incoming avatars. 1:1 DM uses header avatar. */}
+                            {!mine && isGroup ? (
                               <span className="flex h-[44px] min-w-[44px] shrink-0 items-start justify-center pt-[1px]">
-                                {isGroup && !showSenderStart ? (
+                                {!showSenderStart ? (
                                   <span className="h-[30px] w-[30px]" aria-hidden />
                                 ) : senderProfilePath ? (
                                   <Link
@@ -2843,6 +4722,7 @@ export default function DirectMessagePage() {
                                   >
                                     <Avatar
                                       url={senderAvatarUrl}
+                                      echoPreset={senderEchoPreset}
                                       name={senderLabel}
                                       userId={senderAvatarUserId}
                                       size={30}
@@ -2854,6 +4734,7 @@ export default function DirectMessagePage() {
                                 ) : (
                                   <Avatar
                                     url={senderAvatarUrl}
+                                    echoPreset={senderEchoPreset}
                                     name={senderLabel}
                                     userId={senderAvatarUserId}
                                     size={30}
@@ -2863,65 +4744,15 @@ export default function DirectMessagePage() {
                                 )}
                               </span>
                             ) : null}
-                            {isSharedPost ? (
-                              <div className="flex min-w-0 flex-col gap-1.5">
-                                {isDuoCommentMessage(m) ? (
-                                  <p className="text-[11px] font-medium leading-none text-orange-800 supports-[background-clip:text]:bg-gradient-to-r supports-[background-clip:text]:from-orange-700 supports-[background-clip:text]:via-amber-500 supports-[background-clip:text]:to-yellow-400 supports-[background-clip:text]:bg-clip-text supports-[background-clip:text]:text-transparent app-dark:text-amber-200 app-dark:supports-[background-clip:text]:from-orange-300 app-dark:supports-[background-clip:text]:via-amber-200 app-dark:supports-[background-clip:text]:to-yellow-200">
-                                    Duo comment
-                                  </p>
-                                ) : null}
-                                {sharedNote ? (
-                                  isDuoCommentMessage(m) ? (
-                                    <div className={duoCommentFrameClass}>
-                                      <div className="overflow-hidden rounded-[1.15rem] bg-[var(--bg)]">
-                                        <div className={duoCommentBubbleClass(mine)}>
-                                          <p className="whitespace-pre-wrap break-words">
-                                            {sharedNote}
-                                          </p>
-                                        </div>
-                                      </div>
-                                    </div>
-                                  ) : (
-                                    <div className={dmTextBubbleClass(mine)}>
-                                      <p className="whitespace-pre-wrap break-words">
-                                        {sharedNote}
-                                      </p>
-                                    </div>
-                                  )
-                                ) : null}
-                                <SharedPostMessageCard
-                                  status={sharedCardStatus}
-                                  data={sharedEntry?.data}
-                                  fallbackPostType={sharedPostFallbackType(m)}
-                                  onOpen={
-                                    sharedCardStatus === "ready" &&
-                                    sharedEntry?.data
-                                      ? () =>
-                                          navigateToPostDetailInApp(
-                                            navigate,
-                                            location,
-                                            sharedEntry.data!.post_type,
-                                            sharedEntry.data!.id
-                                          )
-                                      : undefined
-                                  }
-                                  onRetry={
-                                    sharedCardStatus === "error" && sharedRefId
-                                      ? () => {
-                                          void ensureSharedPostsResolved([
-                                            sharedRefId,
-                                          ]);
-                                        }
-                                      : undefined
-                                  }
-                                />
-                              </div>
+                            {canMessageActions ? (
+                              <DmMessageActionTarget
+                                disabled={!!messageActions || membershipInactive}
+                                onOpenActions={() => openMessageActions(m)}
+                              >
+                                {bubbleBody}
+                              </DmMessageActionTarget>
                             ) : (
-                              <div className={dmTextBubbleClass(mine)}>
-                                <p className="whitespace-pre-wrap break-words">
-                                  {m.body}
-                                </p>
-                              </div>
+                              bubbleBody
                             )}
                           </div>
                           {showTime && timeLabel ? (
@@ -2929,10 +4760,22 @@ export default function DirectMessagePage() {
                               className={`px-0.5 text-[10px] tabular-nums leading-none text-[var(--text)]/40 ${
                                 mine
                                   ? "text-right"
-                                  : "pl-[calc(44px+0.375rem)] text-left"
+                                  : isGroup
+                                    ? "pl-[calc(44px+0.375rem)] text-left"
+                                    : "text-left"
                               }`}
+                              data-dm-message-time
                             >
-                              {timeLabel}
+                              <span>{timeLabel}</span>
+                              {messageShowsEditedMarker(m) ? (
+                                <span
+                                  className="font-normal normal-case tracking-normal text-[var(--text)]/34"
+                                  data-dm-message-edited
+                                >
+                                  {" "}
+                                  · edited
+                                </span>
+                              ) : null}
                             </p>
                           ) : null}
                         </div>
@@ -2941,6 +4784,8 @@ export default function DirectMessagePage() {
                   );
                 })}
               </ul>
+            </>
+          )}
             </>
           )}
         </div>
@@ -3023,6 +4868,52 @@ export default function DirectMessagePage() {
               </div>
             </>
           ) : (
+          <>
+          {photoUi && !editTarget ? (
+            <div className="pointer-events-auto flex w-full max-w-lg justify-start px-1">
+              <div className="relative">
+                <img
+                  src={photoUi.previewUrl}
+                  alt=""
+                  decoding="async"
+                  className={`h-24 w-24 rounded-2xl object-cover ring-1 ring-amber-500/35 ${
+                    photoUi.phase === "sending" ? "opacity-70" : ""
+                  }`}
+                />
+                {photoUi.phase === "sending" ? (
+                  <p className="mt-1 text-[10px] leading-none text-[var(--text)]/60">
+                    Sending photo…
+                  </p>
+                ) : null}
+                {photoUi.phase === "failed" && photoUi.error ? (
+                  <p className="mt-1 max-w-40 text-[10px] leading-snug text-red-500/95" role="alert">
+                    {photoUi.error}
+                  </p>
+                ) : null}
+                {photoUi.phase !== "sending" ? (
+                  <button
+                    type="button"
+                    onClick={removeSelectedPhoto}
+                    aria-label="Remove photo"
+                    className="absolute -right-2 -top-2 flex h-7 w-7 items-center justify-center rounded-full border border-neutral-900/55 bg-white text-neutral-900 shadow-sm app-dark:border-white/80 app-dark:bg-neutral-950 app-dark:text-white"
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      className="h-3.5 w-3.5"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.4"
+                      strokeLinecap="round"
+                      aria-hidden
+                    >
+                      <path d="M18 6 6 18" />
+                      <path d="m6 6 12 12" />
+                    </svg>
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
           <div className="pointer-events-auto relative w-full max-w-lg">
             {showGroupMentionSuggestions ? (
               <MentionSuggestionList
@@ -3031,6 +4922,15 @@ export default function DirectMessagePage() {
                 listboxRef={mentionListboxRef}
               />
             ) : null}
+          {editTarget ? (
+            <DmComposerEditPreview onCancel={cancelEditMessage} />
+          ) : replyTarget ? (
+            <DmComposerReplyPreview
+              target={replyTarget}
+              showSender={isGroup}
+              onCancel={clearReplyTarget}
+            />
+          ) : null}
           <div
             className={`flex w-full max-w-lg gap-2 border-2 border-neutral-900/17 bg-[color-mix(in_oklab,var(--surface-2)_26%,transparent)] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.18)] backdrop-blur-xl app-dark:border-white/28 app-dark:bg-[color-mix(in_oklab,var(--surface-2)_18%,transparent)] app-dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)] ${
               composerInputShape === "pill" ? "overflow-visible p-0" : "p-1.5"
@@ -3110,6 +5010,10 @@ export default function DirectMessagePage() {
                   onFocus={onComposerFocus}
                   onBlur={onComposerBlur}
                   onKeyDown={(e) => {
+                    // M2: Enter / Return / Shift+Enter insert a newline (native
+                    // textarea). Never send from the keyboard — Send button only.
+                    // Do not preventDefault on Enter (preserves IME, e.g. Amharic).
+                    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                     if (
                       e.key === "Escape" &&
                       showGroupMentionSuggestions
@@ -3118,15 +5022,21 @@ export default function DirectMessagePage() {
                       setMentionSuggestionsDismissed(true);
                       return;
                     }
-                    if (e.key !== "Enter" || e.shiftKey) return;
-                    if (sendDisabled || !!loadError) return;
-                    e.preventDefault();
-                    void handleSend();
+                    if (e.key === "Escape" && editTargetRef.current) {
+                      e.preventDefault();
+                      cancelEditMessage();
+                    }
                   }}
-                  placeholder="Message…"
-                  aria-label="Message"
+                  enterKeyHint="enter"
+                  placeholder={editTarget ? "Edit message…" : "Message…"}
+                  aria-label={editTarget ? "Edit message" : "Message"}
                   rows={1}
-                  disabled={sending || !!loadError || membershipInactive}
+                  disabled={
+                    sending ||
+                    editSaving ||
+                    !!loadError ||
+                    membershipInactive
+                  }
                   className={`box-border w-full resize-none border-0 bg-transparent text-base text-[var(--text)] placeholder:text-[var(--text)]/38 focus:outline-none focus:ring-0 disabled:opacity-50 ${
                     composerInputShape === "pill"
                       ? "py-0 leading-none"
@@ -3147,22 +5057,46 @@ export default function DirectMessagePage() {
               </div>
             </div>
 
+            <input
+              ref={photoInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+              className="hidden"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (file) void beginPhotoFile(file);
+              }}
+            />
             <button
               type="button"
-              onClick={() => void handleSend()}
-              disabled={sendDisabled || !!loadError || membershipInactive}
-              aria-label={sending ? "Sending…" : "Send message"}
-              className={`flex shrink-0 items-center justify-center rounded-full border text-base transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/45 disabled:pointer-events-none ${
-                composerInputShape === "pill" ? "" : "h-9 w-9"
+              onClick={() => void handlePickPhoto()}
+              disabled={
+                !!editTarget ||
+                photoSending ||
+                photoPreparing ||
+                sending ||
+                !!loadError ||
+                membershipInactive ||
+                accessBlocksSend
+              }
+              aria-label="Add a photo"
+              aria-hidden={!!editTarget}
+              tabIndex={editTarget ? -1 : undefined}
+              className={`flex shrink-0 items-center justify-center rounded-full border text-base transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/45 disabled:pointer-events-none disabled:opacity-40 ${
+                editTarget ? "hidden" : ""
+              } ${composerInputShape === "pill" ? "" : "h-9 w-9"} ${
+                composerInputShape === "multiline" ? "self-end" : "self-center"
               } ${
-                composerInputShape === "multiline"
-                  ? "self-end"
-                  : "self-center"
-              } ${
-                sendDisabled && !sending
+                photoSending ||
+                photoPreparing ||
+                sending ||
+                !!loadError ||
+                membershipInactive ||
+                accessBlocksSend
                   ? "border-neutral-900/22 bg-[color-mix(in_oklab,var(--surface-2)_34%,transparent)] text-neutral-700/88 shadow-sm app-dark:border-white/32 app-dark:bg-white/[0.1] app-dark:text-white/72 app-dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)]"
                   : "border-amber-500/42 bg-gradient-to-br from-amber-200/90 via-amber-100/82 to-yellow-50/74 text-amber-950/90 shadow-sm app-dark:border-amber-400/38 app-dark:from-amber-400/55 app-dark:via-amber-500/42 app-dark:to-amber-600/38 app-dark:text-amber-50/94"
-              } ${sending ? "opacity-90" : ""}`}
+              }`}
               style={
                 composerInputShape === "pill"
                   ? {
@@ -3174,10 +5108,56 @@ export default function DirectMessagePage() {
                   : undefined
               }
             >
-              {sending ? (
+              <DmComposerImagePlus className="h-[1.2rem] w-[1.2rem]" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (editTarget) {
+                  void saveEditMessage();
+                  return;
+                }
+                void handleSend();
+              }}
+              disabled={sendDisabled || !!loadError || membershipInactive}
+              aria-label={
+                editTarget
+                  ? editSaving
+                    ? "Saving…"
+                    : "Save edit"
+                  : sending || photoSending
+                    ? "Sending…"
+                    : "Send message"
+              }
+              data-dm-composer-primary={editTarget ? "save" : "send"}
+              className={`flex shrink-0 items-center justify-center rounded-full border text-base transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/45 disabled:pointer-events-none ${
+                composerInputShape === "pill" ? "" : "h-9 w-9"
+              } ${
+                composerInputShape === "multiline"
+                  ? "self-end"
+                  : "self-center"
+              } ${
+                sendDisabled && !(sending || editSaving)
+                  ? "border-neutral-900/22 bg-[color-mix(in_oklab,var(--surface-2)_34%,transparent)] text-neutral-700/88 shadow-sm app-dark:border-white/32 app-dark:bg-white/[0.1] app-dark:text-white/72 app-dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)]"
+                  : "border-amber-500/42 bg-gradient-to-br from-amber-200/90 via-amber-100/82 to-yellow-50/74 text-amber-950/90 shadow-sm app-dark:border-amber-400/38 app-dark:from-amber-400/55 app-dark:via-amber-500/42 app-dark:to-amber-600/38 app-dark:text-amber-50/94"
+              } ${sending || editSaving ? "opacity-90" : ""}`}
+              style={
+                composerInputShape === "pill"
+                  ? {
+                      width: COMPOSER_TRACK_HEIGHT_PX,
+                      height: COMPOSER_TRACK_HEIGHT_PX,
+                      minWidth: COMPOSER_TRACK_HEIGHT_PX,
+                      minHeight: COMPOSER_TRACK_HEIGHT_PX,
+                    }
+                  : undefined
+              }
+            >
+              {sending || photoSending || editSaving ? (
                 <span className="text-xs font-semibold leading-none tracking-tighter text-current">
                   …
                 </span>
+              ) : editTarget ? (
+                <PiCheck className="h-[1.2rem] w-[1.2rem]" aria-hidden />
               ) : (
                 <PiPaperPlaneRight
                   className="h-[1.2rem] w-[1.2rem]"
@@ -3187,6 +5167,7 @@ export default function DirectMessagePage() {
             </button>
           </div>
           </div>
+          </>
           )}
         </div>
       </div>
@@ -3289,6 +5270,81 @@ export default function DirectMessagePage() {
           />
         </>
       ) : null}
+      <DmPrivateImageLightbox
+        open={!!privateImageViewer}
+        viewerUserId={viewerUserId}
+        message={
+          privateImageViewer
+            ? {
+                id: privateImageViewer.messageId,
+                message_kind: "image",
+                image_expires_at: privateImageViewer.image_expires_at,
+                image_expired_at: privateImageViewer.image_expired_at,
+              }
+            : null
+        }
+        hintSrc={privateImageViewer?.hintSrc ?? null}
+        onClose={() => setPrivateImageViewer(null)}
+      />
+      <DmMessageActionsSheet
+        open={!!messageActions}
+        onClose={closeMessageActions}
+        anchorRect={messageActions?.anchorRect ?? null}
+        align={messageActions?.align ?? "start"}
+        scrollParent={messageActions?.scrollParent ?? null}
+        getObstructionTop={getMessageActionObstructionTop}
+        canCopy={
+          !!messageActions &&
+          !!copyableTextFromMessage(messageActions.message)
+        }
+        canEdit={
+          !!messageActions &&
+          canShowMessageEditAction(messageActions.message, viewerUserId)
+        }
+        canPin={messageActionsCanPin}
+        canUnpin={messageActionsCanUnpin}
+        canTextSize={
+          !!messageActions &&
+          !membershipInactive &&
+          canShowMessageTextSizeAction(messageActions.message.message_kind)
+        }
+        pinBusy={pinActionBusy}
+        onReply={() => {
+          if (!messageActions) return;
+          beginReplyToMessage(messageActions.message);
+          closeMessageActions();
+        }}
+        onEdit={() => {
+          if (!messageActions) return;
+          beginEditMessage(messageActions.message);
+          closeMessageActions();
+        }}
+        onPin={() => {
+          void handlePinMessage();
+        }}
+        onUnpin={() => {
+          void handleUnpinMessage();
+        }}
+        onCopy={() => {
+          if (!messageActions) return;
+          const text = copyableTextFromMessage(messageActions.message);
+          if (!text) {
+            closeMessageActions();
+            return;
+          }
+          void (async () => {
+            try {
+              await navigator.clipboard.writeText(text);
+              void hapticImpactLight();
+              toast.success("Copied", { duration: 1400 });
+            } catch {
+              toast.error("Could not copy");
+            } finally {
+              closeMessageActions();
+            }
+          })();
+        }}
+      />
     </div>
   );
 }

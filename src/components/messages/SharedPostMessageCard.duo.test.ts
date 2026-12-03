@@ -87,7 +87,9 @@ describe("DirectMessagePage Duo comment placement", () => {
   );
 
   it("places the Duo label before the comment bubble and not on the card", () => {
-    const shared = page.slice(page.indexOf("{isSharedPost ? ("));
+    const sharedStart = page.indexOf("const bubbleBody = isSharedPost ? (");
+    expect(sharedStart).toBeGreaterThan(-1);
+    const shared = page.slice(sharedStart);
     const labelAt = shared.indexOf("Duo comment");
     const noteAt = shared.indexOf("{sharedNote ? (");
     const cardAt = shared.indexOf("<SharedPostMessageCard");
@@ -95,6 +97,9 @@ describe("DirectMessagePage Duo comment placement", () => {
     expect(noteAt).toBeGreaterThan(labelAt);
     expect(cardAt).toBeGreaterThan(noteAt);
     expect(shared).toContain("duoCommentFrameClass");
+    expect(page).toContain(
+      "min-w-0 max-w-full rounded-[calc(1.15rem+1.5px)] bg-[linear-gradient(115deg,#f97316_0%,#eab308_20%,#22c55e_40%,#22d3ee_60%,#3b82f6_80%,#a855f7_100%)] p-[1.5px]"
+    );
     expect(page).toContain("#f97316_0%,#eab308_20%,#22c55e_40%,#22d3ee_60%,#3b82f6_80%,#a855f7_100%");
     expect(page).toContain("bg-[var(--bg)]");
     expect(page).toContain("duoCommentBubbleClass(mine)");
@@ -106,5 +111,58 @@ describe("DirectMessagePage Duo comment placement", () => {
   it("leaves ordinary text bubbles on the existing class", () => {
     expect(page).toContain("function dmTextBubbleClass");
     expect(page).toContain("<div className={dmTextBubbleClass(mine)}>");
+  });
+
+  it("M7.2/M7.3B: primary bubble uses --dm-bubble-font-size (14px fallback)", () => {
+    const helperStart = page.indexOf("function dmTextBubbleClass");
+    const helperEnd = page.indexOf("function duoCommentBubbleClass");
+    expect(helperStart).toBeGreaterThan(-1);
+    expect(helperEnd).toBeGreaterThan(helperStart);
+    const helper = page.slice(helperStart, helperEnd);
+    expect(helper).toContain(
+      "text-[length:var(--dm-bubble-font-size,14px)] leading-snug"
+    );
+    expect(helper).not.toContain("text-[15px]");
+    // Shared-post notes + Duo comments reuse the same helper.
+    expect(page).toContain("duoCommentBubbleClass(mine)");
+    expect(page).toContain("return dmTextBubbleClass(mine)");
+    expect(page).toContain('className="whitespace-pre-wrap break-words"');
+    // Composer and reply quote sizes stay independent of the bubble default.
+    expect(page).toContain("text-base text-[var(--text)]");
+    const replyQuote = readFileSync(
+      join(__dirname, "DmReplyQuote.tsx"),
+      "utf8"
+    );
+    expect(replyQuote).toContain("text-[11px]");
+    expect(replyQuote).toContain("text-[12px] leading-snug");
+  });
+
+  it("caps the message cluster without changing sent or received alignment", () => {
+    expect(page).toContain(
+      "flex min-w-0 max-w-[min(100%,79%,20.35rem)] flex-col gap-1"
+    );
+    expect(page).toContain('mine ? "justify-end" : "justify-start"');
+    expect(page).toContain('mine ? "items-end" : "items-start"');
+    expect(page).toContain('mine ? "flex-row-reverse" : "flex-row"');
+    expect(page).toContain("min-w-[44px]");
+    expect(page).toContain(
+      'flex min-w-0 max-w-full items-start gap-1.5'
+    );
+    expect(page).toContain('flex min-w-0 max-w-full flex-col gap-1.5');
+  });
+
+  it("keeps a long Duo note inside the capped frame", () => {
+    const frame = page.slice(
+      page.indexOf("const duoCommentFrameClass"),
+      page.indexOf("function sharedPostNote")
+    );
+    expect(frame).toContain("min-w-0 max-w-full");
+    expect(frame).not.toContain("w-max");
+    expect(frame).not.toContain("min-w-max");
+    const note = page.slice(
+      page.indexOf("duoCommentBubbleClass(mine)"),
+      page.indexOf("<SharedPostMessageCard")
+    );
+    expect(note).toContain("whitespace-pre-wrap break-words");
   });
 });

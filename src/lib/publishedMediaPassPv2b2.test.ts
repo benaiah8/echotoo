@@ -109,10 +109,10 @@ describe("PASS PV2B.2 — video expand + fullscreen Swiper stability", () => {
     expect(player).toContain("tearDownPlayback");
     expect(player).toContain("shouldTearDownIdlePublishedVideo");
     const idleBlock = player.indexOf(
-      "// Idle (neither active nor warm): full tear down.",
+      "// Idle (neither active nor warm): pause immediately",
     );
     expect(idleBlock).toBeGreaterThan(-1);
-    const slice = player.slice(idleBlock, idleBlock + 900);
+    const slice = player.slice(idleBlock, idleBlock + 1800);
     expect(slice).toContain("shouldTearDownIdlePublishedVideo");
     expect(slice).toContain("tearDownPlayback()");
   });

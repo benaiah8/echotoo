@@ -113,6 +113,8 @@ export type InviteThreadCounterpartyPreview = {
   avatar_url: string | null;
   display_name: string | null;
   username: string | null;
+  /** Stored Echo already on the notification actor. Not assigned when absent. */
+  echo_preset?: string | null;
 };
 
 type Props = {
@@ -714,6 +716,7 @@ export default function PersonalInviteThreadOverlay({
                 >
                   <ChooserPillAvatar
                     url={counterparty?.avatar_url}
+                    echoPreset={counterparty?.echo_preset}
                     name={
                       counterparty?.display_name ||
                       counterparty?.username ||
@@ -726,6 +729,7 @@ export default function PersonalInviteThreadOverlay({
               ) : (
                 <ChooserPillAvatar
                   url={counterparty?.avatar_url}
+                  echoPreset={counterparty?.echo_preset}
                   name={
                     counterparty?.display_name ||
                     counterparty?.username ||

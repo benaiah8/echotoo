@@ -27,11 +27,13 @@ const NAV_SRC = readFileSync(
 );
 
 describe("Mine light-mode caption / date / dock polish", () => {
-  it("strengthens light top atmosphere fade without a second overlay system", () => {
+  it("light top wash clears by 22% so the photo stays visible", () => {
     expect(ATM_SRC).toContain('data-people-mine-atmosphere-edge-fade="light"');
     expect(ATM_SRC).toContain('data-people-mine-atmosphere-edge-fade="dark"');
     expect(ATM_SRC).toContain("app-light:block");
-    expect(ATM_SRC).toContain("34%");
+    expect(ATM_SRC).toContain("transparent 22%");
+    expect(ATM_SRC).toContain("transparent 62%");
+    expect(ATM_SRC).not.toContain("34%");
     expect(ATM_SRC).not.toContain("MineCaptionScrim");
     expect(ATM_SRC).not.toContain("rounded-xl");
   });
@@ -41,14 +43,10 @@ describe("Mine light-mode caption / date / dock polish", () => {
     expect(SLIDE_SRC).toContain("app-light:text-[var(--text)]");
   });
 
-  it("Mine date pills use accessible light bases with dark rail fallbacks", () => {
-    expect(SLIDE_SRC).toContain("DATE_KIND_CLASSES");
-    expect(SLIDE_SRC).toContain("bg-green-100 text-green-900");
-    expect(SLIDE_SRC).toContain("bg-sky-100 text-sky-950");
-    expect(SLIDE_SRC).toContain("bg-violet-100 text-violet-950");
-    expect(SLIDE_SRC).toContain("bg-white/92");
-    expect(SLIDE_SRC).toContain("app-dark:bg-green-500/20");
-    expect(SLIDE_SRC).not.toContain('getPostScheduleLabelClasses(kind, "rail")');
+  it("Mine date pills use the shared schedule colors", () => {
+    expect(SLIDE_SRC).toContain("peopleSchedulePillClass");
+    expect(SLIDE_SRC).not.toContain("DATE_KIND_CLASSES");
+    expect(SLIDE_SRC).toContain("DATE_PILL_BASE");
     expect(DUO_SLIDE_SRC).toContain("PeopleCanonicalCandidatePresentation");
   });
 

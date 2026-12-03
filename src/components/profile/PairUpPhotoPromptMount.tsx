@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import ProfilePhotoPromptOverlay from "./ProfilePhotoPromptOverlay";
+import { usePublishedVideoObscuringOverlay } from "../../lib/publishedMedia";
 import {
   closePairUpPhotoPrompt,
   continuePairUpPhotoPrompt,
@@ -21,6 +22,10 @@ export default function PairUpPhotoPromptMount() {
   const prompt = useSyncExternalStore(
     subscribePairUpPhotoPrompt,
     getPairUpPhotoPromptState,
+  );
+  usePublishedVideoObscuringOverlay(
+    Boolean(prompt.open),
+    "pair-up-photo-prompt",
   );
 
   if (!prompt.open || !prompt.profileId || !prompt.userId) {

@@ -67,6 +67,7 @@ If this variable is missing, Play/release builds may not get native Google sign-
 From the project root:
 
 ```powershell
+$env:ECHOTOO_BUILD_TARGET = "android"
 npm run build
 npx cap sync android
 cd android

@@ -5,9 +5,15 @@ import { HOME_FEED_DISPLAY_TTL_MS } from "./homeFeedListCache";
 import {
   HOME_RECOVERY_BACKGROUND_MS,
   HOME_RECOVERY_COALESCE_MS,
+  claimFeedLoadingLease,
+  clearFeedLoadingLease,
+  createFeedLoadingLease,
   createHomeRecoveryState,
+  expireFeedLoadingLease,
   loadGenerationStillOwns,
   reduceHomeRecovery,
+  releaseFeedLoadingLeaseIfOwner,
+  shouldBlockOffsetZeroLoadMore,
   type HomeRecoveryState,
 } from "./homeFeedRecovery";
 
@@ -45,6 +51,7 @@ describe("home recovery policy", () => {
       epoch: 1,
       emptyErrorRetry: true,
       filteredSoftRefresh: false,
+      resumePagination: true,
     });
     expect(second.publish).toBeNull();
   });
@@ -80,6 +87,7 @@ describe("home recovery policy", () => {
       epoch: 1,
       emptyErrorRetry: true,
       filteredSoftRefresh: true,
+      resumePagination: false,
     });
     expect(foreground(back.state, HOME_RECOVERY_BACKGROUND_MS + 5_000).publish).toBeNull();
   });
@@ -101,6 +109,7 @@ describe("home recovery policy", () => {
       epoch: 1,
       emptyErrorRetry: false,
       filteredSoftRefresh: true,
+      resumePagination: false,
     });
   });
 
@@ -120,6 +129,7 @@ describe("home recovery policy", () => {
       epoch: 1,
       emptyErrorRetry: true,
       filteredSoftRefresh: false,
+      resumePagination: true,
     });
     expect(shownAgain.publish).toBeNull();
   });
@@ -155,6 +165,95 @@ describe("stale load ownership", () => {
   });
 });
 
+describe("feed loading lease (S2R-C)", () => {
+  it("soft refresh supersedes active load-more: only owner releases", () => {
+    const lease = createFeedLoadingLease();
+    claimFeedLoadingLease(lease, 3);
+    // Soft refresh abandons the lease without needing the load-more generation.
+    clearFeedLoadingLease(lease);
+    expect(releaseFeedLoadingLeaseIfOwner(lease, 3)).toBe(false);
+    expect(lease.ownerGeneration).toBeNull();
+  });
+
+  it("old request resolving after newer generation cannot release the new lease", () => {
+    const lease = createFeedLoadingLease();
+    claimFeedLoadingLease(lease, 1);
+    claimFeedLoadingLease(lease, 2);
+    expect(releaseFeedLoadingLeaseIfOwner(lease, 1)).toBe(false);
+    expect(lease.ownerGeneration).toBe(2);
+    expect(releaseFeedLoadingLeaseIfOwner(lease, 2)).toBe(true);
+    expect(lease.ownerGeneration).toBeNull();
+  });
+
+  it("timeout releases only its own loading lease and bumps generation", () => {
+    const lease = createFeedLoadingLease();
+    claimFeedLoadingLease(lease, 5);
+    const expired = expireFeedLoadingLease({
+      lease,
+      requestGeneration: 5,
+      currentGeneration: 5,
+    });
+    expect(expired).toEqual({ released: true, nextGeneration: 6 });
+    expect(lease.ownerGeneration).toBeNull();
+
+    claimFeedLoadingLease(lease, 7);
+    expect(
+      expireFeedLoadingLease({
+        lease,
+        requestGeneration: 6,
+        currentGeneration: 7,
+      }),
+    ).toEqual({ released: false, nextGeneration: 7 });
+    expect(lease.ownerGeneration).toBe(7);
+  });
+
+  it("late completion after timeout fails StillOwns once generation is bumped", () => {
+    let gen = 4;
+    const lease = createFeedLoadingLease();
+    claimFeedLoadingLease(lease, 4);
+    const expired = expireFeedLoadingLease({
+      lease,
+      requestGeneration: 4,
+      currentGeneration: gen,
+    });
+    expect(expired.released).toBe(true);
+    gen = expired.nextGeneration;
+    expect(loadGenerationStillOwns(4, gen, true)).toBe(false);
+    expect(releaseFeedLoadingLeaseIfOwner(lease, 4)).toBe(false);
+  });
+
+  it("offset-zero blocks only the pre-initial race, not soft-refresh recovery", () => {
+    expect(
+      shouldBlockOffsetZeroLoadMore({
+        offset: 0,
+        itemsLength: 5,
+        initialLoadComplete: false,
+      }),
+    ).toBe(true);
+    expect(
+      shouldBlockOffsetZeroLoadMore({
+        offset: 0,
+        itemsLength: 5,
+        initialLoadComplete: true,
+      }),
+    ).toBe(false);
+    expect(
+      shouldBlockOffsetZeroLoadMore({
+        offset: 0,
+        itemsLength: 0,
+        initialLoadComplete: false,
+      }),
+    ).toBe(false);
+    expect(
+      shouldBlockOffsetZeroLoadMore({
+        offset: 10,
+        itemsLength: 5,
+        initialLoadComplete: true,
+      }),
+    ).toBe(false);
+  });
+});
+
 describe("Home recovery wiring", () => {
   it("keeps native resume on one listener and does not rotate default All", () => {
     const home = read("src/pages/HomePage.tsx");
@@ -180,12 +279,15 @@ describe("Home recovery wiring", () => {
     const posts = read("src/sections/home/HomePostsSection.tsx");
     expect(feed).toContain("home-recovery-retry");
     expect(feed).toContain("consumedRecoveryEpochRef.current = homeRecoveryEpoch");
-    expect(feed).toContain("void loadMoreRef.current?.()");
+    expect(feed).toContain(
+      "void loadMoreRef.current?.({ userDemanded: true })",
+    );
     expect(feed).toMatch(
       /onRetry=\{\(\) => \{\s*setError\(null\);\s*loadMore\(\);/,
     );
     const recoveryAt = feed.indexOf("home-recovery-retry");
-    const recoveryBlock = feed.slice(recoveryAt, recoveryAt + 500);
+    const recoveryBlock = feed.slice(recoveryAt, recoveryAt + 900);
+    expect(recoveryBlock).toContain("Resume eligible pagination once");
     expect(recoveryBlock).not.toContain("setTimeout");
     expect(rail).toContain("home-recovery-retry");
     expect(rail).toContain("window.setTimeout");

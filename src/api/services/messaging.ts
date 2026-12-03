@@ -4,6 +4,16 @@
  */
 
 import { createRandomUuid } from "../../lib/createRandomUuid";
+import {
+  assertMessageEditAllowed,
+  MESSAGE_EDIT_BACKEND_UNAVAILABLE,
+} from "../../lib/messages/messageEdit";
+import {
+  assertReplySendAllowed,
+  MESSAGE_REPLY_BACKEND_UNAVAILABLE,
+  parseReplyFields,
+  type MessageReplySnapshot,
+} from "../../lib/messages/messageReply";
 import { supabase } from "../../lib/supabaseClient";
 import { assertPlainTextAllowedForUgc } from "../../lib/ugcTextPolicy";
 
@@ -20,7 +30,7 @@ export type DirectConversation = {
   last_message_sender_id: string | null;
 };
 
-export type MessageKind = "text" | "shared_post" | "match_context";
+export type MessageKind = "text" | "shared_post" | "match_context" | "image";
 
 export type SharedPostSnapshot = {
   v: 1;
@@ -51,16 +61,104 @@ export type MessageRow = {
   body: string;
   client_message_id: string;
   created_at: string;
+  /**
+   * M4.3: set when sender edits a text body via update_message.
+   * Absent/null on pre-edit rows and undeployed backends.
+   */
+  edited_at?: string | null;
   message_kind: MessageKind;
   reference_type: MessageReferenceType | null;
   reference_id: string | null;
   reference_snapshot: SharedPostSnapshot | MatchContextSnapshot | null;
+  /**
+   * M3.3: optional reply parent. Absent/null on pre-reply rows and undeployed backends.
+   * Does not reuse reference_*.
+   */
+  reply_to_message_id?: string | null;
+  reply_snapshot?: MessageReplySnapshot | null;
+  /**
+   * Image rows only. Absent or null means the server did not mark the photo expired.
+   * Object paths are never part of a message.
+   */
+  image_expires_at?: string | null;
+  image_expired_at?: string | null;
 };
+
+export type UpdateMessageResult = {
+  message: MessageRow;
+};
+
+/** M6.4A — Safe pin list preview (no Storage paths). */
+export type GroupMessagePinRow = {
+  conversation_id: string;
+  message_id: string;
+  pinned_by: string;
+  pinned_at: string;
+  sender_user_id: string;
+  created_at: string;
+  edited_at: string | null;
+  message_kind: MessageKind;
+  reply_to_message_id: string | null;
+  preview_text: string | null;
+  preview_label: string | null;
+};
+
+export type ListGroupMessagePinsResult = {
+  conversation_id: string;
+  pins: GroupMessagePinRow[];
+};
+
+export type PinGroupMessageResult = {
+  conversation_id: string;
+  message_id: string;
+  pinned_by: string;
+  pinned_at: string;
+  already_pinned: boolean;
+  pin_count: number;
+};
+
+export type UnpinGroupMessageResult = {
+  conversation_id: string;
+  message_id: string;
+  unpinned: boolean;
+  pin_count: number;
+};
+
+/** M6.5B.4 — Bounded chronological window around a still-pinned group message. */
+export type ConversationMessageWindowReason =
+  | "pin_unavailable"
+  | "message_unavailable"
+  | "not_visible"
+  | string;
+
+export type ConversationMessageWindowResult = {
+  conversation_id: string;
+  target_message_id: string;
+  available: boolean;
+  reason: ConversationMessageWindowReason | null;
+  /** Chronological ASC when available. */
+  messages: MessageRow[];
+  has_older: boolean;
+  has_newer: boolean;
+};
+
+export const PIN_MESSAGE_WINDOW_DEFAULT_LIMIT = 15;
+export const PIN_MESSAGE_WINDOW_MAX_LIMIT = 30;
+
+export type { MessageReplySnapshot };
 
 export type SendMessageResult = {
   message: MessageRow;
   /** false when an idempotent retry returned an existing row */
   created: boolean;
+};
+
+export type SendDuoCommentResult = {
+  message: MessageRow;
+  /** false when the same client id returned the stored Duo comment */
+  created: boolean;
+  /** true when this call created the direct conversation */
+  conversationCreated: boolean;
 };
 
 const SHARED_POST_NOTE_MAX = 200;
@@ -87,6 +185,11 @@ export type InboxMemberPreview = {
   display_name: string | null;
   username: string | null;
   joined_at: string;
+  /**
+   * Optional Echo companion from profiles.echo_preset (M9.3).
+   * Absent = unknown / older payload; null = explicit empty; string = selected preset.
+   */
+  echo_preset?: string | null;
 };
 
 export type InboxConversationRow = {
@@ -96,6 +199,11 @@ export type InboxConversationRow = {
   display_name: string | null;
   username: string | null;
   avatar_url: string | null;
+  /**
+   * Direct partner Echo from list_my_conversations (M9.3).
+   * Absent on older cached/pre-migration rows; null when partner has none.
+   */
+  echo_preset?: string | null;
   title: string | null;
   last_message_at: string | null;
   last_message_preview: string | null;
@@ -211,6 +319,11 @@ export type ConversationMemberRow = {
   display_name: string | null;
   username: string | null;
   avatar_url: string | null;
+  /**
+   * Optional Echo from list_conversation_members (M9.3).
+   * Absent = unknown / older payload; null = explicit empty; string = selected preset.
+   */
+  echo_preset?: string | null;
 };
 
 export type CreateGroupConversationResult = {
@@ -269,6 +382,25 @@ function asString(v: unknown): string | null {
 function asNullableString(v: unknown): string | null {
   if (v === null || v === undefined) return null;
   return typeof v === "string" ? v : null;
+}
+
+/**
+ * Optional profiles.echo_preset for Messaging payloads.
+ * - Key absent → undefined (unknown; do not wipe caches)
+ * - null / non-string / blank → null (explicit empty; never invent a preset)
+ * - non-empty string → trimmed value
+ */
+function parseOptionalEchoPreset(
+  o: Record<string, unknown>
+): string | null | undefined {
+  if (!Object.prototype.hasOwnProperty.call(o, "echo_preset")) {
+    return undefined;
+  }
+  const v = o.echo_preset;
+  if (v === null) return null;
+  if (typeof v !== "string") return null;
+  const trimmed = v.trim();
+  return trimmed.length > 0 ? trimmed : null;
 }
 
 function asBoolean(v: unknown): boolean {
@@ -339,12 +471,26 @@ export function parseMatchContextSnapshot(
 function parseMessageKind(kindRaw: string | null): MessageKind | null {
   if (kindRaw === "shared_post") return "shared_post";
   if (kindRaw === "match_context") return "match_context";
+  if (kindRaw === "image") return "image";
   if (kindRaw === "text" || !kindRaw) return "text";
   // Unknown kinds must not be coerced into text (would mis-render match_context).
   return null;
 }
 
-function parseMessageRow(raw: unknown): MessageRow | null {
+function parseImageTiming(
+  kind: MessageKind,
+  raw: Record<string, unknown>
+): Pick<MessageRow, "image_expires_at" | "image_expired_at"> {
+  if (kind !== "image") {
+    return { image_expires_at: null, image_expired_at: null };
+  }
+  return {
+    image_expires_at: asNullableString(raw.image_expires_at),
+    image_expired_at: asNullableString(raw.image_expired_at),
+  };
+}
+
+export function parseMessageRow(raw: unknown): MessageRow | null {
   const o = asRecord(raw);
   if (!o) return null;
   const id = asString(o.id);
@@ -401,6 +547,9 @@ function parseMessageRow(raw: unknown): MessageRow | null {
     reference_snapshot = snap;
   }
 
+  const reply = parseReplyFields(o);
+  const edited_at = asNullableString(o.edited_at);
+
   return {
     id,
     conversation_id,
@@ -408,10 +557,14 @@ function parseMessageRow(raw: unknown): MessageRow | null {
     body,
     client_message_id,
     created_at,
+    edited_at,
     message_kind,
     reference_type,
     reference_id,
     reference_snapshot,
+    reply_to_message_id: reply.reply_to_message_id,
+    reply_snapshot: reply.reply_snapshot,
+    ...parseImageTiming(message_kind, o),
   };
 }
 
@@ -487,14 +640,24 @@ export async function getOrCreateDirectConversation(
   }
 }
 
+export type SendMessageOptions = {
+  /** Same-conversation parent message id. Omitted/null = ordinary send. */
+  replyToMessageId?: string | null;
+};
+
 /**
  * Send a text message. Pass a stable `clientMessageId` (or omit to generate one)
  * so retries/double-taps do not create duplicates.
+ *
+ * M3.3/M3.6G: `replyToMessageId` maps to p_reply_to_message_id when
+ * MESSAGE_REPLY_SEND_ENABLED (local Vite DEV only). Intended replies never
+ * silently fall back to a normal send while the gate is off.
  */
 export async function sendMessage(
   conversationId: string,
   body: string,
-  clientMessageId?: string
+  clientMessageId?: string,
+  options?: SendMessageOptions
 ): Promise<{ data: SendMessageResult | null; error: unknown }> {
   try {
     const trimmedConversationId = (conversationId ?? "").trim();
@@ -507,11 +670,31 @@ export async function sendMessage(
     const id =
       (clientMessageId ?? "").trim() || createClientMessageId();
 
-    const { data, error } = await supabase.rpc("send_message", {
+    const replyToMessageId = (options?.replyToMessageId ?? "").trim() || null;
+    const replyGate = assertReplySendAllowed(replyToMessageId);
+    if (!replyGate.ok) {
+      return {
+        data: null,
+        error: new Error(MESSAGE_REPLY_BACKEND_UNAVAILABLE),
+      };
+    }
+
+    const rpcArgs: {
+      p_conversation_id: string;
+      p_body: string;
+      p_client_message_id: string;
+      p_reply_to_message_id?: string;
+    } = {
       p_conversation_id: trimmedConversationId,
       p_body: body,
       p_client_message_id: id,
-    });
+    };
+    // Only attach the 4th param when the reply backend is activated.
+    if (replyToMessageId) {
+      rpcArgs.p_reply_to_message_id = replyToMessageId;
+    }
+
+    const { data, error } = await supabase.rpc("send_message", rpcArgs);
 
     if (error) {
       console.error("[sendMessage] RPC error:", error);
@@ -537,6 +720,413 @@ export async function sendMessage(
     };
   } catch (err) {
     console.error("[sendMessage] Unexpected error:", err);
+    return { data: null, error: err };
+  }
+}
+
+/**
+ * M4.3 / M4.6A — Edit an existing text message body via update_message.
+ * Gated by MESSAGE_EDIT_ENABLED (local Vite DEV only until production activation).
+ * Never falls through to send_message / a new row.
+ */
+export async function updateMessage(
+  messageId: string,
+  body: string
+): Promise<{ data: UpdateMessageResult | null; error: unknown }> {
+  try {
+    const gate = assertMessageEditAllowed();
+    if (!gate.ok) {
+      return {
+        data: null,
+        error: new Error(MESSAGE_EDIT_BACKEND_UNAVAILABLE),
+      };
+    }
+
+    const trimmedId = (messageId ?? "").trim();
+    if (!trimmedId) {
+      return { data: null, error: new Error("Missing message id") };
+    }
+
+    assertPlainTextAllowedForUgc(body, "default");
+
+    const { data, error } = await supabase.rpc("update_message", {
+      p_message_id: trimmedId,
+      p_body: body,
+    });
+
+    if (error) {
+      console.error("[updateMessage] RPC error:", error);
+      return { data: null, error };
+    }
+
+    const o = asRecord(data);
+    const message = parseMessageRow(o?.message);
+    if (!o || !message) {
+      console.warn("[updateMessage] Unexpected RPC shape");
+      return {
+        data: null,
+        error: { message: "Unexpected RPC response shape" },
+      };
+    }
+
+    return { data: { message }, error: null };
+  } catch (err) {
+    console.error("[updateMessage] Unexpected error:", err);
+    return { data: null, error: err };
+  }
+}
+
+function parseGroupMessagePinRow(raw: unknown): GroupMessagePinRow | null {
+  const o = asRecord(raw);
+  if (!o) return null;
+  const conversation_id = asString(o.conversation_id);
+  const message_id = asString(o.message_id);
+  const pinned_by = asString(o.pinned_by);
+  const pinned_at = asString(o.pinned_at);
+  const sender_user_id = asString(o.sender_user_id);
+  const created_at = asString(o.created_at);
+  const kindRaw = asString(o.message_kind);
+  if (
+    !conversation_id ||
+    !message_id ||
+    !pinned_by ||
+    !pinned_at ||
+    !sender_user_id ||
+    !created_at ||
+    !kindRaw
+  ) {
+    return null;
+  }
+  if (
+    kindRaw !== "text" &&
+    kindRaw !== "image" &&
+    kindRaw !== "shared_post"
+  ) {
+    return null;
+  }
+  return {
+    conversation_id,
+    message_id,
+    pinned_by,
+    pinned_at,
+    sender_user_id,
+    created_at,
+    edited_at: asNullableString(o.edited_at),
+    message_kind: kindRaw,
+    reply_to_message_id: asNullableString(o.reply_to_message_id),
+    preview_text: asNullableString(o.preview_text),
+    preview_label: asNullableString(o.preview_label),
+  };
+}
+
+/**
+ * M6.4A — Active group admin pins an eligible message (RPC only; no table writes).
+ */
+export async function pinGroupMessage(
+  conversationId: string,
+  messageId: string
+): Promise<{ data: PinGroupMessageResult | null; error: unknown }> {
+  try {
+    const cid = (conversationId ?? "").trim();
+    const mid = (messageId ?? "").trim();
+    if (!cid) return { data: null, error: new Error("Missing conversation") };
+    if (!mid) return { data: null, error: new Error("Missing message id") };
+
+    const { data, error } = await supabase.rpc("pin_group_message", {
+      p_conversation_id: cid,
+      p_message_id: mid,
+    });
+
+    if (error) {
+      console.error("[pinGroupMessage] RPC error:", error);
+      return { data: null, error };
+    }
+
+    const o = asRecord(data);
+    const conversation_id = asString(o?.conversation_id);
+    const message_id = asString(o?.message_id);
+    const pinned_by = asString(o?.pinned_by);
+    const pinned_at = asString(o?.pinned_at);
+    const pin_count = asNonNegInt(o?.pin_count);
+    if (
+      !o ||
+      !conversation_id ||
+      !message_id ||
+      !pinned_by ||
+      !pinned_at ||
+      pin_count == null
+    ) {
+      return {
+        data: null,
+        error: { message: "Unexpected RPC response shape" },
+      };
+    }
+
+    return {
+      data: {
+        conversation_id,
+        message_id,
+        pinned_by,
+        pinned_at,
+        already_pinned: asBoolean(o.already_pinned),
+        pin_count,
+      },
+      error: null,
+    };
+  } catch (err) {
+    console.error("[pinGroupMessage] Unexpected error:", err);
+    return { data: null, error: err };
+  }
+}
+
+/**
+ * M6.4A — Active group admin removes a pin (missing pin is a safe no-op).
+ */
+export async function unpinGroupMessage(
+  conversationId: string,
+  messageId: string
+): Promise<{ data: UnpinGroupMessageResult | null; error: unknown }> {
+  try {
+    const cid = (conversationId ?? "").trim();
+    const mid = (messageId ?? "").trim();
+    if (!cid) return { data: null, error: new Error("Missing conversation") };
+    if (!mid) return { data: null, error: new Error("Missing message id") };
+
+    const { data, error } = await supabase.rpc("unpin_group_message", {
+      p_conversation_id: cid,
+      p_message_id: mid,
+    });
+
+    if (error) {
+      console.error("[unpinGroupMessage] RPC error:", error);
+      return { data: null, error };
+    }
+
+    const o = asRecord(data);
+    const conversation_id = asString(o?.conversation_id);
+    const message_id = asString(o?.message_id);
+    const pin_count = asNonNegInt(o?.pin_count);
+    if (!o || !conversation_id || !message_id || pin_count == null) {
+      return {
+        data: null,
+        error: { message: "Unexpected RPC response shape" },
+      };
+    }
+
+    return {
+      data: {
+        conversation_id,
+        message_id,
+        unpinned: asBoolean(o.unpinned),
+        pin_count,
+      },
+      error: null,
+    };
+  } catch (err) {
+    console.error("[unpinGroupMessage] Unexpected error:", err);
+    return { data: null, error: err };
+  }
+}
+
+/**
+ * M6.4A — Active group member lists up to 5 pins (history-filtered previews).
+ */
+export async function listGroupMessagePins(
+  conversationId: string
+): Promise<{ data: ListGroupMessagePinsResult | null; error: unknown }> {
+  try {
+    const cid = (conversationId ?? "").trim();
+    if (!cid) return { data: null, error: new Error("Missing conversation") };
+
+    const { data, error } = await supabase.rpc("list_group_message_pins", {
+      p_conversation_id: cid,
+    });
+
+    if (error) {
+      console.error("[listGroupMessagePins] RPC error:", error);
+      return { data: null, error };
+    }
+
+    const o = asRecord(data);
+    const conversation_id = asString(o?.conversation_id);
+    const rawPins = o?.pins;
+    if (!o || !conversation_id || !Array.isArray(rawPins)) {
+      return {
+        data: null,
+        error: { message: "Unexpected RPC response shape" },
+      };
+    }
+
+    const pins: GroupMessagePinRow[] = [];
+    for (const row of rawPins) {
+      const parsed = parseGroupMessagePinRow(row);
+      if (parsed) pins.push(parsed);
+    }
+
+    return { data: { conversation_id, pins }, error: null };
+  } catch (err) {
+    console.error("[listGroupMessagePins] Unexpected error:", err);
+    return { data: null, error: err };
+  }
+}
+
+/**
+ * M6.5B.4 — Bounded message window around a pinned group message (RPC only).
+ * Defaults 15/15; server caps each side at 30. Uses list_messages row parsing
+ * (Reply/Edit/image expiry; never Storage object paths).
+ */
+export async function getConversationMessageWindow(
+  conversationId: string,
+  messageId: string,
+  beforeLimit: number = PIN_MESSAGE_WINDOW_DEFAULT_LIMIT,
+  afterLimit: number = PIN_MESSAGE_WINDOW_DEFAULT_LIMIT
+): Promise<{ data: ConversationMessageWindowResult | null; error: unknown }> {
+  try {
+    const cid = (conversationId ?? "").trim();
+    const mid = (messageId ?? "").trim();
+    if (!cid) return { data: null, error: new Error("Missing conversation") };
+    if (!mid) return { data: null, error: new Error("Missing message id") };
+
+    const safeBefore =
+      Number.isFinite(beforeLimit) && beforeLimit >= 0
+        ? Math.min(Math.floor(beforeLimit), PIN_MESSAGE_WINDOW_MAX_LIMIT)
+        : PIN_MESSAGE_WINDOW_DEFAULT_LIMIT;
+    const safeAfter =
+      Number.isFinite(afterLimit) && afterLimit >= 0
+        ? Math.min(Math.floor(afterLimit), PIN_MESSAGE_WINDOW_MAX_LIMIT)
+        : PIN_MESSAGE_WINDOW_DEFAULT_LIMIT;
+
+    const { data, error } = await supabase.rpc(
+      "get_conversation_message_window",
+      {
+        p_conversation_id: cid,
+        p_message_id: mid,
+        p_before_limit: safeBefore,
+        p_after_limit: safeAfter,
+      }
+    );
+
+    if (error) {
+      console.error("[getConversationMessageWindow] RPC error:", error);
+      return { data: null, error };
+    }
+
+    const o = asRecord(data);
+    const conversation_id = asString(o?.conversation_id);
+    const target_message_id = asString(o?.target_message_id);
+    const rawMessages = o?.messages;
+    if (
+      !o ||
+      !conversation_id ||
+      !target_message_id ||
+      typeof o.available !== "boolean" ||
+      !Array.isArray(rawMessages) ||
+      typeof o.has_older !== "boolean" ||
+      typeof o.has_newer !== "boolean"
+    ) {
+      return {
+        data: null,
+        error: { message: "Unexpected RPC response shape" },
+      };
+    }
+
+    const messages: MessageRow[] = [];
+    for (const row of rawMessages) {
+      const parsed = parseMessageRow(row);
+      if (parsed) messages.push(parsed);
+    }
+
+    let reason: ConversationMessageWindowReason | null = null;
+    if (o.reason == null) {
+      reason = null;
+    } else if (typeof o.reason === "string") {
+      reason = o.reason;
+    } else {
+      return {
+        data: null,
+        error: { message: "Unexpected RPC response shape" },
+      };
+    }
+
+    return {
+      data: {
+        conversation_id,
+        target_message_id,
+        available: o.available,
+        reason,
+        messages,
+        has_older: o.has_older,
+        has_newer: o.has_newer,
+      },
+      error: null,
+    };
+  } catch (err) {
+    console.error("[getConversationMessageWindow] Unexpected error:", err);
+    return { data: null, error: err };
+  }
+}
+
+/**
+ * One Duo comment for an eligible pair-up, including a private recipient.
+ * Does not create ordinary DM access. Pass a stable client id for retries.
+ */
+export async function sendDuoComment(
+  recipientUserId: string,
+  sourcePostId: string,
+  note: string | null | undefined,
+  clientMessageId?: string
+): Promise<{ data: SendDuoCommentResult | null; error: unknown }> {
+  try {
+    const trimmedRecipientId = (recipientUserId ?? "").trim();
+    const trimmedPostId = (sourcePostId ?? "").trim();
+    if (!trimmedRecipientId) {
+      return { data: null, error: new Error("Missing recipient id") };
+    }
+    if (!trimmedPostId) {
+      return { data: null, error: new Error("Missing post id") };
+    }
+
+    const noteTrimmed = (note ?? "").trim();
+    if (noteTrimmed.length > SHARED_POST_NOTE_MAX) {
+      return { data: null, error: new Error("Note is too long") };
+    }
+    if (noteTrimmed.length > 0) {
+      assertPlainTextAllowedForUgc(noteTrimmed, "default");
+    }
+
+    const id = (clientMessageId ?? "").trim() || createClientMessageId();
+    const { data, error } = await supabase.rpc("send_duo_comment", {
+      p_recipient_user_id: trimmedRecipientId,
+      p_source_post_id: trimmedPostId,
+      p_note: noteTrimmed,
+      p_client_message_id: id,
+    });
+
+    if (error) {
+      console.error("[sendDuoComment] RPC error:", error);
+      return { data: null, error };
+    }
+
+    const o = asRecord(data);
+    const message = parseMessageRow(o?.message);
+    if (!o || !message) {
+      console.warn("[sendDuoComment] Unexpected RPC shape");
+      return {
+        data: null,
+        error: { message: "Unexpected RPC response shape" },
+      };
+    }
+
+    return {
+      data: {
+        message,
+        created: asBoolean(o.created),
+        conversationCreated: asBoolean(o.conversation_created),
+      },
+      error: null,
+    };
+  } catch (err) {
+    console.error("[sendDuoComment] Unexpected error:", err);
     return { data: null, error: err };
   }
 }
@@ -715,12 +1305,14 @@ function parseInboxMemberPreview(raw: unknown): InboxMemberPreview | null {
   if (!o) return null;
   const user_id = asString(o.user_id);
   if (!user_id) return null;
+  const echo_preset = parseOptionalEchoPreset(o);
   return {
     user_id,
     avatar_url: asNullableString(o.avatar_url),
     display_name: asNullableString(o.display_name),
     username: asNullableString(o.username),
     joined_at: asString(o.joined_at) ?? "",
+    ...(echo_preset !== undefined ? { echo_preset } : {}),
   };
 }
 
@@ -763,6 +1355,7 @@ function parseInboxConversationRow(raw: unknown): InboxConversationRow | null {
       viewer_role = roleRaw;
     }
   }
+  const echo_preset = parseOptionalEchoPreset(o);
   return {
     conversation_id,
     kind,
@@ -770,6 +1363,7 @@ function parseInboxConversationRow(raw: unknown): InboxConversationRow | null {
     display_name: asNullableString(o.display_name),
     username: asNullableString(o.username),
     avatar_url: asNullableString(o.avatar_url),
+    ...(echo_preset !== undefined ? { echo_preset } : {}),
     title: asNullableString(o.title),
     last_message_at: asNullableString(o.last_message_at),
     last_message_preview: asNullableString(o.last_message_preview),
@@ -1266,6 +1860,9 @@ export function parseRealtimeMessageRow(raw: unknown): MessageRow | null {
     }
   }
 
+  const reply = parseReplyFields(o);
+  const edited_at = asNullableString(o.edited_at);
+
   return {
     id,
     conversation_id,
@@ -1273,10 +1870,14 @@ export function parseRealtimeMessageRow(raw: unknown): MessageRow | null {
     body,
     client_message_id,
     created_at,
+    edited_at,
     message_kind,
     reference_type,
     reference_id,
     reference_snapshot,
+    reply_to_message_id: reply.reply_to_message_id,
+    reply_snapshot: reply.reply_snapshot,
+    ...parseImageTiming(message_kind, o),
   };
 }
 
@@ -1287,6 +1888,7 @@ function parseConversationMemberRow(raw: unknown): ConversationMemberRow | null 
   const role = asString(o.role);
   const joined_at = asString(o.joined_at);
   if (!user_id || !role || !joined_at) return null;
+  const echo_preset = parseOptionalEchoPreset(o);
   return {
     user_id,
     role,
@@ -1294,6 +1896,7 @@ function parseConversationMemberRow(raw: unknown): ConversationMemberRow | null 
     display_name: asNullableString(o.display_name),
     username: asNullableString(o.username),
     avatar_url: asNullableString(o.avatar_url),
+    ...(echo_preset !== undefined ? { echo_preset } : {}),
   };
 }
 

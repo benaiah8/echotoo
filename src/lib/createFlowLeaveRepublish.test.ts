@@ -103,11 +103,11 @@ describe("published-edit leave Republish wiring (source)", () => {
     const src = finalize();
     const start = src.indexOf("const requestPublish = () => {");
     expect(start).toBeGreaterThan(-1);
-    const fn = src.slice(start, start + 1200);
+    const fn = src.slice(start, start + 1800);
     expect(fn).toContain("!caption.trim()");
     expect(fn).toContain("resolvePublishedEditScheduleSaveDecision");
     expect(fn).toContain("setPublishedTypeConversionKind");
-    expect(fn).toContain("setPublishModalOpen(true)");
+    expect(fn).toContain("openPublishTagsOverlay()");
   });
 
   it("guards rapid leave-dialog Republish while modal/conversion/publish active", () => {
@@ -116,7 +116,9 @@ describe("published-edit leave Republish wiring (source)", () => {
     expect(start).toBeGreaterThan(-1);
     const block = src.slice(start, start + 700);
     expect(block).toContain("publishing || publishInFlightRef.current");
-    expect(block).toContain("publishModalOpen || publishedTypeConversionKind");
+    expect(block).toContain("publishModalOpen");
+    expect(block).toContain("publishTagsOverlayOpen");
+    expect(block).toContain("publishedTypeConversionKind");
   });
 
   it("edit success still uses navigateAfterEditPublish once (not leave stash)", () => {

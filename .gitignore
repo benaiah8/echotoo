@@ -10,6 +10,9 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+# One-off `vite build --outDir dist-check-*` inspections. If the dev server
+# scans them, deleting the folder crashes CSS analysis on src/index.css.
+dist-check-*/
 *.local
 
 # Editor directories and files

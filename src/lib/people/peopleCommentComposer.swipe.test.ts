@@ -161,9 +161,8 @@ describe("PeopleCommentComposerOverlay swipe wiring", () => {
     expect(ui).toContain("useOverlayContentSwipeDismiss");
     expect(ui).not.toContain("useOverlayEdgeSwipeDismiss");
     expect(ui).toContain("overlayStyle={overlaySwipeStyle}");
-    expect(ui).toContain(
-      "onOverlayPointerDownCapture={onOverlayPointerDownCapture}"
-    );
+    expect(ui).toContain("onOverlayPointerDownCapture");
+    expect(ui).toContain("coveredByPostDetail");
     expect(ui).toContain('touchAction: "pan-y"');
     expect(ui).toContain("startZoneMaxXVw: 1");
     expect(ui).toContain("startZoneMaxPx: 10000");
@@ -173,15 +172,17 @@ describe("PeopleCommentComposerOverlay swipe wiring", () => {
     expect(ui).toContain("COMMENT_COMPOSER_CONTENT_SWIPE_EXCLUDE_SELECTOR");
     expect(ui).toContain("allowButtonTargets: false");
     expect(ui).toContain("gestureDisabled: swipeBlocked");
-    expect(ui).toContain("engageSwipe: open && !swipeBlocked");
+    expect(ui).toContain(
+      "engageSwipe: open && !swipeBlocked && !coveredByPostDetail"
+    );
     expect(ui).toContain("onSwipeCommit: handleSwipeCommit");
     expect(ui).toContain("swipeExitHold");
     expect(ui).toContain("OVERLAY_CONTENT_SWIPE_COMMIT_EXIT_MS");
     expect(ui).toContain("BOTTOM_DRAWER_CLOSE_UNMOUNT_MS");
     expect(ui).toContain("isContentSwipeVisualActive");
     expect(ui).toContain("select-text");
-    expect(ui).toContain('data-people-comment-composer-close-x="true"');
-    expect(ui).toContain("PiX");
+    // Close X lives on shared PeopleComposerContextCard.
+    expect(ui).toContain("PeopleComposerContextCard");
     expect(ui).not.toContain("closeOnlyTray");
     expect(ui).not.toContain("routeDuoCommentTap");
     expect(ui).not.toContain("get_my_duo_comment");
@@ -212,13 +213,15 @@ describe("PeopleCommentComposerOverlay swipe wiring", () => {
     );
   });
 
-  it("blocks dismiss while sending and keeps Android back path", () => {
+  it("blocks dismiss while sending / covered and keeps Android back path", () => {
     const ui = read("components/people/PeopleCommentComposerOverlay.tsx");
-    expect(ui).toContain("swipeBlocked = sendBusy || swipeExitHold");
-    expect(ui).toContain("if (sendBusy || swipeExitHold) return");
+    expect(ui).toContain(
+      "swipeBlocked = sendBusy || swipeExitHold || coveredByPostDetail"
+    );
+    expect(ui).toContain("if (coveredByPostDetail) return");
     expect(ui).toContain("subscribeAndroidHardwareBack");
     expect(ui).toContain("closePeopleCommentComposerTop");
-    expect(ui).toContain("if (swipeExitHold) return");
+    expect(ui).toContain("if (swipeExitHold || coveredByPostDetail) return");
   });
 
   it("uses one stable BottomDrawer and never exposes default Close during close", () => {
@@ -235,11 +238,11 @@ describe("PeopleCommentComposerOverlay swipe wiring", () => {
     expect(ui).not.toMatch(
       /<BottomDrawer[\s\S]*?open=\{false\}[\s\S]*?>\s*\{null\}/
     );
-    // Keep X / Cancel / Android dismiss entry points.
-    expect(ui).toContain("data-people-comment-composer-close-x");
+    // Keep Cancel / Android dismiss entry points (X is on context card).
     expect(ui).toContain("handleCancel");
     expect(ui).toContain("closePeopleCommentComposer()");
     expect(ui).toContain("closePeopleCommentComposerTop");
+    expect(ui).toContain("PeopleComposerContextCard");
   });
 
   it("keeps BD open from store only; exit-hold preserves transform not drawer open", () => {

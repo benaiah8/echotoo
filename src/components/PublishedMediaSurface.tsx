@@ -3,8 +3,8 @@
  * Detail mode delegates to PublishedMediaCarousel (PV2B.2 unchanged).
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { usePublishedMediaDetailRouteOpen } from "../lib/retainedTabRoute";
 import { Swiper, SwiperSlide } from "swiper/react";
 import type { Swiper as SwiperType } from "swiper";
 import "swiper/swiper.css";
@@ -42,6 +42,8 @@ import {
   consumePublishedVideoFeedDetailHandoff,
   invalidatePublishedVideoFeedDetailHandoff,
   resolvePublishedVideoListReturnIntent,
+  isPublishedVideoObscuredByOverlay,
+  subscribePublishedVideoObscuringOverlay,
   type PublishedMediaItem,
   type PublishedVideoPlaybackSnapshot,
 } from "../lib/publishedMedia";
@@ -66,6 +68,11 @@ type Props = {
   className?: string;
   /** When false (hidden tab / inactive profile sub-tab), never autoplay. */
   hostVisible?: boolean;
+  /**
+   * Phase A.1: stable list-host id for ownership claims (must match a registered host).
+   * Does not change with tab visibility — safe across Post.memo.
+   */
+  listVideoHostId?: string | null;
   /**
    * Open Post Detail on the active media key (Feed/Profile).
    * Image tap opens Detail only; video expand may request one-shot immersive fullscreen.
@@ -132,6 +139,7 @@ export default function PublishedMediaSurface({
   maxHeight = "40vh",
   className = "",
   hostVisible = true,
+  listVideoHostId = null,
   onOpenDetail,
   registerFeedPlaybackCapture,
 }: Props) {
@@ -156,6 +164,7 @@ export default function PublishedMediaSurface({
       maxHeight={maxHeight}
       className={className}
       hostVisible={hostVisible}
+      listVideoHostId={listVideoHostId}
       onOpenDetail={onOpenDetail}
       registerFeedPlaybackCapture={registerFeedPlaybackCapture}
     />
@@ -170,6 +179,7 @@ function PublishedMediaListSurface({
   maxHeight,
   className,
   hostVisible,
+  listVideoHostId,
   onOpenDetail,
   registerFeedPlaybackCapture,
 }: {
@@ -180,6 +190,7 @@ function PublishedMediaListSurface({
   maxHeight: string;
   className: string;
   hostVisible: boolean;
+  listVideoHostId: string | null;
   onOpenDetail?: (
     initialMediaKeyOrOpts:
       | string
@@ -192,8 +203,17 @@ function PublishedMediaListSurface({
     capture: ((generation: number) => PublishedVideoPlaybackSnapshot | null) | null,
   ) => void;
 }) {
-  const location = useLocation();
-  const detailRouteOpen = isPostDetailPath(location.pathname);
+  const detailFromContext = usePublishedMediaDetailRouteOpen();
+  const detailRouteOpen =
+    detailFromContext &&
+    isPostDetailPath(
+      typeof window !== "undefined" ? window.location.pathname : ""
+    );
+  const obscuredByOverlay = useSyncExternalStore(
+    subscribePublishedVideoObscuringOverlay,
+    isPublishedVideoObscuredByOverlay,
+    () => false,
+  );
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const swiperRef = useRef<SwiperType | null>(null);
@@ -220,7 +240,7 @@ function PublishedMediaListSurface({
   const [index, setIndex] = useState(0);
   /** ≥ ACTIVE ENTER (0.70) — autoplay claim band. */
   const [ratioOk, setRatioOk] = useState(false);
-  /** ≥ ACTIVE EXIT (0.40) — hysteresis retain / user-pause hold. */
+  /** ≥ ACTIVE EXIT (0.55) — hysteresis retain / user-pause hold. */
   const [activeExitOk, setActiveExitOk] = useState(false);
   /** ≥ WARM (0.15). */
   const [warmRatioOk, setWarmRatioOk] = useState(false);
@@ -230,6 +250,11 @@ function PublishedMediaListSurface({
   const [visibilityEpoch, setVisibilityEpoch] = useState(() =>
     getPublishedListVisibilityEpoch(),
   );
+  /** Presentation-only: active slide genuinely playing → external frame elevation. */
+  const [frameActuallyPlaying, setFrameActuallyPlaying] = useState(false);
+  const onFrameActualPlayingChange = useCallback((playing: boolean) => {
+    setFrameActuallyPlaying(playing);
+  }, []);
   const [playbackFailedKey, setPlaybackFailedKey] = useState<string | null>(
     null,
   );
@@ -327,9 +352,14 @@ function PublishedMediaListSurface({
     });
   }, []);
 
+  // P2B: video-ratio IO / dwell only when the manifest includes a video item
+  // (video-only, mixed, or processing/uploading still typed kind:"video").
+  // Image-only published cards skip dense observers and sync measures.
+  const hasListVideo = mediaItems.some((item) => item.kind === "video");
+
   useEffect(() => {
     const el = rootRef.current;
-    if (!el || !hostVisible || detailRouteOpen) {
+    if (!el || !hasListVideo || !hostVisible || detailRouteOpen) {
       effectiveRatioRef.current = 0;
       setRatioOk(false);
       setActiveExitOk(false);
@@ -392,10 +422,16 @@ function PublishedMediaListSurface({
       time: 0,
     } as IntersectionObserverEntry);
     return () => io.disconnect();
-  }, [hostVisible, detailRouteOpen, postId, visibilityEpoch]);
+  }, [hasListVideo, hostVisible, detailRouteOpen, postId, visibilityEpoch]);
 
   useEffect(() => {
-    if (!ratioOk || !hostVisible || detailRouteOpen || document.hidden) {
+    if (
+      !hasListVideo ||
+      !ratioOk ||
+      !hostVisible ||
+      detailRouteOpen ||
+      document.hidden
+    ) {
       setDwellOk(false);
       return;
     }
@@ -406,7 +442,7 @@ function PublishedMediaListSurface({
       window.clearTimeout(t);
       setDwellOk(false);
     };
-  }, [ratioOk, hostVisible, detailRouteOpen, visibilityEpoch]);
+  }, [hasListVideo, ratioOk, hostVisible, detailRouteOpen, visibilityEpoch]);
 
   const activeItem = mediaItems[index] ?? null;
   const activeMediaKey = activeItem?.key ?? "";
@@ -424,6 +460,7 @@ function PublishedMediaListSurface({
     setPlaybackFailedKey(null);
     setManualForceKey(null);
     setUserPausedKey(null);
+    setFrameActuallyPlaying(false);
   }, [activeMediaKey]);
 
   const visibilityOk =
@@ -451,11 +488,13 @@ function PublishedMediaListSurface({
     forceManualActive,
     holdActiveWhileUserPaused,
     holdActiveByHysteresis,
-    shouldOwnActive,
+    shouldOwnActive: policyShouldOwnActive,
     warmEligible,
     belowActiveExit,
     activeEnterEligible,
   } = policyFromFlags;
+  // Share/Rating (etc.): block ACTIVE only — warm/idle policy unchanged (no tearDown).
+  const shouldOwnActive = policyShouldOwnActive && !obscuredByOverlay;
 
   useEffect(() => {
     const logKey = [
@@ -552,8 +591,9 @@ function PublishedMediaListSurface({
     setOwnsWarm(false);
 
     const ownerId = publishedListVideoOwnerId(postId, activeItem.key);
-    const { release } = requestPublishedListVideoOwnership({
+    const claimed = requestPublishedListVideoOwnership({
       ownerId,
+      hostId: listVideoHostId,
       onRevoke: () => {
         listPlaybackPauseRef.current?.("ownership-revoked");
         setOwnsPlayback(false);
@@ -564,6 +604,11 @@ function PublishedMediaListSurface({
         );
       },
     });
+    if (!claimed) {
+      setOwnsPlayback(false);
+      return;
+    }
+    const { release } = claimed;
     releaseRef.current = release;
     setOwnsPlayback(true);
     return () => {
@@ -580,6 +625,7 @@ function PublishedMediaListSurface({
     activeMediaKey,
     activeVideoStatus,
     activeVideoId,
+    listVideoHostId,
   ]);
 
   useEffect(() => {
@@ -597,6 +643,7 @@ function PublishedMediaListSurface({
     const ownerId = publishedListVideoOwnerId(postId, activeItem.key);
     const claim = requestPublishedListVideoWarmOwnership({
       ownerId,
+      hostId: listVideoHostId,
       onRevoke: () => {
         setOwnsWarm(false);
         warmReleaseRef.current = null;
@@ -621,6 +668,7 @@ function PublishedMediaListSurface({
     activeMediaKey,
     activeVideoStatus,
     activeVideoId,
+    listVideoHostId,
   ]);
 
   useEffect(() => {
@@ -762,6 +810,10 @@ function PublishedMediaListSurface({
   });
   const frame =
     "relative isolate overflow-hidden rounded-2xl border border-[var(--border)] bg-black";
+  // Element box-shadow is outside overflow clipping — soft lift while playing.
+  const frameClassName = frameActuallyPlaying
+    ? `${frame} shadow-[0_5px_16px_rgba(245,201,65,0.22)]`
+    : frame;
 
   return (
     <div
@@ -777,9 +829,12 @@ function PublishedMediaListSurface({
       data-list-video-warm={ownsWarm ? "true" : "false"}
     >
       <div
-        className={frame}
+        className={frameClassName}
         style={frameStyle}
         data-published-media-frame
+        data-published-media-frame-playing={
+          frameActuallyPlaying ? "true" : undefined
+        }
       >
         <Swiper
           onSwiper={(swiper) => {
@@ -913,7 +968,12 @@ function PublishedMediaListSurface({
                       isActive={ownsPlayback && i === index}
                       isWarm={ownsWarm && !ownsPlayback && i === index}
                       mode={mode}
+                      listPostId={postId}
+                      listVisibilityRootRef={rootRef}
                       onVideoUpdated={onVideoUpdated}
+                      onActualPlayingChange={
+                        i === index ? onFrameActualPlayingChange : undefined
+                      }
                       registerListPlaybackPause={
                         i === index
                           ? (pause) => {
@@ -955,8 +1015,9 @@ function PublishedMediaListSurface({
                         warmReleaseRef.current?.();
                         warmReleaseRef.current = null;
                         setOwnsWarm(false);
-                        const { release } = requestPublishedListVideoOwnership({
+                        const claimed = requestPublishedListVideoOwnership({
                           ownerId,
+                          hostId: listVideoHostId,
                           onRevoke: () => {
                             listPlaybackPauseRef.current?.(
                               "ownership-revoked",
@@ -969,7 +1030,12 @@ function PublishedMediaListSurface({
                             );
                           },
                         });
-                        releaseRef.current = release;
+                        if (!claimed) {
+                          setOwnsPlayback(false);
+                          setManualForceKey(null);
+                          return;
+                        }
+                        releaseRef.current = claimed.release;
                         setOwnsPlayback(true);
                       }}
                       onManualPause={() => {

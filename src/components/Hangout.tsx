@@ -1,4 +1,6 @@
 import React, {
+  lazy,
+  Suspense,
   useState,
   useRef,
   useEffect,
@@ -20,11 +22,6 @@ import { socialUiCopy } from "../lib/social/socialUiCopy";
 import { getOwlLogoPath } from "../lib/assets";
 import type { GroupUpSourceScheduleContext } from "../lib/groupUpActiveOverlayStore";
 import { getPostForEdit, deletePost } from "../api/services/posts";
-import {
-  adminDeletePost,
-  adminGetPostForEdit,
-  invalidateCachesAfterPostDelete,
-} from "../api/services/adminPosts";
 import type { PublishedPostMediaRow } from "../lib/publishedMedia";
 import {
   buildAdminEditPostData,
@@ -53,7 +50,10 @@ import { buildCreateFinalizeUrl } from "../lib/draftEntryGate";
 import RailCardImageBackdrop from "./RailCardImageBackdrop";
 import useAuthActionGate from "../hooks/useAuthActionGate";
 import { useIsReportReviewer } from "../hooks/useIsReportReviewer";
-import AdminAssignPostDialog from "./admin/AdminAssignPostDialog";
+
+const AdminAssignPostDialog = __ECHOTOO_INTERNAL_TOOLS__
+  ? lazy(() => import("./admin/AdminAssignPostDialog"))
+  : null;
 import ReportModal from "./ui/ReportModal";
 import {
   buildPostReportDraftFromFeedItem,
@@ -167,12 +167,19 @@ export default function Hangout({
     (authUserId != null &&
       effectiveAuthorId != null &&
       authUserId === effectiveAuthorId);
-  const showAssignAction = isReportReviewer && !isDraftPost;
+  const showAssignAction =
+    __ECHOTOO_INTERNAL_TOOLS__ && isReportReviewer && !isDraftPost;
   const showReportAction = !effectiveIsOwner && !isDraftPost;
   const showAdminDeleteAction =
-    isReportReviewer && !effectiveIsOwner && !isDraftPost;
+    __ECHOTOO_INTERNAL_TOOLS__ &&
+    isReportReviewer &&
+    !effectiveIsOwner &&
+    !isDraftPost;
   const showAdminEditAction =
-    isReportReviewer && !effectiveIsOwner && !isDraftPost;
+    __ECHOTOO_INTERNAL_TOOLS__ &&
+    isReportReviewer &&
+    !effectiveIsOwner &&
+    !isDraftPost;
   const showMenu =
     effectiveIsOwner ||
     showReportAction ||
@@ -340,6 +347,8 @@ export default function Hangout({
     setIsDeleting(true);
     try {
       if (deleteMode === "admin") {
+        const { adminDeletePost, invalidateCachesAfterPostDelete } =
+          await import("../api/services/adminPosts");
         const result = await adminDeletePost(id);
         if (!result.deleted) {
           toast("Post was not deleted.");
@@ -402,6 +411,7 @@ export default function Hangout({
       setIsAdminEditLoading(true);
       const loadingToast = toast.loading("Loading post for edit…");
       try {
+        const { adminGetPostForEdit } = await import("../api/services/adminPosts");
         const { post: editPost, activities, mediaOrder, postMedia } =
           await adminGetPostForEdit(id);
         const editData = buildAdminEditPostData(
@@ -780,13 +790,15 @@ export default function Hangout({
         onClosingChange={setIsInviteDrawerClosing}
       />
 
-      {showAssignAction ? (
-        <AdminAssignPostDialog
-          open={showAssignDialog}
-          onClose={() => setShowAssignDialog(false)}
-          postId={id}
-          currentAuthorId={effectiveAuthorId ?? null}
-        />
+      {AdminAssignPostDialog && showAssignDialog ? (
+        <Suspense fallback={null}>
+          <AdminAssignPostDialog
+            open={showAssignDialog}
+            onClose={() => setShowAssignDialog(false)}
+            postId={id}
+            currentAuthorId={effectiveAuthorId ?? null}
+          />
+        </Suspense>
       ) : null}
 
       <ReportModal

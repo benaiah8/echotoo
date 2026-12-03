@@ -5,6 +5,7 @@ import Capacitor
 class MyViewController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(EchoVideoPreparePlugin())
+        bridge?.registerPluginInstance(EchoPhotoNormalizePlugin())
         bridge?.registerPluginInstance(EchoVideoUploadPlugin())
     }
 }

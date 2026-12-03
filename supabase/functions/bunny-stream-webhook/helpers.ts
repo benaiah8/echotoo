@@ -223,6 +223,30 @@ export function extractFailureReasonFromVideoMetadata(
   return "Bunny encoding failed";
 }
 
+/**
+ * Bunny `width`/`height` are coded (storage) size; `rotation` is container
+ * orientation in degrees. Persist presentation size so published frames match
+ * playback (e.g. phone portrait with rotation 90).
+ * Only swaps on 90/270 — never invents orientation when rotation is absent.
+ */
+export function toBunnyVideoPresentationSize(
+  codedWidth: number | null,
+  codedHeight: number | null,
+  rotationDegrees: unknown,
+): { width: number | null; height: number | null } {
+  if (codedWidth == null || codedHeight == null) {
+    return { width: codedWidth, height: codedHeight };
+  }
+  let rot = 0;
+  if (typeof rotationDegrees === "number" && Number.isFinite(rotationDegrees)) {
+    rot = ((Math.floor(rotationDegrees) % 360) + 360) % 360;
+  }
+  if (rot === 90 || rot === 270) {
+    return { width: codedHeight, height: codedWidth };
+  }
+  return { width: codedWidth, height: codedHeight };
+}
+
 export function parseBunnyVideoMetadata(
   video: Record<string, unknown>,
 ): BunnyVideoMetadata {
@@ -239,16 +263,22 @@ export function parseBunnyVideoMetadata(
       : null;
 
   const widthRaw = video.width;
-  const width =
+  const codedWidth =
     typeof widthRaw === "number" && Number.isFinite(widthRaw) && widthRaw > 0
       ? Math.round(widthRaw)
       : null;
 
   const heightRaw = video.height;
-  const height =
+  const codedHeight =
     typeof heightRaw === "number" && Number.isFinite(heightRaw) && heightRaw > 0
       ? Math.round(heightRaw)
       : null;
+
+  const { width, height } = toBunnyVideoPresentationSize(
+    codedWidth,
+    codedHeight,
+    video.rotation,
+  );
 
   return {
     poster_url,

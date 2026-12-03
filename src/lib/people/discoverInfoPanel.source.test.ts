@@ -42,17 +42,24 @@ describe("Discover info panel (icon-only, no auto intro)", () => {
     expect(overlay).toContain("hideCancel");
   });
 
-  it("wires one absolute info badge only while Discover is active", () => {
+  it("keeps one absolute info badge mounted and inert while Discover is inactive", () => {
     expect(nav).toContain("onDiscoverInfo");
     expect(nav).toContain('data-people-discover-info="true"');
     expect(nav).toContain("PiInfo");
     expect(nav).toContain("peopleUiCopy.discoverInfoAria");
-    expect(nav).toContain('id === "discover" && active && onDiscoverInfo');
+    expect(nav).toContain('id === "discover" && onDiscoverInfo');
+    expect(nav).not.toContain('id === "discover" && active && onDiscoverInfo');
+    expect(nav).toContain("aria-hidden={active ? undefined : true}");
+    expect(nav).toContain("tabIndex={active ? 0 : -1}");
+    expect(nav).toContain("disabled={!active}");
+    expect(nav).toContain('active ? "" : "invisible pointer-events-none"');
     expect(nav).toContain("absolute bottom-0 right-1.5");
     expect(nav).toContain('id === "discover"');
     expect(nav).toContain("relative inline-flex shrink-0 items-center");
     expect(nav).not.toContain("h-7 w-7 shrink-0");
-    expect(overlay).toContain("onDiscoverInfo={handleDiscoverInfo}");
+    expect(overlay).toContain(
+      'discoverSegment === "events" ? handleDiscoverInfo : undefined'
+    );
     expect(overlay).toContain("onSelectDiscover");
     expect(overlay).toContain("onSelectDuo");
     expect(overlay.match(/onDiscoverInfo=/g)?.length ?? 0).toBe(1);
@@ -71,7 +78,7 @@ describe("Discover info panel (icon-only, no auto intro)", () => {
       /const selectDuoMode = useCallback\(\(\) => \{\s*setDiscoverDialog\(null\);/s
     );
     expect(overlay).toMatch(
-      /const handleSelectOpenPlans = useCallback\(\(\) => \{\s*setDiscoverDialog\(null\);/s
+      /const handleSelectOpenPlans = useCallback\(\(\) => \{\s*if \(mode === "p2p" && activeScope === "open_plans"\) return;\s*setDiscoverDialog\(null\);/s
     );
     expect(overlay).toMatch(
       /const selectGroupsMode = useCallback\(\(\) => \{\s*setDiscoverDialog\(null\);/s

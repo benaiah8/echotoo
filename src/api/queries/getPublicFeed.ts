@@ -2,6 +2,7 @@ import { supabase } from "../../lib/supabaseClient";
 import { sortFeedItems, type FeedItemWithDates } from "../../lib/feedSorting";
 import {
   dataCache,
+  awaitDataCacheReady,
   cacheFeedResult,
   getCachedFeedResult,
 } from "../../lib/dataCache";
@@ -20,6 +21,14 @@ import {
 import { buildHomeSlot0Activities } from "../../lib/listCardSlot0";
 import type { LatestCommentPreview } from "../../lib/latestCommentPreview";
 import { normalizeLatestCommentPreview } from "../../lib/latestCommentPreview";
+import {
+  HomeFeedInterestRestUnsupportedError,
+  hasActiveHomeFeedInterestPrefs,
+  homeFeedInterestCacheSegments,
+  normalizeHomeFeedInterestOptions,
+  restFeedSupportsInterestSemantics,
+} from "../../lib/homeFeedInterest";
+import { requestManager } from "../../lib/requestManager";
 
 const IS_DEV_BUILD = Boolean(import.meta.env.DEV);
 
@@ -156,10 +165,7 @@ function normalizeActivityImages(
 }
 
 // Top-level in-flight dedupe: same dedupeKey (feed opts) produces one RPC even if called twice back-to-back (e.g. StrictMode)
-const feedRpcInFlight = new Map<
-  string,
-  Promise<{ items: FeedItem[]; consumedOffset?: number; count: number }>
->();
+const feedRpcInFlight = new Map<string, Promise<unknown>>();
 
 export type FeedItem = {
   id: string;
@@ -179,6 +185,8 @@ export type FeedItem = {
     display_name: string | null;
     avatar_url: string | null;
     is_private?: boolean | null;
+    /** Stored Echo from the author profile already joined by the feed payload. */
+    echo_preset?: string | null;
   } | null;
 
   // [OPTIMIZATION: Phase 1 - PostgreSQL] Fields from PostgreSQL function
@@ -284,6 +292,21 @@ export type FeedOptions = {
   /** When true, RPC returns only posts from mutual approved follows (`p_friends_only`). */
   friendsOnly?: boolean;
   /**
+   * Soft Home interest tags (OR). Passed as `p_interested_tags`.
+   * Empty/omitted preserves legacy ranking. Friends mode ignores boost server-side.
+   */
+  interestedTags?: string[] | null;
+  /**
+   * Hard exclusion tags (OR). Passed as `p_exclude_tags`.
+   * Applied before LIMIT/OFFSET. Empty/omitted preserves legacy eligibility.
+   */
+  excludeTags?: string[] | null;
+  /**
+   * When false, exclude NULL/empty `posts.tags`. Default true (legacy include).
+   * Passed as `p_include_untagged`.
+   */
+  includeUntagged?: boolean | null;
+  /**
    * Phase 2B.2A: skip in-memory RPC page lookups for this request (offset-0 peek).
    * Not part of the cache key. Does not call clearFeedCache().
    */
@@ -313,8 +336,21 @@ export function feedOptionsForCacheKey(
     occursTz,
     occursFrom,
     occursTo,
+    interestedTags,
+    excludeTags,
+    includeUntagged,
   } = opts;
   // skipMemoryCache is intentionally omitted from the cache key.
+  // Interest prefs fold into `filters` so cache identity changes without a dataCache API break.
+  const interestSegs = homeFeedInterestCacheSegments({
+    interestedTags,
+    excludeTags,
+    includeUntagged,
+  });
+  const filters = [
+    ...(friendsOnly ? (["friends"] as string[]) : []),
+    ...interestSegs,
+  ];
   return {
     type,
     q,
@@ -326,7 +362,7 @@ export function feedOptionsForCacheKey(
     occursTz,
     occursFrom,
     occursTo,
-    filters: friendsOnly ? ["friends"] : undefined,
+    filters: filters.length > 0 ? filters : undefined,
   };
 }
 
@@ -336,6 +372,19 @@ export async function getPublicFeed(
   // console.log("[getPublicFeed] Starting query with opts:", opts);
 
   const { type, q, tags, limit = 12, offset = 0, viewerProfileId } = opts;
+
+  // REST cannot safely express interest priority / exclusion-with-null-tags / untagged rules.
+  // Fail closed — never client-filter after pagination.
+  if (
+    !restFeedSupportsInterestSemantics({
+      interestedTags: opts.interestedTags,
+      excludeTags: opts.excludeTags,
+      includeUntagged: opts.includeUntagged,
+    })
+  ) {
+    throw new HomeFeedInterestRestUnsupportedError();
+  }
+
   if (offset === 0 && !shouldSkipPublicFeedMemoryCache(opts)) {
     // [CACHE FIX] Pass viewerProfileId to generateFeedKey for user-specific caching
     const cacheKey = dataCache.generateFeedKey(
@@ -366,7 +415,7 @@ export async function getPublicFeed(
        author_id,
        rsvp_capacity,
          author:profiles!author_id(
-        id, username, display_name, avatar_url, is_private, deleted_at
+        id, username, display_name, avatar_url, echo_preset, is_private, deleted_at
   )
 `
     )
@@ -424,7 +473,7 @@ export async function getPublicFeed(
              author_id,
              rsvp_capacity,
                author:profiles!author_id(
-                id, username, display_name, avatar_url, is_private, deleted_at
+                id, username, display_name, avatar_url, echo_preset, is_private, deleted_at
           )
         `
           )
@@ -593,6 +642,81 @@ export type PublicFeedWithCountResult = {
   };
 };
 
+/**
+ * P0: Stable identity for optimized feed RPC dedupe / cancel.
+ * Must match the key used inside `getPublicFeedOptimizedWithCount`.
+ */
+export function buildPublicFeedOptimizedDedupeKey(
+  opts: FeedOptions = {}
+): string {
+  const {
+    type,
+    q,
+    tags,
+    limit = 12,
+    offset = 0,
+    viewerProfileId,
+    occursOn = null,
+    occursTz = null,
+    occursFrom = null,
+    occursTo = null,
+    friendsOnly,
+    interestedTags = null,
+    excludeTags = null,
+    includeUntagged = null,
+    skipMemoryCache = false,
+  } = opts;
+  const interestDedupeSeg = homeFeedInterestCacheSegments({
+    interestedTags,
+    excludeTags,
+    includeUntagged,
+  }).join("|");
+  const normalizedLimitForDedup = offset === 0 ? Math.max(limit, 20) : limit;
+  return `feed_optimized:${type || "all"}:${q || ""}:${
+    tags?.join(",") || ""
+  }:${normalizedLimitForDedup}:${offset}:${viewerProfileId || "guest"}:${
+    occursOn || ""
+  }:${occursTz || ""}:${occursFrom || ""}:${occursTo || ""}:${
+    friendsOnly ? "friends" : ""
+  }:${interestDedupeSeg}${skipMemoryCache ? ":skipMem" : ""}`;
+}
+
+/**
+ * P0: Drop a hung optimized-feed RPC so the next caller starts fresh.
+ * Aborts `requestManager` work for this key and removes `feedRpcInFlight`.
+ * Does not touch unrelated keys (other offsets / filters / viewers).
+ */
+export function cancelPublicFeedOptimizedInFlight(
+  opts: FeedOptions = {}
+): void {
+  const key = buildPublicFeedOptimizedDedupeKey(opts);
+  feedRpcInFlight.delete(key);
+  requestManager.cancel(key);
+}
+
+/** Test helper — keys currently held in the top-level feed RPC registry. */
+export function __feedRpcInFlightKeysForTests(): string[] {
+  return Array.from(feedRpcInFlight.keys());
+}
+
+/** DEV diagnostics — raw in-flight optimized-feed keys (sanitize before display). */
+export function getFeedRpcInFlightDebugKeys(): string[] {
+  return Array.from(feedRpcInFlight.keys());
+}
+
+/** Test helper — clear registry between tests. */
+export function __clearFeedRpcInFlightForTests(): void {
+  feedRpcInFlight.clear();
+}
+
+/** Test helper — seed registry (simulates an in-flight optimized feed RPC). */
+export function __setFeedRpcInFlightForTests(
+  key: string,
+  promise: Promise<unknown>
+): void {
+  feedRpcInFlight.set(key, promise);
+}
+
 export async function getPublicFeedOptimizedWithCount(
   opts: FeedOptions = {}
 ): Promise<PublicFeedWithCountResult> {
@@ -608,14 +732,22 @@ export async function getPublicFeedOptimizedWithCount(
     occursFrom = null,
     occursTo = null,
     friendsOnly,
+    interestedTags = null,
+    excludeTags = null,
+    includeUntagged = null,
     skipMemoryCache = false,
   } = opts;
+  const interestRpc = normalizeHomeFeedInterestOptions({
+    interestedTags,
+    excludeTags,
+    includeUntagged,
+  });
   const readMemoryCache = !shouldSkipPublicFeedMemoryCache({ skipMemoryCache });
 
   // [PHASE 2.3 - FIX] Wait for cache preload to complete before checking cache
   // Why: Ensures cache is loaded from StorageManager before cache lookup
   // This prevents cache misses on second load when cache exists but isn't preloaded yet
-  await dataCache.ready;
+  await awaitDataCacheReady(dataCache.ready);
 
   // [OPTIMIZATION: Phase 4] Normalize limit BEFORE cache lookup for offset=0
   // Why: Allows cache sharing between different limit requests (limit:5 and limit:10 both use limit:20 cache)
@@ -705,7 +837,6 @@ export async function getPublicFeedOptimizedWithCount(
   // [PHASE 2.3 - Layer 2] RequestManager Deduplication: Wrap RPC call with RequestManager
   // Why: Multiple components calling simultaneously will share the same RPC request
   // This eliminates duplicate get_feed_with_related_data calls (e.g., from multiple rails)
-  const { requestManager } = await import("../../lib/requestManager");
 
   // [OPTIMIZATION: Phase 4] Use normalized limit (already calculated above) for RPC deduplication
   // Why: limit:5 and limit:10 requests for offset=0 should share the same RPC call
@@ -716,21 +847,14 @@ export async function getPublicFeedOptimizedWithCount(
   const shouldSliceResult = offset === 0 && normalizedLimitForDedup > limit;
 
   // Generate unique dedupe key based on feed options (using normalized limit for offset=0)
-  // This ensures different feeds (different type/tags/search) don't share requests
-  // But same feed called multiple times simultaneously will share the request
-  // For offset=0, different limits will use the same dedupeKey (normalized limit)
-  const dedupeKey = `feed_optimized:${type || "all"}:${q || ""}:${
-    tags?.join(",") || ""
-  }:${normalizedLimitForDedup}:${offset}:${viewerProfileId || "guest"}:${occursOn || ""}:${
-    occursTz || ""
-  }:${occursFrom || ""}:${occursTo || ""}:${friendsOnly ? "friends" : ""}${
-    skipMemoryCache ? ":skipMem" : ""
-  }`;
+  const dedupeKey = buildPublicFeedOptimizedDedupeKey(opts);
 
   // [Top-level in-flight dedupe] Same requestKey → one RPC even if called twice back-to-back (e.g. StrictMode)
   const existingPromise = skipMemoryCache
     ? undefined
-    : feedRpcInFlight.get(dedupeKey);
+    : (feedRpcInFlight.get(dedupeKey) as
+        | Promise<PublicFeedWithCountResult>
+        | undefined);
   if (existingPromise) {
     return await existingPromise;
   }
@@ -881,6 +1005,19 @@ export async function getPublicFeedOptimizedWithCount(
           // Supabase should handle the type casting automatically
           // [OPTIMIZATION: Phase 4] Use normalized limit for RPC call if offset=0 and limit < 20
           // This allows deduplication: limit:5 and limit:10 requests will fetch limit:20 and slice results
+          // Omit interest params when inactive so pre-Phase-2 RPC signatures stay callable.
+          const interestParams = hasActiveHomeFeedInterestPrefs({
+            interestedTags,
+            excludeTags,
+            includeUntagged,
+          })
+            ? {
+                p_interested_tags: interestRpc.interestedTags,
+                p_exclude_tags: interestRpc.excludeTags,
+                p_include_untagged: interestRpc.includeUntagged,
+              }
+            : {};
+
           const rpcParams = {
             p_type: type || null,
             p_tags: tags && tags.length > 0 ? tags : null,
@@ -893,6 +1030,7 @@ export async function getPublicFeedOptimizedWithCount(
             p_friends_only: friendsOnly ?? false,
             p_occurs_from: occursFrom ?? null,
             p_occurs_to: occursTo ?? null,
+            ...interestParams,
           };
 
           const rpcStartedAt = import.meta.env.DEV ? performance.now() : 0;
@@ -1080,6 +1218,7 @@ export async function getPublicFeedOptimizedWithCount(
                 display_name: string | null;
                 avatar_url: string | null;
                 is_private?: boolean | null;
+                echo_preset?: string | null;
               } | null;
               // Extra fields (not in FeedItem, but available for batch data)
               follow_status?: string;
@@ -1539,7 +1678,10 @@ export async function getPublicFeedOptimizedWithCount(
   try {
     return await promise;
   } finally {
-    feedRpcInFlight.delete(dedupeKey);
+    // P0: only clear if we still own the slot — a cancel+retry may have replaced us.
+    if (feedRpcInFlight.get(dedupeKey) === promise) {
+      feedRpcInFlight.delete(dedupeKey);
+    }
   }
 }
 

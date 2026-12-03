@@ -3,8 +3,7 @@
  */
 import {
   createClientMessageId,
-  getOrCreateDirectConversation,
-  sendSharedPostMessage,
+  sendDuoComment,
 } from "../../api/services/messaging";
 import { shareFailureCopy } from "../shareToMessagesSend";
 import { peopleUiCopy } from "../../pages/people/peopleUiCopy";
@@ -14,6 +13,7 @@ export type PeopleCommentSendResult =
       ok: true;
       conversationId: string;
       created: boolean;
+      conversationCreated: boolean;
       /** Stored message body from the send response. Empty when the payload omitted it. */
       body: string;
     }
@@ -43,28 +43,17 @@ export async function sendPeopleContextComment(input: {
     };
   }
 
-  const { data: conv, error: convError } =
-    await getOrCreateDirectConversation(recipientUserId);
-  if (convError || !conv?.conversation_id) {
-    return {
-      ok: false,
-      error: convError ?? new Error("No conversation"),
-      userMessage: shareFailureCopy(recipientLabel, convError),
-    };
-  }
-
   const clientMessageId =
     input.clientMessageId.trim() || createClientMessageId();
 
-  const { data, error } = await sendSharedPostMessage(
-    conv.conversation_id,
+  const { data, error } = await sendDuoComment(
+    recipientUserId,
     sourcePostId,
     note,
-    clientMessageId,
-    true
+    clientMessageId
   );
 
-  if (error || !data?.message) {
+  if (error || !data?.message?.conversation_id) {
     return {
       ok: false,
       error: error ?? new Error("Send failed"),
@@ -74,8 +63,9 @@ export async function sendPeopleContextComment(input: {
 
   return {
     ok: true,
-    conversationId: conv.conversation_id,
+    conversationId: data.message.conversation_id,
     created: data.created,
+    conversationCreated: data.conversationCreated,
     body: typeof data.message.body === "string" ? data.message.body : "",
   };
 }

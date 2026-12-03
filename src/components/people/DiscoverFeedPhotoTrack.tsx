@@ -27,14 +27,74 @@ import {
   resolveDiscoverPhotoSwipeSnap,
   type DiscoverPhotoSwipeAxis,
 } from "../../lib/people/discoverPhotoSwipeGesture";
-import { PEOPLE_FEED_MEDIA_RADIUS } from "../../lib/people/peopleFeedLayout";
+import {
+  PEOPLE_FEED_ECHO_SHELL_CLASS,
+  PEOPLE_FEED_MEDIA_RADIUS,
+} from "../../lib/people/peopleFeedLayout";
 import { peopleDebugRecord } from "../../lib/people/peopleDeckDebug";
 import {
   isMountedPhotoPaintReady,
   PEOPLE_DUO_FRONT_ROTATE_DEG,
 } from "../../lib/people/peopleCandidateMediaPresentation";
+import {
+  discoverTrackSlotKey,
+  resolveDiscoverTrackFrontPaintReady,
+} from "../../lib/people/discoverTrackFrontPaintReady";
 
 const GALLERY_HISTORY_MARKER = "discoverFeedPortraitGallery";
+const TRACK_ECHO_HARD_FALLBACK = "preset:echo-owl-1";
+
+/** Same shimmer plate as DuoFrontPaintLoader — CSS-only, no timers. */
+function TrackFrontPaintLoader({ show }: { show: boolean }) {
+  if (!show) return null;
+  return (
+    <div
+      className="people-duo-portrait-shimmer pointer-events-none absolute inset-0 z-[3]"
+      data-people-duo-front-paint-loading="true"
+      data-people-duo-front-paint-pulse="true"
+      data-people-duo-front-paint-shimmer="true"
+      data-people-discover-track-paint-shimmer="true"
+      aria-hidden
+    />
+  );
+}
+
+/** Compact Echo for failed track slots — mirrors FeedEchoCompact presentation. */
+function TrackEchoFallback({
+  preset,
+  discoverCompact = false,
+}: {
+  preset: string;
+  discoverCompact?: boolean;
+}) {
+  const src = avatarDisplayUrl(preset);
+  return (
+    <div
+      className={
+        discoverCompact
+          ? "flex h-full w-full items-center justify-center bg-transparent"
+          : "absolute inset-0 flex items-center justify-center bg-[var(--surface)]"
+      }
+      data-people-feed-echo-fallback="true"
+      data-people-discover-track-echo-fallback="true"
+      data-people-discover-echo-compact={discoverCompact ? "true" : undefined}
+    >
+      {src ? (
+        <div className={PEOPLE_FEED_ECHO_SHELL_CLASS}>
+          <img
+            src={src}
+            alt=""
+            className="pointer-events-none h-[86%] w-[86%] object-contain"
+            draggable={false}
+            decoding="async"
+          />
+        </div>
+      ) : (
+        <div className={PEOPLE_FEED_ECHO_SHELL_CLASS} aria-hidden />
+      )}
+    </div>
+  );
+}
 
 type DiscoverFeedPhotoTrackProps = {
   photos: string[];
@@ -44,6 +104,11 @@ type DiscoverFeedPhotoTrackProps = {
   className?: string;
   mediaRadius?: string;
   tapIdentityKey?: string;
+  /** Resolved Discover/Open Plans Echo preset for failed slots. */
+  echoPreset?: string | null;
+  discoverCompact?: boolean;
+  /** Report a failed photo path so parent can flip to character when all fail. */
+  onPhotoFailure?: (failedPath: string) => void;
 };
 
 export default function DiscoverFeedPhotoTrack({
@@ -54,6 +119,9 @@ export default function DiscoverFeedPhotoTrack({
   className = "",
   mediaRadius = PEOPLE_FEED_MEDIA_RADIUS,
   tapIdentityKey = "",
+  echoPreset = null,
+  discoverCompact = false,
+  onPhotoFailure,
 }: DiscoverFeedPhotoTrackProps) {
   const photoCount = photos.length;
   const photosKey = photos.join("|");
@@ -66,6 +134,7 @@ export default function DiscoverFeedPhotoTrack({
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
+  const gestureElRef = useRef<HTMLDivElement | null>(null);
   const widthRef = useRef(0);
   const dragPxRef = useRef(0);
   const axisRef = useRef<DiscoverPhotoSwipeAxis>("undecided");
@@ -88,6 +157,15 @@ export default function DiscoverFeedPhotoTrack({
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [frontPaintReady, setFrontPaintReady] = useState(false);
   const [failedPaths, setFailedPaths] = useState<Set<string>>(() => new Set());
+  /** Paths that completed onLoad while mounted — survive slot remounts. */
+  const pathPaintReadyRef = useRef<Set<string>>(new Set());
+  const failedPathsRef = useRef(failedPaths);
+  failedPathsRef.current = failedPaths;
+  const onPhotoFailureRef = useRef(onPhotoFailure);
+  onPhotoFailureRef.current = onPhotoFailure;
+  const resolvedEchoPreset =
+    (typeof echoPreset === "string" && echoPreset.trim()) ||
+    TRACK_ECHO_HARD_FALLBACK;
   const frontImgRef = useRef<HTMLImageElement | null>(null);
   const fullscreenBtnRef = useRef<HTMLButtonElement | null>(null);
   const focusRestoreRef = useRef<HTMLElement | null>(null);
@@ -101,15 +179,22 @@ export default function DiscoverFeedPhotoTrack({
   const applyTrackTransform = useCallback(
     (dragPx: number, withTransition: boolean) => {
       const track = trackRef.current;
+      if (!track) return;
       const width = widthRef.current;
-      if (!track || width <= 0) return;
+      track.style.transition = withTransition
+        ? `transform ${DISCOVER_PHOTO_SWIPE_SETTLE_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`
+        : "none";
+      // No pixel width yet: percent shift still shows slot 1 (the eager current
+      // photo). A pixel shift of 0 would reveal the lazy previous slot.
+      if (width <= 0) {
+        if (dragPx !== 0) return;
+        track.style.transform = "translate3d(-33.3333%, 0, 0)";
+        return;
+      }
       const x = discoverPhotoSwipeTrackTranslatePx({
         slotWidthPx: width,
         dragPx,
       });
-      track.style.transition = withTransition
-        ? `transform ${DISCOVER_PHOTO_SWIPE_SETTLE_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`
-        : "none";
       track.style.transform = `translate3d(${x}px, 0, 0)`;
     },
     []
@@ -117,7 +202,18 @@ export default function DiscoverFeedPhotoTrack({
 
   const measureWidth = useCallback(() => {
     const w = viewportRef.current?.clientWidth ?? 0;
-    if (w > 0) widthRef.current = w;
+    if (w <= 0) {
+      if (settlingRef.current || axisRef.current === "horizontal") return;
+      if (widthRef.current === 0 && trackRef.current?.style.transform) return;
+      widthRef.current = 0;
+      dragPxRef.current = 0;
+      applyTrackTransform(0, false);
+      return;
+    }
+    if (w === widthRef.current) return;
+    const wasZero = widthRef.current <= 0;
+    widthRef.current = w;
+    if (wasZero && !settlingRef.current) dragPxRef.current = 0;
     applyTrackTransform(dragPxRef.current, false);
   }, [applyTrackTransform]);
 
@@ -130,19 +226,48 @@ export default function DiscoverFeedPhotoTrack({
     return () => ro.disconnect();
   }, [measureWidth]);
 
+  // New photo list: clear per-path failure / ready so retries can paint again.
+  useLayoutEffect(() => {
+    setFailedPaths(new Set());
+    pathPaintReadyRef.current = new Set();
+  }, [photosKey]);
+
   // Parent index change (or settle complete): hard-reset track to centered slot.
+  // Do not force unready when the incoming front path already painted (cached
+  // neighbor) — preserves identity via path set + mounted img check.
   useLayoutEffect(() => {
     dragPxRef.current = 0;
     axisRef.current = "undecided";
     settlingRef.current = false;
     applyTrackTransform(0, false);
-    setFrontPaintReady(isMountedPhotoPaintReady(frontImgRef.current));
-  }, [activeIndex, photosKey, applyTrackTransform]);
+    const frontPath = photos[activeIndex] ?? photos[0] ?? "";
+    const failed = failedPathsRef.current.has(frontPath);
+    setFrontPaintReady(
+      resolveDiscoverTrackFrontPaintReady({
+        frontPath,
+        failed,
+        pathKnownReady: pathPaintReadyRef.current.has(frontPath),
+        frontImg: frontImgRef.current,
+      })
+    );
+  }, [activeIndex, photosKey, applyTrackTransform, photos]);
+
+  const releasePointer = useCallback((pointerId: number) => {
+    const el = gestureElRef.current;
+    if (!el) return;
+    try {
+      if (el.hasPointerCapture(pointerId)) el.releasePointerCapture(pointerId);
+    } catch {
+      /* ignore */
+    }
+  }, []);
 
   const clearGesture = useCallback(() => {
+    const origin = originRef.current;
+    if (origin) releasePointer(origin.id);
     originRef.current = null;
     axisRef.current = "undecided";
-  }, []);
+  }, [releasePointer]);
 
   const settleTo = useCallback(
     (snap: "prev" | "next" | "stay") => {
@@ -203,17 +328,13 @@ export default function DiscoverFeedPhotoTrack({
       axisRef.current = "undecided";
       dragPxRef.current = 0;
       applyTrackTransform(0, false);
+      gestureElRef.current = e.currentTarget;
       originRef.current = {
         x: e.clientX,
         y: e.clientY,
         id: e.pointerId,
         identityKey: identityKeyRef.current,
       };
-      try {
-        e.currentTarget.setPointerCapture(e.pointerId);
-      } catch {
-        /* ignore */
-      }
     },
     [applyTrackTransform, clearGesture]
   );
@@ -232,6 +353,15 @@ export default function DiscoverFeedPhotoTrack({
         axisRef.current = resolveDiscoverPhotoSwipeAxis(dx, dy);
       }
       if (axisRef.current !== "horizontal") return;
+      // Capture only after the gesture is horizontal so a vertical move
+      // still scrolls the People feed.
+      if (!e.currentTarget.hasPointerCapture(e.pointerId)) {
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          /* ignore */
+        }
+      }
       // Finger-follow: write transform directly (no React render per move).
       dragPxRef.current = dx;
       applyTrackTransform(dx, false);
@@ -251,6 +381,7 @@ export default function DiscoverFeedPhotoTrack({
         settleTo("stay");
         return;
       }
+      releasePointer(origin.id);
       const dx = e.clientX - origin.x;
       const dy = e.clientY - origin.y;
       const axis =
@@ -290,7 +421,7 @@ export default function DiscoverFeedPhotoTrack({
       }
       settleTo(snap);
     },
-    [applyTrackTransform, clearGesture, settleTo]
+    [applyTrackTransform, clearGesture, releasePointer, settleTo]
   );
 
   const onPointerCancel = useCallback(() => {
@@ -436,7 +567,7 @@ export default function DiscoverFeedPhotoTrack({
 
   return (
     <div
-      className={`relative h-full w-full overflow-hidden ${className}`.trim()}
+      className={`relative h-full w-full min-w-0 overflow-hidden ${className}`.trim()}
       style={{ touchAction: "pan-y" }}
       data-people-discover-photo-swipe="true"
       data-people-discover-photo-track="true"
@@ -451,44 +582,58 @@ export default function DiscoverFeedPhotoTrack({
     >
       <div
         ref={viewportRef}
-        className="absolute inset-0 overflow-hidden"
+        className="absolute inset-0 min-w-0 overflow-hidden [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
         data-people-discover-photo-viewport="true"
         aria-hidden
       >
         <div
           ref={trackRef}
-          className="flex h-full will-change-transform"
-          style={{ width: "300%" }}
+          className="flex h-full min-w-0 overflow-hidden will-change-transform"
+          style={{ width: "300%", minWidth: 0 }}
           data-people-discover-photo-strip="true"
         >
           {slotPhotos.map((path, slot) => {
             const src = avatarDisplayUrl(path);
             const failed = failedPaths.has(path);
             const isFront = slot === 1;
+            const showPhoto = Boolean(src) && !failed;
+            const showFrontShimmer =
+              isFront && showPhoto && !frontPaintReady;
             return (
               <div
-                key={`${neighbors.current}-${slot}-${path}`}
+                key={discoverTrackSlotKey(slot, path)}
                 className="relative h-full shrink-0 overflow-hidden bg-[var(--surface-2)]"
                 style={{ width: "33.3333%" }}
                 data-people-discover-photo-slot={
                   slot === 0 ? "prev" : slot === 1 ? "current" : "next"
                 }
                 data-people-feed-single-frame={isFront ? "true" : undefined}
+                data-people-discover-track-slot-failed={
+                  failed ? "true" : undefined
+                }
               >
-                {src && !failed ? (
+                {showPhoto ? (
                   <img
                     ref={isFront ? frontImgRef : undefined}
-                    src={src}
+                    src={src!}
                     alt=""
-                    className="pointer-events-none h-full w-full object-cover object-center"
+                    className={[
+                      "pointer-events-none h-full w-full object-cover object-center",
+                      isFront && !frontPaintReady ? "opacity-0" : "",
+                    ].join(" ")}
                     draggable={false}
                     decoding="async"
                     loading={isFront ? "eager" : "lazy"}
                     fetchPriority={isFront ? "high" : "auto"}
+                    data-people-duo-photo-paint-ready={
+                      isFront ? (frontPaintReady ? "true" : "false") : undefined
+                    }
                     onLoad={() => {
+                      pathPaintReadyRef.current.add(path);
                       if (isFront) setFrontPaintReady(true);
                     }}
                     onError={() => {
+                      pathPaintReadyRef.current.delete(path);
                       setFailedPaths((prev) => {
                         if (prev.has(path)) return prev;
                         const next = new Set(prev);
@@ -496,11 +641,16 @@ export default function DiscoverFeedPhotoTrack({
                         return next;
                       });
                       if (isFront) setFrontPaintReady(false);
+                      onPhotoFailureRef.current?.(path);
                     }}
                   />
                 ) : (
-                  <div className="absolute inset-0 bg-[var(--surface-2)]" />
+                  <TrackEchoFallback
+                    preset={resolvedEchoPreset}
+                    discoverCompact={discoverCompact}
+                  />
                 )}
+                <TrackFrontPaintLoader show={showFrontShimmer} />
               </div>
             );
           })}

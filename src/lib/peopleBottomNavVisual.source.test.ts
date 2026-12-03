@@ -67,12 +67,13 @@ describe("People Groups-state + nav-spacing cleanup", () => {
     expect(peopleUiCopy.groupUpYoursContextLabel).toBe("Your groups");
   });
 
-  it("12–15: enter Groups → New; re-tap toggles; shared browseTab", () => {
+  it("12–15: enter Groups → New; re-tap refreshes; shared browseTab", () => {
     const overlay = read("pages/people/MatchDeckOverlay.tsx");
     expect(overlay).toContain("toggleGroupsYoursBrowse");
     expect(overlay).toContain('handleSelectGroupsBrowseTab("new")');
     expect(overlay).toContain('mode === "groups"');
-    expect(overlay).toContain("toggleGroupsYoursBrowse()");
+    expect(overlay).toContain("refreshActiveMainTabRef.current()");
+    expect(overlay).not.toContain("toggleGroupsYoursBrowse()");
     expect(overlay).toContain("selectGroupsMode");
     /* Top + bottom both route through browseTab helpers. */
     expect(overlay).toContain("handleSelectGroupsBrowseTab");
@@ -106,7 +107,6 @@ describe("People Groups-state + nav-spacing cleanup", () => {
     expect([...PEOPLE_FLAT_DESTINATION_ORDER]).toEqual([
       "discover",
       "duo",
-      "plans",
       "groups",
     ]);
     const body = read("pages/people/GroupUpDeckBody.tsx");
@@ -114,14 +114,13 @@ describe("People Groups-state + nav-spacing cleanup", () => {
     expect(body).toContain("withdrawGroupUpRequest");
     expect(body).toContain("groupUpRowMatchesBrowseTab");
 
-    const group = read(
-      "components/people/PeopleGroupUpCandidatePresentation.tsx"
-    );
-    expect(group).toContain("PeopleGroupHostNotch");
-    expect(group).toContain("SOURCE_PAD_LEFT_PX");
+    const group = read("components/people/PeopleGroupUpFeedCard.tsx");
+    expect(group).toContain('data-people-group-up-feed-card="true"');
+    expect(group).not.toContain("PeopleGroupHostNotch");
 
     const overlay = read("pages/people/MatchDeckOverlay.tsx");
-    expect(overlay).toContain("MineCandidateProfileOverlay");
+    expect(overlay).toContain("openStandardPeopleProfile");
+    expect(overlay).not.toContain("MineCandidateProfileOverlay");
     expect(overlay).toContain("PeopleFeedTopNav");
   });
 });

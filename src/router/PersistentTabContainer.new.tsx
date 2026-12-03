@@ -34,6 +34,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
 } from "react";
@@ -43,12 +44,19 @@ import {
   useNavigationType,
 } from "react-router-dom";
 import { logTabActive } from "../lib/tabVisibilityDebug";
+import {
+  tabTransitionNoteActive,
+  tabTransitionNoteLayout,
+  tabTransitionNoteWarmCachedContentVisible,
+} from "../lib/tabTransitionDebug";
 import { Paths } from "./Paths";
+import { appHomePath } from "../lib/webAppRouting";
 import { RequireAuthRoute } from "./RequireAuthRoute";
 
 // Import core tab pages
 import HomePage from "../pages/HomePage";
 import OwnProfilePage from "../pages/OwnProfilePage";
+import PeopleProfileContextChrome from "../components/people/PeopleProfileContextChrome";
 import NotificationPage from "../pages/NotificationPage";
 import OtherProfilePage from "../pages/OtherProfilePage";
 import PeoplePage from "../pages/people/PeoplePage";
@@ -65,8 +73,13 @@ import MessagesInboxPage from "../pages/messages/MessagesInboxPage";
  * @returns TabId - The tab identifier for this path
  */
 export function getTabFromPath(path: string): TabId {
-  // Home tab - root path (includes /games redirect)
-  if (path === "/" || path === "/games") {
+  // Home tab — native `/`; web `/app` (and /games redirect)
+  if (
+    path === "/" ||
+    path === "/games" ||
+    path === Paths.webApp ||
+    path === "/app"
+  ) {
     return "home";
   }
 
@@ -112,26 +125,136 @@ export type TabId =
 
 const TabVisibilityContext = createContext<{
   activeTab: TabId;
+  /** Visually shown tab (CSS display). Matches the URL tab. */
+  displayTab: TabId;
   /** Fullscreen Create covers tabs — no tab is "visible" for effects/scroll. */
   covered: boolean;
-}>({ activeTab: "home", covered: false });
+  /** Retained for callers. Paint-first suspension was removed; this stays false. */
+  lifecycleSuspended: boolean;
+}>({
+  activeTab: "home",
+  displayTab: "home",
+  covered: false,
+  lifecycleSuspended: false,
+});
+
+const TAB_FLAG_IDS: readonly TabId[] = [
+  "home",
+  "people",
+  "messages",
+  "profile",
+  "notifications",
+  "other-profile",
+];
+
+function tabIsActive(
+  covered: boolean,
+  suspended: boolean,
+  selected: boolean
+): boolean {
+  if (covered) return false;
+  if (suspended) return false;
+  return selected;
+}
+
+function tabIsShellVisible(covered: boolean, selected: boolean): boolean {
+  if (covered) return false;
+  return selected;
+}
+
+/** One boolean context per tab so an unchanged tab does not re-render. */
+const tabActiveContexts = Object.fromEntries(
+  TAB_FLAG_IDS.map((id) => [id, createContext(false)])
+) as Record<TabId, React.Context<boolean>>;
+
+const tabShellContexts = Object.fromEntries(
+  TAB_FLAG_IDS.map((id) => [id, createContext(false)])
+) as Record<TabId, React.Context<boolean>>;
+
+const TabsCoveredContext = createContext(false);
+const LifecycleSuspendedContext = createContext(false);
+/** True only while the URL tab is People. Other tabs share a stable false. */
+const PeopleUrlTabContext = createContext(false);
+
+/**
+ * Per-tab boolean providers. A tab whose boolean did not change does not
+ * re-render its subscribers. Parent re-renders still need `memo` on the page.
+ */
+function TabFlagProviders({
+  activeTab,
+  displayTab,
+  covered,
+  suspended,
+  children,
+}: {
+  activeTab: TabId;
+  displayTab: TabId;
+  covered: boolean;
+  suspended: boolean;
+  children: React.ReactNode;
+}) {
+  let node = children;
+  for (let i = TAB_FLAG_IDS.length - 1; i >= 0; i -= 1) {
+    const id = TAB_FLAG_IDS[i];
+    const Active = tabActiveContexts[id];
+    const Shell = tabShellContexts[id];
+    const active = tabIsActive(covered, suspended, activeTab === id);
+    const shell = tabIsShellVisible(covered, displayTab === id);
+    node = (
+      <Active.Provider value={active}>
+        <Shell.Provider value={shell}>{node}</Shell.Provider>
+      </Active.Provider>
+    );
+  }
+  return (
+    <TabsCoveredContext.Provider value={covered}>
+      <LifecycleSuspendedContext.Provider value={suspended}>
+        <PeopleUrlTabContext.Provider value={activeTab === "people"}>
+          {node}
+        </PeopleUrlTabContext.Provider>
+      </LifecycleSuspendedContext.Provider>
+    </TabsCoveredContext.Provider>
+  );
+}
 
 /** Hook: returns true when the given tab is the active (visible) tab. Use for isVisible gating. */
 export function useTabActive(tab: TabId): boolean {
-  const { activeTab, covered } = useContext(TabVisibilityContext);
-  if (covered) return false;
-  return activeTab === tab;
+  return useContext(tabActiveContexts[tab]);
 }
 
 /**
- * Raw tab visibility — distinguishes Create cover (`covered`) from leaving People.
- * People seen-history must not mark on Create cover alone.
+ * Visually shown tab. Matches `useTabActive`. Create cover hides both.
+ */
+export function useTabShellVisible(tab: TabId): boolean {
+  return useContext(tabShellContexts[tab]);
+}
+
+/**
+ * People leave/cover signal.
+ * `activeTab` is `"people"` or a stable sentinel while any other tab is showing,
+ * so Messages↔Profile does not re-render the People shell. Create cover updates
+ * `covered` on its own. `lifecycleSuspended` stays false.
+ * The only caller compares `activeTab === "people"`.
  */
 export function useTabVisibility(): {
   activeTab: TabId;
+  displayTab: TabId;
   covered: boolean;
+  lifecycleSuspended: boolean;
 } {
-  return useContext(TabVisibilityContext);
+  const covered = useContext(TabsCoveredContext);
+  const lifecycleSuspended = useContext(LifecycleSuspendedContext);
+  const peopleUrl = useContext(PeopleUrlTabContext);
+  const activeTab: TabId = peopleUrl ? "people" : "home";
+  return useMemo(
+    () => ({
+      activeTab,
+      displayTab: activeTab,
+      covered,
+      lifecycleSuspended,
+    }),
+    [activeTab, covered, lifecycleSuspended]
+  );
 }
 
 /**
@@ -140,12 +263,12 @@ export function useTabVisibility(): {
  */
 export function lastNonPeoplePathFrom(path: string): string {
   const tab = getTabFromPath(path);
-  if (tab === "home") return Paths.home;
+  if (tab === "home") return appHomePath();
   if (tab === "messages") return Paths.messages;
   if (tab === "profile") return Paths.profileMe;
   if (tab === "notifications") return Paths.notification;
   if (tab === "other-profile") return path;
-  return Paths.home;
+  return appHomePath();
 }
 
 type PeopleExitApi = {
@@ -206,14 +329,17 @@ export function PersistentTabContainer({
     return tab;
   }, [pathForTab]);
 
+  const displayTab: TabId = activeTab;
+  const lifecycleSuspended = false;
+
   const tabVisible = useCallback(
-    (tab: TabId) => !tabsCovered && activeTab === tab,
-    [tabsCovered, activeTab]
+    (tab: TabId) => !tabsCovered && displayTab === tab,
+    [tabsCovered, displayTab]
   );
 
   // Origin for immersive People Close/Back. Ref-only: does not drive candidate data.
   // Skip updates while Create covers tabs so we don't rewrite origin mid-flow.
-  const lastNonPeoplePathRef = useRef<string>(Paths.home);
+  const lastNonPeoplePathRef = useRef<string>(appHomePath());
   if (activeTab !== "people" && !tabsCovered) {
     lastNonPeoplePathRef.current = lastNonPeoplePathFrom(pathForTab);
   }
@@ -261,7 +387,7 @@ export function PersistentTabContainer({
 
     const exitAttempt = ++peopleExitAttemptRef.current;
     closingPeopleRef.current = true;
-    const origin = lastNonPeoplePathRef.current || Paths.home;
+    const origin = lastNonPeoplePathRef.current || appHomePath();
 
     if (peopleExitFallbackTimerRef.current != null) {
       globalThis.clearTimeout(peopleExitFallbackTimerRef.current);
@@ -291,10 +417,19 @@ export function PersistentTabContainer({
     [closePeople]
   );
 
-  // [DEBUG] Log tab active/inactive for visibility gating verification
+  // N1c split: layout stamp is before paint; ACTIVE stays in useEffect so
+  // layout→active is the post-layout gap. Neither stamp changes navigation.
   const prevActiveTabRef = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    tabTransitionNoteLayout(activeTab);
+  }, [activeTab]);
+
   useEffect(() => {
     logTabActive(activeTab, prevActiveTabRef.current);
+    // N1c: ACTIVE → schedule paint-opportunity mark (no-op unless DBG_TAB_TRANSITION=1).
+    tabTransitionNoteActive(activeTab);
+    // Phase 3A: warm return — retained tab DOM is already available (no network wait).
+    tabTransitionNoteWarmCachedContentVisible(activeTab);
     prevActiveTabRef.current = activeTab;
   }, [activeTab]);
 
@@ -323,12 +458,23 @@ export function PersistentTabContainer({
   }, [pathForTab]);
 
   const visibilityValue = useMemo(
-    () => ({ activeTab, covered: tabsCovered }),
-    [activeTab, tabsCovered]
+    () => ({
+      activeTab,
+      displayTab,
+      covered: tabsCovered,
+      lifecycleSuspended,
+    }),
+    [activeTab, displayTab, tabsCovered, lifecycleSuspended]
   );
 
   return (
     <TabVisibilityContext.Provider value={visibilityValue}>
+      <TabFlagProviders
+        activeTab={activeTab}
+        displayTab={displayTab}
+        covered={tabsCovered}
+        suspended={lifecycleSuspended}
+      >
       <PeopleExitContext.Provider value={peopleExitApi}>
         <div
         style={{
@@ -429,8 +575,10 @@ export function PersistentTabContainer({
             />
           )}
         </div>
+        <PeopleProfileContextChrome />
         </div>
       </PeopleExitContext.Provider>
+      </TabFlagProviders>
     </TabVisibilityContext.Provider>
   );
 }

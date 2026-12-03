@@ -1,11 +1,15 @@
 // src/components/ui/Avatar.tsx
-import { avatarDisplayUrl } from "../../lib/avatarDisplayUrl";
+import {
+  avatarDisplayUrl,
+  resolveCircleAvatarSource,
+} from "../../lib/avatarDisplayUrl";
 import React, { useState, useEffect, useMemo } from "react";
 import {
   getCachedAvatar,
   setCachedAvatar,
   preloadAvatar,
 } from "../../lib/avatarCache";
+import { isGoogleOAuthProviderPhotoUrl } from "../../lib/people/discoverProfilePhotoSelection";
 
 export default function Avatar({
   url,
@@ -21,6 +25,7 @@ export default function Avatar({
   disableInnerPointer = false,
   /** When false, sets `draggable={false}` on the avatar image. Default true (browser default). */
   imageDraggable = true,
+  echoPreset,
 }: {
   url?: string | null;
   name?: string | null;
@@ -39,6 +44,8 @@ export default function Avatar({
   tightLineBox?: boolean;
   disableInnerPointer?: boolean;
   imageDraggable?: boolean;
+  /** Stored Echo already on the caller. Not used to assign a new character. */
+  echoPreset?: string | null;
 }) {
   const letter =
     variant === "anon" && anonymousAvatar
@@ -46,26 +53,29 @@ export default function Avatar({
       : (name || "").trim().charAt(0).toUpperCase() || " ";
   const s = `${size}px`;
   const [showAnonymousMessage, setShowAnonymousMessage] = useState(false);
-  /** Failed <img> loads fall back to initials — never leave a blank hole. */
+  /** Failed upload falls through to a stored Echo, then the empty circle. */
   const [imgFailed, setImgFailed] = useState(false);
 
   /**
-   * Display precedence: anonymous → pass through; no userId → `url`; with userId →
-   * non-empty prop `url` always wins over localStorage avatar cache (stale CDN / owl preset migrations).
-   * Only when prop is absent/empty do we fall back to getCachedAvatar.
+   * Display precedence: anonymous → pass through.
+   * Otherwise a loadable upload, then a stored Echo preset already in hand
+   * (prop, avatar_url, or cache). Google and unresolved URLs are not photos.
+   * A non-empty upload still wins over cache. No preset is invented here.
    */
   const displayUrl = useMemo(() => {
     if (variant === "anon") return url ?? undefined;
-    if (!userId) return url ?? undefined;
-    const trimmed = typeof url === "string" ? url.trim() : "";
-    if (trimmed !== "") return url ?? undefined;
-    return getCachedAvatar(userId) ?? undefined;
-  }, [variant, userId, url]);
+    return resolveCircleAvatarSource({
+      url: imgFailed ? null : url,
+      echoPreset,
+      cachedUrl:
+        imgFailed || !userId ? null : getCachedAvatar(userId),
+    });
+  }, [variant, userId, url, echoPreset, imgFailed]);
 
   useEffect(() => {
     if (!userId || variant === "anon") return;
     const trimmed = typeof url === "string" ? url.trim() : "";
-    if (trimmed === "") return;
+    if (trimmed === "" || isGoogleOAuthProviderPhotoUrl(trimmed)) return;
     const cached = getCachedAvatar(userId);
     if (cached !== url) {
       setCachedAvatar(userId, url as string);
@@ -77,7 +87,7 @@ export default function Avatar({
 
   useEffect(() => {
     setImgFailed(false);
-  }, [resolvedAvatarSrc]);
+  }, [url, echoPreset, userId]);
 
   const handleClick = () => {
     if (variant === "anon") {
@@ -154,7 +164,7 @@ export default function Avatar({
                   : undefined,
               })}
         >
-          {resolvedAvatarSrc && !imgFailed ? (
+          {resolvedAvatarSrc ? (
             <img
               src={resolvedAvatarSrc}
               alt=""
@@ -170,6 +180,11 @@ export default function Avatar({
               onError={() => {
                 setImgFailed(true);
               }}
+            />
+          ) : variant === "default" ? (
+            <div
+              className="h-full w-full rounded-full bg-[var(--surface)]"
+              data-avatar-empty="true"
             />
           ) : (
             <div

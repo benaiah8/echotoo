@@ -6,6 +6,10 @@
  * Soft-stale vs hard retention:
  * - Own Duo/Group/Open Plan: hard TTL 7d
  * - Group counts: soft-stale at 3m (still returned for UI); hard prune at 7d
+ *
+ * Read path: per-user in-memory memo of the last parsed bag avoids repeated
+ * getItem + JSON.parse. A hard-expiration watermark skips full-bag pruneExpired
+ * rescans until the earliest remaining entry reaches SOCIAL_OWN_PERSIST_TTL_MS.
  */
 
 export const SOCIAL_ACTION_PERSIST_SCHEMA = 1 as const;
@@ -18,6 +22,7 @@ export const SOCIAL_OWN_PERSIST_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const SOCIAL_COUNT_PERSIST_TTL_MS = 3 * 60 * 1000;
 
 const LAST_USER_KEY = "echotoo_social_action_last_user_v1";
+const BAG_KEY_PREFIX = `echotoo_social_action_v${SOCIAL_ACTION_PERSIST_SCHEMA}:`;
 
 export type DuoPersistEntry = { active: boolean; ts: number };
 export type OpenPlanPersistEntry = { active: boolean; ts: number };
@@ -34,8 +39,25 @@ export type SocialActionPersistBag = {
   counts: Record<string, CountPersistEntry>;
 };
 
+/**
+ * Per-user memo: unpruned source + last hard-pruned view + earliest hard expiry.
+ * Soft-stale (3m) is not gated here — callers use isPersistedCountSoftStale.
+ */
+type BagMemo = {
+  userId: string;
+  bag: SocialActionPersistBag;
+  pruned: SocialActionPersistBag;
+  /** Absolute ms; Infinity when no surviving entries. */
+  nextHardExpireAt: number;
+};
+
+let bagMemo: BagMemo | null = null;
+let storageListenerInstalled = false;
+/** Test-only: increments on each full pruneExpired scan. */
+let pruneScanCountForTests = 0;
+
 function bagKey(userId: string): string {
-  return `echotoo_social_action_v${SOCIAL_ACTION_PERSIST_SCHEMA}:${userId}`;
+  return `${BAG_KEY_PREFIX}${userId}`;
 }
 
 function emptyBag(userId: string): SocialActionPersistBag {
@@ -47,6 +69,79 @@ function emptyBag(userId: string): SocialActionPersistBag {
     groupOwn: {},
     counts: {},
   };
+}
+
+/** Shallow-clone record maps so callers/persist can mutate without aliasing memo. */
+function cloneBag(bag: SocialActionPersistBag): SocialActionPersistBag {
+  return {
+    v: bag.v,
+    userId: bag.userId,
+    duo: { ...bag.duo },
+    openPlan: { ...bag.openPlan },
+    groupOwn: { ...bag.groupOwn },
+    counts: { ...bag.counts },
+  };
+}
+
+/** Earliest hard expiry among surviving entries (same TTL as pruneExpired). */
+function computeNextHardExpireAt(pruned: SocialActionPersistBag): number {
+  let next = Infinity;
+  const considerTs = (ts: unknown) => {
+    if (typeof ts !== "number" || !Number.isFinite(ts)) return;
+    const at = ts + SOCIAL_OWN_PERSIST_TTL_MS;
+    if (at < next) next = at;
+  };
+  for (const e of Object.values(pruned.duo)) considerTs(e?.ts);
+  for (const e of Object.values(pruned.openPlan ?? {})) considerTs(e?.ts);
+  for (const e of Object.values(pruned.groupOwn)) considerTs(e?.ts);
+  for (const e of Object.values(pruned.counts)) considerTs(e?.ts);
+  return next;
+}
+
+function setBagMemo(bag: SocialActionPersistBag, now = Date.now()): void {
+  const source = cloneBag(bag);
+  const pruned = pruneExpired(source, now);
+  bagMemo = {
+    userId: bag.userId,
+    bag: source,
+    pruned: cloneBag(pruned),
+    nextHardExpireAt: computeNextHardExpireAt(pruned),
+  };
+}
+
+function refreshPrunedMemo(now: number): SocialActionPersistBag {
+  if (!bagMemo) return emptyBag("");
+  const pruned = pruneExpired(bagMemo.bag, now);
+  bagMemo.pruned = cloneBag(pruned);
+  bagMemo.nextHardExpireAt = computeNextHardExpireAt(pruned);
+  return bagMemo.pruned;
+}
+
+function invalidateBagMemo(userId?: string | null): void {
+  if (userId == null || userId === "") {
+    bagMemo = null;
+    return;
+  }
+  if (bagMemo?.userId === userId) bagMemo = null;
+}
+
+function ensureStorageListener(): void {
+  if (storageListenerInstalled) return;
+  if (typeof window === "undefined" || typeof window.addEventListener !== "function") {
+    return;
+  }
+  storageListenerInstalled = true;
+  window.addEventListener("storage", (event: StorageEvent) => {
+    const key = event.key;
+    if (key == null) {
+      // clear() in another document
+      bagMemo = null;
+      return;
+    }
+    if (key === LAST_USER_KEY || key.startsWith(BAG_KEY_PREFIX)) {
+      bagMemo = null;
+    }
+  });
 }
 
 export function readSocialActionLastUserId(): string | null {
@@ -70,9 +165,26 @@ function writeLastUserId(userId: string | null): void {
 export function readSocialActionPersistBag(
   userId: string
 ): SocialActionPersistBag {
+  ensureStorageListener();
+  if (!userId) return emptyBag(userId);
+
+  const now = Date.now();
+
+  if (bagMemo?.userId === userId) {
+    // Before earliest hard expiry: clone pruned view — no full-bag rescan.
+    if (now < bagMemo.nextHardExpireAt) {
+      return cloneBag(bagMemo.pruned);
+    }
+    // At/after boundary: recompute pruned + watermark (never serve expired).
+    return cloneBag(refreshPrunedMemo(now));
+  }
+
   try {
     const raw = localStorage.getItem(bagKey(userId));
-    if (!raw) return emptyBag(userId);
+    if (!raw) {
+      setBagMemo(emptyBag(userId), now);
+      return cloneBag(bagMemo!.pruned);
+    }
     const parsed = JSON.parse(raw) as Partial<SocialActionPersistBag>;
     if (
       !parsed ||
@@ -82,9 +194,10 @@ export function readSocialActionPersistBag(
       typeof parsed.groupOwn !== "object" ||
       typeof parsed.counts !== "object"
     ) {
-      return emptyBag(userId);
+      setBagMemo(emptyBag(userId), now);
+      return cloneBag(bagMemo!.pruned);
     }
-    return pruneExpired({
+    const normalized: SocialActionPersistBag = {
       v: SOCIAL_ACTION_PERSIST_SCHEMA,
       userId,
       duo: parsed.duo ?? {},
@@ -94,9 +207,12 @@ export function readSocialActionPersistBag(
           : {},
       groupOwn: parsed.groupOwn ?? {},
       counts: parsed.counts ?? {},
-    });
+    };
+    setBagMemo(normalized, now);
+    return cloneBag(bagMemo!.pruned);
   } catch {
-    return emptyBag(userId);
+    setBagMemo(emptyBag(userId), now);
+    return cloneBag(bagMemo!.pruned);
   }
 }
 
@@ -104,8 +220,9 @@ function writeBag(bag: SocialActionPersistBag): void {
   try {
     localStorage.setItem(bagKey(bag.userId), JSON.stringify(bag));
     writeLastUserId(bag.userId);
+    setBagMemo(bag);
   } catch {
-    /* private / quota */
+    invalidateBagMemo(bag.userId);
   }
 }
 
@@ -125,6 +242,7 @@ function pruneExpired(
   bag: SocialActionPersistBag,
   now = Date.now()
 ): SocialActionPersistBag {
+  pruneScanCountForTests += 1;
   const duo: Record<string, DuoPersistEntry> = {};
   for (const [id, e] of Object.entries(bag.duo)) {
     if (isOwnEntryFresh(e, now)) duo[id] = e;
@@ -172,6 +290,26 @@ export function persistDuoOwnState(
   writeBag(bag);
 }
 
+/**
+ * Phase 3B.1: one read + one write for bulk Duo own-state hydration.
+ * Last entry wins per postId. Empty input is a no-op.
+ */
+export function persistDuoOwnStatesBatch(
+  userId: string,
+  entries: ReadonlyArray<{ postId: string; active: boolean }>
+): void {
+  if (!userId || entries.length === 0) return;
+  const bag = readSocialActionPersistBag(userId);
+  const now = Date.now();
+  let wrote = false;
+  for (const { postId, active } of entries) {
+    if (!postId) continue;
+    bag.duo[postId] = { active, ts: now };
+    wrote = true;
+  }
+  if (wrote) writeBag(bag);
+}
+
 export function persistOpenPlanOwnState(
   userId: string,
   postId: string,
@@ -181,6 +319,26 @@ export function persistOpenPlanOwnState(
   const bag = readSocialActionPersistBag(userId);
   bag.openPlan[postId] = { active, ts: Date.now() };
   writeBag(bag);
+}
+
+/**
+ * Phase 3B.1: one read + one write for bulk own Open Plan hydration.
+ * Last entry wins per postId. Empty input is a no-op.
+ */
+export function persistOpenPlanOwnStatesBatch(
+  userId: string,
+  entries: ReadonlyArray<{ postId: string; active: boolean }>
+): void {
+  if (!userId || entries.length === 0) return;
+  const bag = readSocialActionPersistBag(userId);
+  const now = Date.now();
+  let wrote = false;
+  for (const { postId, active } of entries) {
+    if (!postId) continue;
+    bag.openPlan[postId] = { active, ts: now };
+    wrote = true;
+  }
+  if (wrote) writeBag(bag);
 }
 
 export function persistGroupOwnState(
@@ -211,6 +369,7 @@ export function persistGroupCount(
 export function clearSocialActionPersistForUser(userId: string | null): void {
   if (!userId) {
     writeLastUserId(null);
+    invalidateBagMemo(null);
     return;
   }
   try {
@@ -218,12 +377,17 @@ export function clearSocialActionPersistForUser(userId: string | null): void {
   } catch {
     /* noop */
   }
+  invalidateBagMemo(userId);
   const last = readSocialActionLastUserId();
   if (last === userId) writeLastUserId(null);
 }
 
 /** Test helper */
 export function __resetSocialActionPersistForTests(): void {
+  bagMemo = null;
+  pruneScanCountForTests = 0;
+  // Allow ensureStorageListener to rebind after vitest stubs a fresh `window`.
+  storageListenerInstalled = false;
   try {
     const keys: string[] = [];
     for (let i = 0; i < localStorage.length; i++) {
@@ -239,4 +403,19 @@ export function __resetSocialActionPersistForTests(): void {
   } catch {
     /* noop */
   }
+}
+
+/** Test helper: peek whether a user bag is memoized. */
+export function __peekSocialActionPersistMemoUserForTests(): string | null {
+  return bagMemo?.userId ?? null;
+}
+
+/** Test helper: full pruneExpired scan count since last reset. */
+export function __peekSocialActionPersistPruneScanCountForTests(): number {
+  return pruneScanCountForTests;
+}
+
+/** Test helper: next hard-expiration watermark (ms), or null if no memo. */
+export function __peekSocialActionPersistNextHardExpireAtForTests(): number | null {
+  return bagMemo?.nextHardExpireAt ?? null;
 }

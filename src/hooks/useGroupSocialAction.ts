@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import useAuthActionGate from "./useAuthActionGate";
 import {
-  openGroupUpCreate,
   openGroupUpManage,
   type GroupUpSourceScheduleContext,
 } from "../lib/groupUpActiveOverlayStore";
@@ -117,11 +116,19 @@ export function useGroupSocialAction(input: {
       openGroupUpManage(postId, sourceCaption, sourceSchedule);
       return;
     }
-    if (action === "overlay") {
-      openSourceGroupsOverlay(postId, sourceCaption, sourceSchedule);
-      return;
-    }
-    openGroupUpCreate(postId, sourceCaption, sourceSchedule);
+
+    const resolvedType =
+      postType === "hangout" || postType === "experience"
+        ? postType
+        : sourceSchedule?.postType === "hangout" ||
+            sourceSchedule?.postType === "experience"
+          ? sourceSchedule.postType
+          : null;
+
+    openSourceGroupsOverlay(postId, sourceCaption, sourceSchedule, {
+      view: "entry",
+      sourcePostType: resolvedType,
+    });
   }, [
     eligible,
     ensureAuthed,
@@ -129,6 +136,7 @@ export function useGroupSocialAction(input: {
     ownLoadFailed,
     ownStatus,
     postId,
+    postType,
     count,
     countLoadFailed,
     ownsActive,

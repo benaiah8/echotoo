@@ -7,6 +7,7 @@ import {
   seedPublishedMediaFromList,
   type SeedPublishedMediaFromListInput,
 } from "./publishedMediaCache";
+import { isPublishedMediaVerboseLogEnabled } from "./publishedMediaVerboseLog";
 import {
   resolvePublishedPostImageUrls,
   type PublishedPostImageUrlSources,
@@ -61,9 +62,9 @@ export function seedPublishedMediaFromFeedItems(
     });
 
     if (
-      import.meta.env.DEV &&
       built &&
-      (options.source === "warm" || options.source === "persist")
+      (options.source === "warm" || options.source === "persist") &&
+      isPublishedMediaVerboseLogEnabled()
     ) {
       console.log("[echotoo published media] warm-seed", {
         postId,

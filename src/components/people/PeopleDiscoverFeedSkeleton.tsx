@@ -6,16 +6,30 @@
  */
 import { PiChatCircleBold, PiHeartBold } from "react-icons/pi";
 import {
+  PEOPLE_DISCOVER_FEED_ROW_DIVIDER_HIDE_CLASS,
+  PEOPLE_DISCOVER_FEED_ROW_STYLE,
   PEOPLE_DISCOVER_MEDIA_INSET_BORDER,
   PEOPLE_FEED_MEDIA_RADIUS,
+  PEOPLE_PERSONAL_NOTE_ACCENT_CLASS,
   peopleFeedCssVars,
 } from "../../lib/people/peopleFeedLayout";
+import PeopleDiscoverFeedRowDivider from "./PeopleDiscoverFeedRowDivider";
 import "./PeopleDiscoverFeedSkeleton.css";
 
 export type PeopleDiscoverFeedSkeletonVariant = "initial" | "pagination";
 
-function rowCount(variant: PeopleDiscoverFeedSkeletonVariant): number {
-  return variant === "pagination" ? 1 : 2;
+/**
+ * Default: two person-row placeholders (initial + standalone pagination).
+ * Combined RPC pagination passes `rows={1}` so Events+Plans footers total two.
+ */
+function rowCount(
+  _variant: PeopleDiscoverFeedSkeletonVariant,
+  rows?: number
+): number {
+  if (typeof rows === "number" && Number.isFinite(rows) && rows > 0) {
+    return Math.floor(rows);
+  }
+  return 2;
 }
 
 const PULSE =
@@ -54,14 +68,13 @@ function Pulse({
 function SkeletonRow() {
   return (
     <article
-      className="w-full border-t border-[var(--border)] first:border-t-0"
-      style={{
-        paddingTop: "var(--people-discover-person-pad-y, 20px)",
-        paddingBottom: "var(--people-discover-person-pad-y, 20px)",
-      }}
+      className="relative w-full"
+      style={PEOPLE_DISCOVER_FEED_ROW_STYLE}
+      data-people-feed-row="true"
       data-people-discover-feed-skeleton-row="true"
       aria-hidden
     >
+      <PeopleDiscoverFeedRowDivider />
       <div
         className="flex w-full justify-center"
         data-people-discover-skeleton-portrait-wrap="true"
@@ -98,10 +111,6 @@ function SkeletonRow() {
                 <Pulse className={SEE_POST_PULSE} />
               </div>
             </div>
-            {/*
-              Default live cards use a 3-line caption and omit the note block.
-              No note divider here — avoids height jump into caption-only content.
-            */}
             <div
               className="mt-1.5 flex flex-col gap-1.5"
               data-people-discover-skeleton-caption="true"
@@ -110,6 +119,15 @@ function SkeletonRow() {
               <Pulse className="h-3 w-[94%] max-w-full rounded-md" />
               <Pulse className="h-3 w-[88%] max-w-full rounded-md" />
               <Pulse className="h-3 w-[62%] max-w-full rounded-md" />
+            </div>
+            <div
+              className={`${PEOPLE_PERSONAL_NOTE_ACCENT_CLASS} flex flex-col gap-1.5`}
+              data-people-discover-skeleton-note="true"
+              data-people-personal-note-accent="true"
+              aria-hidden
+            >
+              <Pulse className="h-3 w-[78%] max-w-full rounded-md" />
+              <Pulse className="h-3 w-[52%] max-w-full rounded-md" />
             </div>
           </div>
 
@@ -147,35 +165,50 @@ function SkeletonRow() {
 
 export default function PeopleDiscoverFeedSkeleton({
   variant = "initial",
+  /**
+   * Phase 3D — when true, skip the feed column gutter/max-width shell.
+   * Use inside Combined/Today/PeopleFeedList columns that already apply gutters
+   * so initial placeholders match pagination / live card width.
+   */
+  embeddedInFeedColumn = false,
+  /** Override placeholder row count (Combined RPC pagination uses 1). */
+  rows,
 }: {
   variant?: PeopleDiscoverFeedSkeletonVariant;
+  embeddedInFeedColumn?: boolean;
+  rows?: number;
 }) {
-  const count = rowCount(variant);
+  const count = rowCount(variant, rows);
   /**
-   * Initial load mounts outside PeopleFeedList — apply the same column shell.
-   * Pagination mounts inside the list inner (already guttered) — stay full width.
+   * Standalone initial (out-of-list chrome) applies the feed column shell.
+   * Pagination and embedded initial stay full width of the parent column.
    */
-  const columnShell =
-    variant === "initial"
-      ? {
-          ...peopleFeedCssVars(),
-          maxWidth: "var(--people-feed-max-w, 640px)",
-          paddingLeft: "var(--people-feed-gutter, var(--gutter))",
-          paddingRight: "var(--people-feed-gutter, var(--gutter))",
-        }
-      : undefined;
+  const useFeedColumnShell = variant === "initial" && !embeddedInFeedColumn;
+  const columnShell = useFeedColumnShell
+    ? {
+        ...peopleFeedCssVars(),
+        maxWidth: "var(--people-feed-max-w, 640px)",
+        paddingLeft: "var(--people-feed-gutter, var(--gutter))",
+        paddingRight: "var(--people-feed-gutter, var(--gutter))",
+      }
+    : undefined;
 
   return (
     <div
       className={
-        variant === "initial" ? "mx-auto w-full min-w-0" : "w-full min-w-0"
+        useFeedColumnShell
+          ? `mx-auto w-full min-w-0 ${PEOPLE_DISCOVER_FEED_ROW_DIVIDER_HIDE_CLASS}`
+          : "w-full min-w-0"
       }
       style={columnShell}
       data-people-discover-feed-skeleton="true"
       data-people-discover-feed-skeleton-variant={variant}
       data-people-discover-feed-skeleton-count={String(count)}
       data-people-discover-feed-skeleton-column={
-        variant === "initial" ? "feed" : "list-inner"
+        useFeedColumnShell ? "feed" : "list-inner"
+      }
+      data-people-discover-feed-skeleton-embedded={
+        embeddedInFeedColumn ? "true" : undefined
       }
       role="status"
       aria-busy="true"

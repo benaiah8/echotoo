@@ -1,5 +1,25 @@
 // PERF: compress originals client-side before upload
-export async function fileToBitmap(file: File) {
+import { isHeicOrHeifImageFile } from "./postImagePipeline";
+
+/**
+ * HEIC/HEIF: resized decode only. A failed resize must not decode the original.
+ * Other types keep the existing full-decode path.
+ */
+export async function fileToBitmap(file: File, resizeWidth?: number) {
+  if (isHeicOrHeifImageFile(file)) {
+    if (typeof createImageBitmap !== "function" || !resizeWidth) {
+      throw new Error("Could not process HEIC image");
+    }
+    try {
+      return await createImageBitmap(file, {
+        resizeWidth,
+        resizeQuality: "high",
+      });
+    } catch {
+      throw new Error("Could not process HEIC image");
+    }
+  }
+
   // Safari fallback: createImageBitmap may fail; fallback via <img>
   try {
     return await createImageBitmap(file);
@@ -35,6 +55,8 @@ function bitmapToBlob(bitmap: ImageBitmap, maxW: number, quality = 0.8) {
 }
 
 export async function compressImage(file: File, maxW = 2000, quality = 0.85) {
-  const bmp = await fileToBitmap(file);
+  const bmp = isHeicOrHeifImageFile(file)
+    ? await fileToBitmap(file, maxW)
+    : await fileToBitmap(file);
   return await bitmapToBlob(bmp, maxW, quality); // WebP
 }

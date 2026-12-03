@@ -84,7 +84,7 @@ export const NOTIFICATION_KIND_META: Record<
   },
   [NOTIFICATION_KINDS.ACTIVITY_COMMENT]: {
     routable: true,
-    pushCapable: false,
+    pushCapable: true,
     bannerCapable: true,
   },
   [NOTIFICATION_KINDS.ACTIVITY_FOLLOW]: {

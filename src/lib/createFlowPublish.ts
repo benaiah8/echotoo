@@ -17,7 +17,10 @@ import { invalidatePostDetailCache } from "../api/queries/getPostById";
 import { dataCache } from "./dataCache";
 import { recordSignal } from "./feedPersonalization";
 import { incrementMyXp } from "../api/services/xp";
-import { sanitizeTagsForPublish } from "./createFlowLimits";
+import {
+  assertCreatePostTagsForPublish,
+  sanitizeTagsForPublish,
+} from "./createFlowLimits";
 import { isMeaningfulActivityAtIndex as shouldPersistActivityAtIndex } from "./createFlowMeaningfulActivity";
 import { sanitizeV4SectionBodyForCommit } from "./createFlowV4Section";
 import { persistOwnCreatedPrependPending } from "./ownCreatedPendingPrepend";
@@ -322,6 +325,12 @@ export type ExecuteCreateFlowPublishInput = {
   activities: CreateFlowDraftActivity[];
   isEditMode: boolean;
   editPostId?: string;
+  /**
+   * Edit session baseline tags (published / bootstrap values) for grandfathering
+   * posts that already have more than {@link CREATE_POST_TAG_MAX}.
+   * Ignored for new publishes.
+   */
+  editBaselineTags?: string[] | null;
   /** Reviewer editing another user's post — save via admin RPC only. */
   isAdminEdit?: boolean;
   /** Original owner auth user id for admin edit cache invalidation. */
@@ -427,7 +436,14 @@ export async function executeCreateFlowPublish(
   });
 
   const dbVisibility = input.visibility === "friends" ? "friends" : "public";
-  const tags = sanitizeTagsForPublish(input.tags);
+  // Product tag limit + legacy edit grandfathering (never silent truncate to 4).
+  const tags = assertCreatePostTagsForPublish({
+    tags: input.tags,
+    isEditMode: input.isEditMode,
+    baselineTags: input.editBaselineTags,
+  });
+  // Keep builders / patches on the validated list.
+  input = { ...input, tags };
   const ratingEnabled = input.ratingEnabled ?? false;
 
   const sanitizedActivities = input.activities.map((a, i) => ({

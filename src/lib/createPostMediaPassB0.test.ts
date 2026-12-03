@@ -190,8 +190,8 @@ describe("PASS B0 — adaptive preparation policy", () => {
 
   it("L: replacement flow unchanged", () => {
     const provider = read("src/components/create/CreatePostMediaProvider.tsx");
-    expect(provider).toContain("commitMeta: !replacingLocal");
-    expect(provider).toContain("deleteDraftVideoStorageBytes(previousDraft)");
+    expect(provider).toContain("if (replacingLocal && previousDraft)");
+    expect(provider).toContain("deleteDraftVideoStorageBytes(previousDraft, {");
     const picker = read("src/hooks/useCreatePostMediaPicker.tsx");
     expect(picker).toContain("REPLACE_VIDEO_CONFIRM_TITLE");
     expect(picker).toContain('confirmLabel="Replace"');

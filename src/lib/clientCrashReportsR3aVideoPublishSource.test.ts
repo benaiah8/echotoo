@@ -127,10 +127,9 @@ describe("R3A client_crash_reports video_publish source (local migration)", () =
     expect(r3a).not.toContain("DROP COLUMN");
   });
 
-  it("13: no frontend files changed by this pass (source audit)", () => {
-    // R3A is SQL-only; types still lack video_publish until a later FE pass.
+  it("13: video publish is a client crash source", () => {
     const types = read("src/types/clientCrashReport.ts");
-    expect(types).not.toContain("video_publish");
+    expect(types).toContain("video_publish");
     expect(types).toContain("react_boundary");
   });
 

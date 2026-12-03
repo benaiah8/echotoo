@@ -15,6 +15,8 @@ import {
   PROFILE_HERO_STACK_CLIP_INSET_X_PERCENT,
   PROFILE_HERO_STACK_POSE_COLLAPSED,
   PROFILE_HERO_STACK_POSE_EXPANDED,
+  PROFILE_HERO_ECHO_ONLY_TOP_MARGIN_CLASS,
+  PROFILE_HERO_ECHO_ONLY_TOP_PAD_CLASS,
   PROFILE_HERO_TOP_PAD_CLASS,
   PROFILE_HERO_Z_DEMOTING,
   PROFILE_HERO_Z_PROMOTING,
@@ -74,6 +76,11 @@ describe("profileHero compact vs expanded size", () => {
 
   it("keeps modest top pad under ProfileTopBar", () => {
     expect(PROFILE_HERO_TOP_PAD_CLASS).toBe("pt-4");
+  });
+
+  it("gives Echo-only heroes header clearance margin plus badge pad", () => {
+    expect(PROFILE_HERO_ECHO_ONLY_TOP_MARGIN_CLASS).toBe("mt-3");
+    expect(PROFILE_HERO_ECHO_ONLY_TOP_PAD_CLASS).toBe("pt-5");
   });
 });
 
@@ -365,5 +372,26 @@ describe("ProfilePhotoHero deck source contracts", () => {
     expect(hero).toMatch(
       /prefersReducedMotion\(\)[\s\S]{0,120}setPromotingIndex\(null\)/,
     );
+  });
+
+  it("Echo-only branch uses shared header margin + pad; photo branch keeps pt-4", () => {
+    expect(hero).toContain("PROFILE_HERO_ECHO_ONLY_TOP_MARGIN_CLASS");
+    expect(hero).toContain("PROFILE_HERO_ECHO_ONLY_TOP_PAD_CLASS");
+    expect(presentation).toContain('PROFILE_HERO_ECHO_ONLY_TOP_MARGIN_CLASS = "mt-3"');
+    expect(presentation).toContain('PROFILE_HERO_ECHO_ONLY_TOP_PAD_CLASS = "pt-5"');
+    expect(hero).toContain("PROFILE_HERO_TOP_PAD_CLASS");
+  });
+});
+
+describe("Own/Other Profile header offset contracts", () => {
+  it("keeps shared 60px content offset and shared ProfilePhotoHero", () => {
+    const own = src("src/pages/OwnProfilePage.tsx");
+    const other = src("src/pages/OtherProfilePage.tsx");
+    expect(own).toContain('paddingTop: "calc(60px + env(safe-area-inset-top, 0px))"');
+    expect(other).toContain(
+      'paddingTop: "calc(60px + env(safe-area-inset-top, 0px))"',
+    );
+    expect(own).toContain("ProfilePhotoHero");
+    expect(other).toContain("ProfilePhotoHero");
   });
 });

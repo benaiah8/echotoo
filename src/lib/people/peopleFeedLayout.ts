@@ -88,8 +88,8 @@ export const PEOPLE_DISCOVER_MEDIA_INSET_BORDER =
  */
 export const PEOPLE_FEED_NEUTRAL_ECHO_NAMESPACE = "people-feed-neutral:";
 
-/** Top category nav content height (pill row). */
-export const PEOPLE_FEED_TOP_NAV_H_PX = 40;
+/** Top category nav content height (pill row). Room for the in-pill info badge. */
+export const PEOPLE_FEED_TOP_NAV_H_PX = 48;
 
 /** Optical gap below safe-area before the category pill. */
 export const PEOPLE_FEED_TOP_NAV_SAFE_GAP_PX = 10;
@@ -98,7 +98,7 @@ export const PEOPLE_FEED_TOP_NAV_SAFE_GAP_PX = 10;
 export const PEOPLE_FEED_TOP_NAV_TO_LIST_GAP_PX = 10;
 
 /**
- * People category pill max width — room for four icon+label segments.
+ * People category pill max width — room for three icon+label segments.
  * Always clamp with available gutters (320-safe).
  */
 export const PEOPLE_FEED_TOP_NAV_PILL_MAX_W_PX = 372;
@@ -148,8 +148,34 @@ export function peopleDuoModernMetricsHostH(
   return Math.max(0, visualHostH - inset);
 }
 
-/** Discover person appearance vertical pad (between people). */
-export const PEOPLE_DISCOVER_PERSON_PAD_Y_PX = 20;
+/**
+ * Discover person appearance vertical pad.
+ * Same 12px token as {@link PEOPLE_FEED_ROW_PAD_Y_PX} (Home article py-3).
+ * Row padding is the only gap between posts, skeletons, and pagination rows.
+ */
+export const PEOPLE_DISCOVER_PERSON_PAD_Y_PX = PEOPLE_FEED_ROW_PAD_Y_PX;
+
+/** Shared Discover / Open Plan row padding. Column gap must stay 0. */
+export const PEOPLE_DISCOVER_FEED_ROW_STYLE = {
+  paddingTop: "var(--people-discover-person-pad-y, 12px)",
+  paddingBottom: "var(--people-discover-person-pad-y, 12px)",
+} as const;
+
+/**
+ * Hides the centered divider on the first row in a feed column.
+ * Later rows, including the first pagination skeleton, keep the divider.
+ */
+export const PEOPLE_DISCOVER_FEED_ROW_DIVIDER_HIDE_CLASS = [
+  "[&>[data-people-feed-row]:first-child>[data-people-feed-row-divider]]:hidden",
+  "[&>:first-child>[data-people-feed-row]:first-child>[data-people-feed-row-divider]]:hidden",
+  "[&>:first-child>:first-child>[data-people-feed-row]:first-child>[data-people-feed-row-divider]]:hidden",
+].join(" ");
+
+/** Combined / Today feed column. No extra gap between rows. */
+export const PEOPLE_DISCOVER_FEED_COLUMN_CLASS = [
+  "mx-auto flex w-full max-w-[640px] flex-col px-[var(--people-feed-gutter,var(--gutter))]",
+  PEOPLE_DISCOVER_FEED_ROW_DIVIDER_HIDE_CLASS,
+].join(" ");
 
 /** True when Discover uses the 3:4 photo frame (uploaded photos or legacy URL). */
 export function discoverPersonUsesPhotoFrame(

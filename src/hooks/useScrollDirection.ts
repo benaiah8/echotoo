@@ -2,6 +2,11 @@ import { useEffect, useState } from "react";
 
 export type UseScrollDirectionOptions = {
   /**
+   * When false, no window scroll listener and no scroll-driven updates.
+   * Defaults to true so existing callers keep prior behavior.
+   */
+  enabled?: boolean;
+  /**
    * When set, uses cumulative scroll intent: sum downward deltas before "down",
    * sum upward deltas before "up". Omit for legacy 10px flip behavior.
    */
@@ -23,10 +28,12 @@ export type UseScrollDirectionOptions = {
  * Scroll direction for chrome hide/show.
  * - Default (no options): legacy behavior — flip after 10px movement from last anchor.
  * - Intent mode: pass `hideAfterDownPx` to require cumulative downward/upward thresholds.
+ * - Pass `enabled: false` to suspend the listener (e.g. display:none keep-alive tabs).
  */
 export default function useScrollDirection(options?: UseScrollDirectionOptions) {
   const [scrollDir, setScrollDir] = useState<"up" | "down">("up");
 
+  const enabled = options?.enabled !== false;
   const hideAfterDownPx = options?.hideAfterDownPx;
   const showAfterUpPx = options?.showAfterUpPx ?? 18;
   const minScrollYToHide = options?.minScrollYToHide ?? 100;
@@ -36,9 +43,17 @@ export default function useScrollDirection(options?: UseScrollDirectionOptions) 
     typeof hideAfterDownPx === "number" && hideAfterDownPx > 0;
 
   useEffect(() => {
+    if (!enabled) return;
+
+    // Remeasure on (re)enable so a large Y jump vs a stale lastY cannot
+    // instantly flip chrome when returning to a keep-alive tab.
     let lastY = window.scrollY;
     let accumDown = 0;
     let accumUp = 0;
+
+    if (useIntent && lastY < minScrollYToHide) {
+      setScrollDir("up");
+    }
 
     const onScroll = () => {
       const y = window.scrollY;
@@ -98,6 +113,7 @@ export default function useScrollDirection(options?: UseScrollDirectionOptions) 
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, [
+    enabled,
     useIntent,
     hideAfterDownPx,
     showAfterUpPx,

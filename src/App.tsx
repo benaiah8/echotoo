@@ -10,13 +10,18 @@ import { clearAuthCache } from "./api/services/follows";
 import { clearCachedProfile } from "./lib/profileCache";
 import { EDIT_POST_DATA_KEY } from "./lib/editPostBootstrap";
 import { applyTheme, getInitialTheme } from "./lib/theme";
+import { initDmMessageTextSize } from "./lib/messages/dmMessageTextSize";
 import { BrowserRouter } from "react-router-dom";
+import { RetainedRouteSignals } from "./lib/retainedTabRoute";
 import { CreateChooserProvider } from "./context/CreateChooserContext";
 import { OwlMessageModalProvider } from "./context/OwlMessageModalContext";
 import OnboardingWrapper from "./components/onboarding/OnboardingWrapper";
 import CapacitorOAuthListener from "./components/CapacitorOAuthListener";
+import HttpsContentDeepLinkListener from "./components/HttpsContentDeepLinkListener";
+import AuthContentReturnPathCapture from "./components/AuthContentReturnPathCapture";
 import DesktopShellWrapper from "./components/DesktopShellWrapper";
 import AppFloatingChrome from "./components/AppFloatingChrome";
+import PublicDocumentSeo from "./components/PublicDocumentSeo";
 import {
   isCapacitor,
   isNativeApp,
@@ -52,6 +57,7 @@ import {
   installVideoCrashDiagWindowHook,
   installVideoCrashErrorCorrelation,
 } from "./lib/videoCrashDiagnostics";
+import EchoFeedDebugPanel from "./components/dev/EchoFeedDebugPanel";
 
 function App() {
   const dispatch = useDispatch();
@@ -78,6 +84,7 @@ function App() {
 
   useEffect(() => {
     applyTheme(getInitialTheme());
+    initDmMessageTextSize();
     const stopSafeArea = initAppSafeAreaBottom();
 
     // [OPTIMIZATION: Phase 3 - Event] Setup event-based cache invalidation
@@ -255,6 +262,17 @@ function App() {
             );
           });
 
+        import("./lib/dmImage/privateImageCache")
+          .then(({ clearDmPrivateImageCache }) => {
+            clearDmPrivateImageCache();
+          })
+          .catch((error) => {
+            console.warn(
+              "[App] Failed to clear DM private image cache on logout:",
+              error
+            );
+          });
+
         import("./lib/dmConversationParticipantsCache")
           .then(({ clearDmConversationParticipantsCache }) => {
             clearDmConversationParticipantsCache();
@@ -318,6 +336,8 @@ function App() {
 
       {/* Router MUST wrap BottomTab and all route content */}
       <BrowserRouter>
+        <RetainedRouteSignals>
+        <PublicDocumentSeo />
         {!showSplash && isNativeApp() && <NativePushTapNavigationBridge />}
         {!showSplash && isNativeApp() && <NativePushForegroundBridge />}
         <UsageAnalyticsMount />
@@ -327,6 +347,8 @@ function App() {
         {isNativeApp() && <AndroidPushAlertChannelMount />}
         {isNativeApp() && <PushRegistrationMount />}
         {isNativeApp() && <CapacitorOAuthListener />}
+        {!showSplash && isNativeApp() && <HttpsContentDeepLinkListener />}
+        <AuthContentReturnPathCapture />
         {!showSplash && <AppUpdateRuntimeController />}
         {!showSplash && <CompanyAnnouncementRuntimeController />}
         <AppErrorBoundary>
@@ -342,9 +364,11 @@ function App() {
 
                 <AppFloatingChrome />
               </div>
+              {import.meta.env.DEV ? <EchoFeedDebugPanel /> : null}
             </OwlMessageModalProvider>
           </CreateChooserProvider>
         </AppErrorBoundary>
+        </RetainedRouteSignals>
       </BrowserRouter>
     </GlobalErrorHandler>
   );

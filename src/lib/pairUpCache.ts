@@ -1,5 +1,8 @@
 import type { PairUpCandidatesPage, PairUpOpportunity } from "./people/types";
-import { persistDuoOwnState } from "./socialActionPersistCache";
+import {
+  persistDuoOwnState,
+  persistDuoOwnStatesBatch,
+} from "./socialActionPersistCache";
 
 /** Soft-stale for own Duo UI: still readable; SWR should refresh. */
 export const PAIR_UP_OWN_SOFT_STALE_MS = 120_000;
@@ -57,6 +60,52 @@ function emitPairUpCacheChanged(): void {
   }
 }
 
+/**
+ * Phase 3B.1: coalesce per-ID persist+emit during sync bulk hydration.
+ * Nested scopes supported; flush when depth returns to 0.
+ */
+let pairUpOwnBatchDepth = 0;
+let pairUpOwnBatchDirty = false;
+const pairUpOwnBatchPersist = new Map<
+  string,
+  { userId: string; postId: string; active: boolean }
+>();
+
+function flushPairUpOwnCacheBatch(): void {
+  if (pairUpOwnBatchPersist.size > 0) {
+    const byUser = new Map<
+      string,
+      Array<{ postId: string; active: boolean }>
+    >();
+    for (const entry of pairUpOwnBatchPersist.values()) {
+      const list = byUser.get(entry.userId);
+      if (list) list.push({ postId: entry.postId, active: entry.active });
+      else byUser.set(entry.userId, [{ postId: entry.postId, active: entry.active }]);
+    }
+    pairUpOwnBatchPersist.clear();
+    for (const [userId, entries] of byUser) {
+      persistDuoOwnStatesBatch(userId, entries);
+    }
+  }
+  if (pairUpOwnBatchDirty) {
+    pairUpOwnBatchDirty = false;
+    emitPairUpCacheChanged();
+  }
+}
+
+/** Run `fn` with coalesced Duo own-cache persist + single subscriber notify. */
+export function runPairUpOwnCacheBatch<T>(fn: () => T): T {
+  pairUpOwnBatchDepth += 1;
+  try {
+    return fn();
+  } finally {
+    pairUpOwnBatchDepth -= 1;
+    if (pairUpOwnBatchDepth === 0) {
+      flushPairUpOwnCacheBatch();
+    }
+  }
+}
+
 export function getCachedPairUp(
   userId: string,
   postId: string
@@ -87,7 +136,17 @@ export function setCachedPairUp(
   postId: string,
   value: PairUpOpportunity | null
 ): void {
-  cache.set(pairUpCacheKey(userId, postId), { ts: Date.now(), value });
+  const key = pairUpCacheKey(userId, postId);
+  cache.set(key, { ts: Date.now(), value });
+  if (pairUpOwnBatchDepth > 0) {
+    pairUpOwnBatchPersist.set(key, {
+      userId,
+      postId,
+      active: value != null,
+    });
+    pairUpOwnBatchDirty = true;
+    return;
+  }
   persistDuoOwnState(userId, postId, value != null);
   emitPairUpCacheChanged();
 }
@@ -99,26 +158,49 @@ export function setCachedPairUpFromPersist(
   value: PairUpOpportunity | null
 ): void {
   cache.set(pairUpCacheKey(userId, postId), { ts: Date.now(), value });
+  if (pairUpOwnBatchDepth > 0) {
+    pairUpOwnBatchDirty = true;
+    return;
+  }
   emitPairUpCacheChanged();
+}
+
+/** Test helper — clears own Duo map + batch latch (not deck/preview). */
+export function __resetPairUpOwnCacheForTests(): void {
+  cache.clear();
+  pairUpOwnBatchDepth = 0;
+  pairUpOwnBatchDirty = false;
+  pairUpOwnBatchPersist.clear();
 }
 
 export function pairUpDeckCacheKey(
   userId: string,
   sourcePostId?: string | null,
   offset = 0,
-  kind: PairUpDeckKind = PAIR_UP_DECK_KIND_MY_PLANS
+  kind: PairUpDeckKind = PAIR_UP_DECK_KIND_MY_PLANS,
+  filterKey = "",
+  rankingKey = ""
 ): string {
   const filter = sourcePostId ? sourcePostId : "mixed";
-  return `pair_up_deck:${userId}:${kind}:${filter}:${offset}`;
+  return `pair_up_deck:${userId}:${kind}:${filter}:${offset}${filterKey}${rankingKey}`;
 }
 
 function readDeckCacheEntry(
   userId: string,
   sourcePostId?: string | null,
   offset = 0,
-  kind: PairUpDeckKind = PAIR_UP_DECK_KIND_MY_PLANS
+  kind: PairUpDeckKind = PAIR_UP_DECK_KIND_MY_PLANS,
+  filterKey = "",
+  rankingKey = ""
 ): DeckCacheEntry | undefined {
-  const key = pairUpDeckCacheKey(userId, sourcePostId, offset, kind);
+  const key = pairUpDeckCacheKey(
+    userId,
+    sourcePostId,
+    offset,
+    kind,
+    filterKey,
+    rankingKey
+  );
   const entry = deckCache.get(key);
   if (!entry) return undefined;
   if (Date.now() - entry.ts >= TTL_MS) {
@@ -132,9 +214,18 @@ export function getCachedPairUpDeck(
   userId: string,
   sourcePostId?: string | null,
   offset = 0,
-  kind: PairUpDeckKind = PAIR_UP_DECK_KIND_MY_PLANS
+  kind: PairUpDeckKind = PAIR_UP_DECK_KIND_MY_PLANS,
+  filterKey = "",
+  rankingKey = ""
 ): PairUpCandidatesPage | undefined {
-  return readDeckCacheEntry(userId, sourcePostId, offset, kind)?.value;
+  return readDeckCacheEntry(
+    userId,
+    sourcePostId,
+    offset,
+    kind,
+    filterKey,
+    rankingKey
+  )?.value;
 }
 
 /** `fetchedAt` for the last successful offset-0 write still inside the hard TTL. */
@@ -142,18 +233,36 @@ export function getPairUpDeckFetchedAt(
   userId: string,
   sourcePostId?: string | null,
   offset = 0,
-  kind: PairUpDeckKind = PAIR_UP_DECK_KIND_MY_PLANS
+  kind: PairUpDeckKind = PAIR_UP_DECK_KIND_MY_PLANS,
+  filterKey = "",
+  rankingKey = ""
 ): number | undefined {
-  return readDeckCacheEntry(userId, sourcePostId, offset, kind)?.ts;
+  return readDeckCacheEntry(
+    userId,
+    sourcePostId,
+    offset,
+    kind,
+    filterKey,
+    rankingKey
+  )?.ts;
 }
 
 export function isPairUpDeckSoftStale(
   userId: string,
   sourcePostId?: string | null,
   offset = 0,
-  kind: PairUpDeckKind = PAIR_UP_DECK_KIND_MY_PLANS
+  kind: PairUpDeckKind = PAIR_UP_DECK_KIND_MY_PLANS,
+  filterKey = "",
+  rankingKey = ""
 ): boolean {
-  const fetchedAt = getPairUpDeckFetchedAt(userId, sourcePostId, offset, kind);
+  const fetchedAt = getPairUpDeckFetchedAt(
+    userId,
+    sourcePostId,
+    offset,
+    kind,
+    filterKey,
+    rankingKey
+  );
   if (fetchedAt == null) return true;
   return Date.now() - fetchedAt >= PAIR_UP_DECK_SOFT_STALE_MS;
 }
@@ -163,9 +272,13 @@ export function setCachedPairUpDeck(
   sourcePostId: string | null | undefined,
   offset: number,
   value: PairUpCandidatesPage,
-  kind: PairUpDeckKind = PAIR_UP_DECK_KIND_MY_PLANS
+  kind: PairUpDeckKind = PAIR_UP_DECK_KIND_MY_PLANS,
+  filterKey = "",
+  rankingKey = ""
 ): void {
-  deckCache.set(pairUpDeckCacheKey(userId, sourcePostId, offset, kind), {
+  deckCache.set(
+    pairUpDeckCacheKey(userId, sourcePostId, offset, kind, filterKey, rankingKey),
+    {
     ts: Date.now(),
     value,
   });

@@ -31,8 +31,11 @@ type ToastRenderProps = {
   onDismiss?: () => void;
   onSwipeExitStart?: () => void;
   onGestureActiveChange?: (active: boolean) => void;
+  onDisclosureOpenChange?: (open: boolean) => void;
   primaryAction?: { onClick: () => void };
+  secondaryAction?: { onClick: () => void };
   dismissAction?: { onClick: () => void };
+  variant?: string;
 };
 
 function renderToastProps(id: string): ToastRenderProps {
@@ -186,5 +189,50 @@ describe("showSocialActionToast independent dismiss timer", () => {
     });
     renderToastProps("pair-up-join:p8").onDismiss?.();
     expect(undo).not.toHaveBeenCalled();
+  });
+
+  it("duo disclosure open pauses auto-dismiss; close resumes", () => {
+    showSocialActionToast({
+      id: "pair-up-join:p9",
+      title: "You and others are interested in this event",
+      variant: "duo",
+      disclosure: {
+        label: "How does Duo work?",
+        body: "Showing interest doesn't mean you've committed to attending.",
+      },
+    });
+    const props = renderToastProps("pair-up-join:p9");
+    expect(props.variant).toBe("duo");
+    props.onDisclosureOpenChange?.(true);
+    expect(__isSocialActionDismissTimerPausedForTests("pair-up-join:p9")).toBe(
+      true
+    );
+    vi.advanceTimersByTime(SOCIAL_ACTION_TOAST_DURATION_MS + 100);
+    expect(toastDismiss).not.toHaveBeenCalled();
+    props.onDisclosureOpenChange?.(false);
+    expect(__isSocialActionDismissTimerPausedForTests("pair-up-join:p9")).toBe(
+      false
+    );
+    vi.advanceTimersByTime(SOCIAL_ACTION_TOAST_DURATION_MS);
+    expect(toastDismiss).toHaveBeenCalledWith(
+      "pair-up-join:p9",
+      SOCIAL_ACTION_TOASTER_ID
+    );
+  });
+
+  it("duo secondary action dismisses then runs Add note", () => {
+    const addNote = vi.fn();
+    showSocialActionToast({
+      id: "pair-up-join:p10",
+      title: "You and others are interested in this event",
+      variant: "duo",
+      secondaryAction: { label: "Add note", onClick: addNote },
+    });
+    renderToastProps("pair-up-join:p10").secondaryAction?.onClick();
+    expect(toastDismiss).toHaveBeenCalledWith(
+      "pair-up-join:p10",
+      SOCIAL_ACTION_TOASTER_ID
+    );
+    expect(addNote).toHaveBeenCalledTimes(1);
   });
 });

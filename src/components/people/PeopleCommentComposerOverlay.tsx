@@ -26,11 +26,18 @@ import {
 import { subscribeAndroidHardwareBack } from "../../lib/androidPostDetailModalBack";
 import { blurActiveEditableFirst } from "../../lib/blurActiveEditableFirst";
 import { glassPeoplePanelClass } from "../../lib/glassActionSheetStyles";
+import {
+  readRouterLocationSnapshot,
+  retainedNavigate,
+  usePostDetailRouteOpen,
+} from "../../lib/retainedTabRoute";
+import { navigateToPostDetailInApp } from "../../lib/navigateToPostDetailInApp";
 import { SOCIAL_OVERLAY_LAYER } from "../../lib/socialOverlayLayers";
 import { PEOPLE_PERSONAL_NOTE_TEXT_CLASS } from "../../lib/people/peopleFeedLayout";
 import PeopleComposerContextCard from "./PeopleComposerContextCard";
 import { SHARE_NOTE_MAX } from "../../lib/shareToMessagesSend";
 import {
+  canSeePostFromCommentComposer,
   closePeopleCommentComposer,
   closePeopleCommentComposerTop,
   ensurePeopleCommentComposerClientMessageId,
@@ -59,6 +66,9 @@ import {
   getDuoCommentSnapshot,
   getDuoCommentViewerId,
 } from "../../lib/people/duoCommentState";
+
+/** Below PostDetailModal (z-120) while the original post covers this composer. */
+const COMPOSER_COVERED_BY_POST_DETAIL_PORTAL = "z-[110] pointer-events-none";
 
 /** Sent-message surface — same note gray/brand edge, no nested popup card, no mt. */
 const SENT_MESSAGE_SURFACE_CLASS = [
@@ -118,13 +128,16 @@ function focusTextareaWithoutScroll(el: HTMLTextAreaElement): void {
 }
 
 export default function PeopleCommentComposerOverlay() {
+  const navigate = retainedNavigate;
   const snap = useSyncExternalStore(
     subscribePeopleCommentComposer,
     getPeopleCommentComposerState,
-    getPeopleCommentComposerState
+    getPeopleCommentComposerState,
   );
   const open = isPeopleCommentComposerOpen(snap);
   const ctx = snap.context;
+  /** Real URL includes Post Detail, including when chrome sits outside background routes. */
+  const coveredByPostDetail = usePostDetailRouteOpen();
 
   const [draft, setDraft] = useState("");
   const [sendBusy, setSendBusy] = useState(false);
@@ -135,10 +148,10 @@ export default function PeopleCommentComposerOverlay() {
   const [swipeExitHold, setSwipeExitHold] = useState(false);
   const swipeExitGenerationRef = useRef(0);
   const swipeExitCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
-    null
+    null,
   );
   const swipeExitLingerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
-    null
+    null,
   );
   const swipeExitResetTokenRef = useRef<string | null>(null);
   const lastCtxRef = useRef<PeopleCommentComposerContext | null>(null);
@@ -172,21 +185,42 @@ export default function PeopleCommentComposerOverlay() {
     syncTextareaHeight();
   }, [open, draft, ctx?.presentation, syncTextareaHeight]);
 
-  const swipeBlocked = sendBusy || swipeExitHold;
+  const swipeBlocked = sendBusy || swipeExitHold || coveredByPostDetail;
 
   useEffect(() => {
     if (!open && !swipeExitHold) return;
+    // While Post Detail covers us, do not own Android back (Post Detail handles it).
+    if (coveredByPostDetail) return;
     return subscribeAndroidHardwareBack(() => {
       if (sendBusy || swipeExitHold) return;
       if (blurActiveEditableFirst()) return;
       closePeopleCommentComposerTop();
     });
-  }, [open, sendBusy, swipeExitHold]);
+  }, [open, sendBusy, swipeExitHold, coveredByPostDetail]);
 
   const handleCancel = useCallback(() => {
-    if (sendBusy || swipeExitHold) return;
+    if (sendBusy || swipeExitHold || coveredByPostDetail) return;
     closePeopleCommentComposer();
-  }, [sendBusy, swipeExitHold]);
+  }, [coveredByPostDetail, sendBusy, swipeExitHold]);
+
+  const handleSeePost = useCallback(() => {
+    if (sendBusy || swipeExitHold || coveredByPostDetail) return;
+    const view = ctx ?? lastCtxRef.current;
+    if (!view) return;
+    if (!canSeePostFromCommentComposer(view.sourcePostId, view.sourceType)) {
+      return;
+    }
+    // Capture People location before navigate (current location is still People).
+    const peopleLocation = readRouterLocationSnapshot();
+    blurActiveEditableFirst();
+    navigateToPostDetailInApp(
+      navigate,
+      peopleLocation,
+      view.sourceType,
+      view.sourcePostId,
+    );
+    // Keep composer mounted + draft; Post Detail stacks above via portal z-index.
+  }, [coveredByPostDetail, ctx, navigate, sendBusy, swipeExitHold]);
 
   const clearSwipeExitTimers = useCallback(() => {
     if (swipeExitCloseTimerRef.current) {
@@ -223,7 +257,7 @@ export default function PeopleCommentComposerOverlay() {
   closeComposerRef.current = closePeopleCommentComposer;
 
   const handleSwipeCommit = useCallback(() => {
-    if (sendBusy) return;
+    if (sendBusy || coveredByPostDetail) return;
     if (swipeExitHold) return;
     // Keep portal exit transform alive through commit animation + BD delayed unmount.
     const generation = swipeExitGenerationRef.current + 1;
@@ -243,7 +277,13 @@ export default function PeopleCommentComposerOverlay() {
         setSwipeExitHold(false);
       }, BOTTOM_DRAWER_CLOSE_UNMOUNT_MS);
     }, OVERLAY_CONTENT_SWIPE_COMMIT_EXIT_MS);
-  }, [clearSwipeExitTimers, ctx?.opportunityId, sendBusy, swipeExitHold]);
+  }, [
+    clearSwipeExitTimers,
+    coveredByPostDetail,
+    ctx?.opportunityId,
+    sendBusy,
+    swipeExitHold,
+  ]);
 
   const swipeHookActive = open || swipeExitHold;
   const swipeResetToken = swipeExitHold
@@ -255,8 +295,8 @@ export default function PeopleCommentComposerOverlay() {
     contentSwipeMotionStyle,
     isContentSwipeVisualActive,
   } = useOverlayContentSwipeDismiss({
-    active: swipeHookActive,
-    engageSwipe: open && !swipeBlocked,
+    active: swipeHookActive && !coveredByPostDetail,
+    engageSwipe: open && !swipeBlocked && !coveredByPostDetail,
     gestureDisabled: swipeBlocked,
     // Centered max-w-lg panel — full portal start zone (same as PairUp).
     startZoneMaxXVw: 1,
@@ -280,13 +320,18 @@ export default function PeopleCommentComposerOverlay() {
   };
 
   const onOverlayPointerDownCapture = (
-    e: ReactPointerEvent<HTMLDivElement>
+    e: ReactPointerEvent<HTMLDivElement>,
   ) => {
     panelSwipeProps.onPointerDownCapture(e);
   };
 
   const handleSend = async () => {
-    if (!ctx || ctx.presentation === "sent" || sendBusy || sendStartedRef.current)
+    if (
+      !ctx ||
+      ctx.presentation === "sent" ||
+      sendBusy ||
+      sendStartedRef.current
+    )
       return;
     const note = draft.trim();
     if (!note) return;
@@ -294,7 +339,7 @@ export default function PeopleCommentComposerOverlay() {
     sendStartedRef.current = true;
     setSendBusy(true);
     const clientMessageId = ensurePeopleCommentComposerClientMessageId(() =>
-      createClientMessageId()
+      createClientMessageId(),
     );
     const sourcePostId = ctx.sourcePostId;
     const commentSurface = ctx.surface;
@@ -341,8 +386,8 @@ export default function PeopleCommentComposerOverlay() {
                   duoCommentStateKey(
                     viewer,
                     sourcePostId,
-                    sentIdentity.recipientUserId
-                  )
+                    sentIdentity.recipientUserId,
+                  ),
                 ).viewerHasActivePairUp
               : null;
             if (pool === false) {
@@ -352,7 +397,7 @@ export default function PeopleCommentComposerOverlay() {
             toast.error(
               outcome === "unavailable"
                 ? peopleUiCopy.commentComposerUnavailable
-                : result.userMessage
+                : result.userMessage,
             );
           }
         } else {
@@ -409,8 +454,8 @@ export default function PeopleCommentComposerOverlay() {
                 duoCommentStateKey(
                   viewer,
                   sourcePostId,
-                  sentIdentity.recipientUserId
-                )
+                  sentIdentity.recipientUserId,
+                ),
               ).viewerHasActivePairUp
             : null;
           if (pool === false) {
@@ -427,7 +472,7 @@ export default function PeopleCommentComposerOverlay() {
   };
 
   const handleTextareaPointerDown = (
-    e: ReactPointerEvent<HTMLTextAreaElement>
+    e: ReactPointerEvent<HTMLTextAreaElement>,
   ) => {
     if (sendBusy) return;
     const el = e.currentTarget;
@@ -443,16 +488,25 @@ export default function PeopleCommentComposerOverlay() {
   const displayCtx = ctx ?? lastCtxRef.current;
   // PairUp lifecycle: BD open follows store only. Exit-hold preserves offscreen
   // swipe transform — it must not keep the drawer artificially open.
-  const closeDisabled = sendBusy || swipeExitHold;
+  const closeDisabled = sendBusy || swipeExitHold || coveredByPostDetail;
   const captionText = displayCtx?.caption?.trim() || "";
   const dateText = displayCtx?.scheduleLabel?.trim() || "";
   const sentView = displayCtx?.presentation === "sent";
   const sentText = displayCtx?.sentBody?.trim() || "";
   const placeholder = peopleCommentComposerPlaceholder(
-    displayCtx?.displayName ?? ""
+    displayCtx?.displayName ?? "",
   );
   const trimmedLen = draft.trim().length;
-  const canSend = Boolean(displayCtx) && !sentView && trimmedLen > 0 && !sendBusy;
+  const canSend =
+    Boolean(displayCtx) && !sentView && trimmedLen > 0 && !sendBusy;
+  const seePostHandler =
+    displayCtx &&
+    canSeePostFromCommentComposer(
+      displayCtx.sourcePostId,
+      displayCtx.sourceType,
+    )
+      ? handleSeePost
+      : undefined;
 
   const composeActionTray = (
     <div
@@ -519,6 +573,7 @@ export default function PeopleCommentComposerOverlay() {
             scheduleLabelKind={displayCtx.scheduleLabelKind}
             onClose={handleCancel}
             closeDisabled={closeDisabled}
+            onSeePost={seePostHandler}
             embedded
           />
           <div
@@ -552,6 +607,7 @@ export default function PeopleCommentComposerOverlay() {
             scheduleLabelKind={displayCtx.scheduleLabelKind}
             onClose={handleCancel}
             closeDisabled={closeDisabled}
+            onSeePost={seePostHandler}
           />
 
           <div
@@ -615,26 +671,39 @@ export default function PeopleCommentComposerOverlay() {
     </div>
   ) : null;
 
+  const portalClassName = coveredByPostDetail
+    ? COMPOSER_COVERED_BY_POST_DETAIL_PORTAL
+    : SOCIAL_OVERLAY_LAYER.browseOrNote;
+
   // Single BottomDrawer instance — never fall back to default showCloseButton.
   return (
     <BottomDrawer
       open={open}
       onClose={() => {
-        if (swipeExitHold) return;
+        if (swipeExitHold || coveredByPostDetail) return;
         if (!sendBusy) closePeopleCommentComposer();
       }}
       overlayStyle={overlaySwipeStyle}
-      onOverlayPointerDownCapture={onOverlayPointerDownCapture}
+      onOverlayPointerDownCapture={
+        coveredByPostDetail ? undefined : onOverlayPointerDownCapture
+      }
       shrinkSheetToContent
       bodyScrollable
       liftWithKeyboard
       maxHeight="88vh"
-      portalClassName={SOCIAL_OVERLAY_LAYER.browseOrNote}
+      portalClassName={portalClassName}
       transparentSheet
       contentClassName="px-3 pt-1 sm:px-4"
       showCloseButton={false}
     >
-      {panelBody}
+      <div
+        aria-hidden={coveredByPostDetail || undefined}
+        data-people-comment-composer-covered={
+          coveredByPostDetail ? "true" : undefined
+        }
+      >
+        {panelBody}
+      </div>
     </BottomDrawer>
   );
 }

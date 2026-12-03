@@ -151,6 +151,9 @@ export default function SocialActionCluster({
             resolving={group.resolving}
             onPress={onGroupPress}
             size={size}
+            presentation={
+              variant === "detailDock" ? "labeled" : "icon"
+            }
           />
         ) : null}
       </div>

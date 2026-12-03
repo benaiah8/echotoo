@@ -11,10 +11,22 @@ import {
 } from "react-icons/pi";
 import { useNavigate, useLocation } from "react-router-dom";
 import { Paths, isMessagesConversationPath } from "../router/Paths";
+import { appHomePath, isAppHomePath } from "../lib/webAppRouting";
 import AuthModal from "./modal/AuthModal";
 import { useDispatch, useSelector } from "react-redux";
 import { setAuthModal } from "../reducers/modalReducer";
-import { useCallback, useEffect, useLayoutEffect, useState, useRef } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  useRef,
+  useSyncExternalStore,
+} from "react";
+import {
+  getPeopleTabSuccessPulseEpoch,
+  subscribePeopleTabSuccessPulse,
+} from "../lib/peopleTabSuccessPulseStore";
 import Avatar from "./ui/Avatar";
 import {
   getCachedAvatar,
@@ -59,6 +71,21 @@ import {
 import { useHasUnreadMessages } from "../lib/messagesUnreadStore";
 import { useHasRequestAttention } from "../lib/requestsAttentionStore";
 import { useHasNewActivities } from "../lib/messagesActivitiesAttentionStore";
+import {
+  BOTTOM_TAB_NAV_TRANSITION_FAILSAFE_MS,
+  scheduleBottomTabNavPaintAck,
+} from "../lib/bottomTabNavTransition";
+import {
+  type BottomTabPressOrigin,
+  quietWindowScrollMomentum,
+  shouldCommitBottomTabPointerUp,
+  shouldIgnoreClickAfterPointerNav,
+} from "../lib/bottomTabFirstTapNav";
+import {
+  tabTransitionNoteNavigate,
+  tabTransitionNotePointerTap,
+} from "../lib/tabTransitionDebug";
+import { clearOwnProfileTabScrollPosition } from "../lib/ownProfileTabScrollPosition";
 
 /**
  * When true, the bottom tab follows window scroll: hides on scroll-down, shows on scroll-up.
@@ -66,10 +93,14 @@ import { useHasNewActivities } from "../lib/messagesActivitiesAttentionStore";
  * Transition classes below still apply whenever `hidden` is true (e.g. if extended later).
  */
 const BOTTOM_TAB_SCROLL_LINKED_VISIBILITY = false;
+/** People success pill full animation (must match CSS keyframe duration). */
+const PEOPLE_TAB_SUCCESS_PULSE_MS = 1500;
+/** Brief static acknowledgement when prefers-reduced-motion. */
+const PEOPLE_TAB_SUCCESS_PULSE_REDUCED_MS = 420;
 const GUEST_PROMPT_DELAY_MS = 20_000;
 
 function isGuestPromptEligiblePath(pathname: string): boolean {
-  if (pathname === "/" || pathname === Paths.home) return true;
+  if (isAppHomePath(pathname)) return true;
   if (pathname.startsWith("/experience/")) return true;
   if (pathname.startsWith("/hangout/")) return true;
   if (pathname.startsWith("/u/") && pathname !== "/u/me") return true;
@@ -91,7 +122,17 @@ function BottomTab() {
     isOpen: createChooserOpen,
     closeChooser,
     enterCreateAsDefaultPost,
+    draftEntryGateOpen,
   } = useCreateChooser();
+  /**
+   * Create (+) entry pending: shown after auth while draft/auth resolve runs,
+   * before `/create` route or draft dialog. Not used for login-modal wait.
+   */
+  const [createEntryPending, setCreateEntryPending] = useState(false);
+  const createEntryInFlightRef = useRef(false);
+  const createEntryFailsafeRef = useRef<number | null>(null);
+  /** Pathname when Create entry pending began — leave clears if user navigates away. */
+  const createEntryPendingPathRef = useRef<string | null>(null);
   // [PHASE 1.2] Guard to prevent infinite loop in requireAuth
   const requireAuthCallCountRef = useRef(0);
   const requireAuthLastPathRef = useRef<string | null>(null);
@@ -272,6 +313,7 @@ function BottomTab() {
   const [avatarUrl, setAvatarUrl] = useState<string | null>(
     getInitialAvatarUrl()
   );
+  const [echoPreset, setEchoPreset] = useState<string | null>(null);
   const [displayName, setDisplayName] = useState<string | null>(
     localStorage.getItem("my_display_name") || null
   );
@@ -287,6 +329,125 @@ function BottomTab() {
   const [hideHomeSearchNav, setHideHomeSearchNav] = useState(
     getHomeSearchTabChromeHidden
   );
+  /**
+   * Immediate touch feedback index. Distinct from route/chooser ACTIVE —
+   * clears on up/cancel/leave/blur. Navigation commits on pointer-up (N1a),
+   * not on pointer-down.
+   */
+  const [pressedIndex, setPressedIndex] = useState<number | null>(null);
+  const pressOriginRef = useRef<BottomTabPressOrigin | null>(null);
+  /** performance.now() of last pointer-up navigation — suppresses duplicate click. */
+  const lastPointerNavAtRef = useRef(0);
+  const clearPressed = useCallback(() => {
+    setPressedIndex((prev) => (prev == null ? prev : null));
+  }, []);
+  const clearPressTracking = useCallback(() => {
+    pressOriginRef.current = null;
+    clearPressed();
+  }, [clearPressed]);
+  /**
+   * TRANSITIONING: destination highlight after a genuine navigate request,
+   * held past finger-up until the destination tab has a paint opportunity
+   * (or failsafe / cancel). Distinct from PRESSED and route ACTIVE.
+   */
+  const [transitionIndex, setTransitionIndex] = useState<number | null>(null);
+  const transitionGenRef = useRef(0);
+  const transitionFailsafeRef = useRef<number | null>(null);
+  const clearTabTransition = useCallback(() => {
+    transitionGenRef.current += 1;
+    if (transitionFailsafeRef.current != null) {
+      window.clearTimeout(transitionFailsafeRef.current);
+      transitionFailsafeRef.current = null;
+    }
+    setTransitionIndex((prev) => (prev == null ? prev : null));
+  }, []);
+  const beginTabTransition = useCallback((index: number) => {
+    transitionGenRef.current += 1;
+    const gen = transitionGenRef.current;
+    setTransitionIndex(index);
+    if (transitionFailsafeRef.current != null) {
+      window.clearTimeout(transitionFailsafeRef.current);
+    }
+    transitionFailsafeRef.current = window.setTimeout(() => {
+      if (transitionGenRef.current !== gen) return;
+      transitionFailsafeRef.current = null;
+      setTransitionIndex(null);
+    }, BOTTOM_TAB_NAV_TRANSITION_FAILSAFE_MS);
+  }, []);
+
+  /**
+   * One-shot People success pill (Duo / Group / Open Plan create).
+   * Success-only overlay — does not touch selection, transitionIndex, or geometry.
+   */
+  const peopleSuccessPulseEpoch = useSyncExternalStore(
+    subscribePeopleTabSuccessPulse,
+    getPeopleTabSuccessPulseEpoch,
+    getPeopleTabSuccessPulseEpoch
+  );
+  const [peopleSuccessPulseActive, setPeopleSuccessPulseActive] =
+    useState(false);
+  const peopleSuccessPulseSeenEpochRef = useRef<number | null>(null);
+  const peopleSuccessPulseTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (peopleSuccessPulseSeenEpochRef.current === null) {
+      // Capture current epoch on mount — never replay a stale pulse.
+      peopleSuccessPulseSeenEpochRef.current = peopleSuccessPulseEpoch;
+      return;
+    }
+    if (peopleSuccessPulseEpoch === peopleSuccessPulseSeenEpochRef.current) {
+      return;
+    }
+    peopleSuccessPulseSeenEpochRef.current = peopleSuccessPulseEpoch;
+    if (peopleSuccessPulseEpoch <= 0) return;
+
+    setPeopleSuccessPulseActive(true);
+    if (peopleSuccessPulseTimerRef.current != null) {
+      window.clearTimeout(peopleSuccessPulseTimerRef.current);
+    }
+    const reducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const pulseMs = reducedMotion
+      ? PEOPLE_TAB_SUCCESS_PULSE_REDUCED_MS
+      : PEOPLE_TAB_SUCCESS_PULSE_MS;
+    peopleSuccessPulseTimerRef.current = window.setTimeout(() => {
+      peopleSuccessPulseTimerRef.current = null;
+      setPeopleSuccessPulseActive(false);
+    }, pulseMs);
+
+    return () => {
+      if (peopleSuccessPulseTimerRef.current != null) {
+        window.clearTimeout(peopleSuccessPulseTimerRef.current);
+        peopleSuccessPulseTimerRef.current = null;
+      }
+    };
+  }, [peopleSuccessPulseEpoch]);
+
+  const clearCreateEntryPending = useCallback(() => {
+    createEntryInFlightRef.current = false;
+    createEntryPendingPathRef.current = null;
+    if (createEntryFailsafeRef.current != null) {
+      window.clearTimeout(createEntryFailsafeRef.current);
+      createEntryFailsafeRef.current = null;
+    }
+    setCreateEntryPending((prev) => (prev ? false : prev));
+  }, []);
+
+  /** Sync pending + single-flight before async draft/auth entry work. */
+  const beginCreateEntryPending = useCallback(() => {
+    createEntryInFlightRef.current = true;
+    createEntryPendingPathRef.current = location.pathname;
+    setCreateEntryPending(true);
+    if (createEntryFailsafeRef.current != null) {
+      window.clearTimeout(createEntryFailsafeRef.current);
+    }
+    createEntryFailsafeRef.current = window.setTimeout(() => {
+      createEntryFailsafeRef.current = null;
+      clearCreateEntryPending();
+    }, BOTTOM_TAB_NAV_TRANSITION_FAILSAFE_MS);
+  }, [clearCreateEntryPending, location.pathname]);
+
   /** Root that receives aria-hidden when tab chrome is hidden (People / Home search). */
   const tabChromeHideRootRef = useRef<HTMLDivElement | null>(null);
   const lastY = useRef<number>(
@@ -301,6 +462,7 @@ function BottomTab() {
       // This prevents flicker when authedId is temporarily null during initial load
       if (!authedId && !localStorage.getItem("my_user_id")) {
         setAvatarUrl(null);
+        setEchoPreset(null);
         setDisplayName(null);
         localStorage.removeItem("my_avatar_url");
         localStorage.removeItem("my_display_name");
@@ -324,6 +486,7 @@ function BottomTab() {
       const name = profile?.display_name ?? null;
 
       setAvatarUrl(url);
+      setEchoPreset(profile?.echo_preset ?? null);
       setDisplayName(name);
 
       // Cache avatar using avatarCache (for reuse everywhere)
@@ -368,6 +531,7 @@ function BottomTab() {
       const name = profile.display_name ?? null;
 
       setAvatarUrl(url);
+      setEchoPreset(profile.echo_preset ?? null);
       setDisplayName(name);
 
       try {
@@ -458,12 +622,8 @@ function BottomTab() {
     : "translate-y-0 scale-100 origin-bottom";
 
   const goProfile = () => {
-    if (import.meta.env.DEV) {
-      console.log("🎯 [NAV-DEBUG] goProfile:", {
-        currentPath: location.pathname,
-        targetPath: Paths.profileMe,
-      });
-    }
+    beginTabTransition(4);
+    tabTransitionNoteNavigate("profile", Paths.profileMe);
     navigate(Paths.profileMe);
   };
 
@@ -471,8 +631,8 @@ function BottomTab() {
   const getActiveIconIndex = (): number | null => {
     const path = location.pathname;
 
-    // Home icon (index 0)
-    if (path === Paths.home || path === "/") return 0;
+    // Home icon (index 0) — native `/`; web `/app`
+    if (isAppHomePath(path) || path === Paths.games) return 0;
 
     // People icon (index 1)
     if (path === Paths.people || path.startsWith("/people")) return 1;
@@ -498,6 +658,82 @@ function BottomTab() {
 
   /** When the create chooser overlay is open (still on e.g. Home), highlight Create — not Home + Create both “active”. */
   const activeIconIndex = createChooserOpen ? 2 : getActiveIconIndex();
+
+  // Clear TRANSITIONING after destination route ACTIVE matches and a paint opportunity.
+  useEffect(() => {
+    if (transitionIndex == null) return;
+    if (activeIconIndex !== transitionIndex) return;
+
+    const gen = transitionGenRef.current;
+    const cancelPaintAck = scheduleBottomTabNavPaintAck(() => {
+      if (transitionGenRef.current !== gen) return;
+      if (transitionFailsafeRef.current != null) {
+        window.clearTimeout(transitionFailsafeRef.current);
+        transitionFailsafeRef.current = null;
+      }
+      setTransitionIndex(null);
+    });
+
+    return cancelPaintAck;
+  }, [transitionIndex, activeIconIndex, location.pathname]);
+
+  // Create entry pending → clear when Create route mounts or draft dialog opens.
+  useEffect(() => {
+    if (!createEntryPending) return;
+    if (inCreate || draftEntryGateOpen) {
+      clearCreateEntryPending();
+    }
+  }, [
+    createEntryPending,
+    inCreate,
+    draftEntryGateOpen,
+    clearCreateEntryPending,
+  ]);
+
+  // User left the origin path before Create opened — drop pending (entry may still finish).
+  useEffect(() => {
+    if (!createEntryPending) return;
+    if (inCreate || draftEntryGateOpen) return;
+    const startedOn = createEntryPendingPathRef.current;
+    if (startedOn != null && location.pathname !== startedOn) {
+      clearCreateEntryPending();
+    }
+  }, [
+    location.pathname,
+    createEntryPending,
+    inCreate,
+    draftEntryGateOpen,
+    clearCreateEntryPending,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      if (createEntryFailsafeRef.current != null) {
+        window.clearTimeout(createEntryFailsafeRef.current);
+        createEntryFailsafeRef.current = null;
+      }
+    };
+  }, []);
+
+  // Browser/system Back (and any history pop) must not leave a stuck highlight.
+  useEffect(() => {
+    const onPopState = () => {
+      clearTabTransition();
+      clearCreateEntryPending();
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [clearTabTransition, clearCreateEntryPending]);
+
+  useEffect(() => {
+    return () => {
+      if (transitionFailsafeRef.current != null) {
+        window.clearTimeout(transitionFailsafeRef.current);
+        transitionFailsafeRef.current = null;
+      }
+      transitionGenRef.current += 1;
+    };
+  }, []);
 
   const tryNavigateAwayFromCreate = useCallback(
     (go: () => void) => {
@@ -532,6 +768,8 @@ function BottomTab() {
     const onDismissDialog = () => {
       setLeaveOpen(false);
       navTargetRef.current = null;
+      // Leave cancelled — never leave a transition highlight stuck.
+      clearTabTransition();
     };
     window.addEventListener(
       CREATE_FLOW_LEAVE_DIALOG_DISMISS_EVENT,
@@ -542,7 +780,7 @@ function BottomTab() {
         CREATE_FLOW_LEAVE_DIALOG_DISMISS_EVENT,
         onDismissDialog
       );
-  }, []);
+  }, [clearTabTransition]);
 
   useEffect(() => {
     const onRequestLeave = (e: Event) => {
@@ -578,7 +816,8 @@ function BottomTab() {
         closeChooser();
         tryNavigateAwayFromCreate(() => {
           const p = location.pathname;
-          const onHome = p === Paths.home || p === "/" || p === Paths.games;
+          const homePath = appHomePath();
+          const onHome = isAppHomePath(p) || p === Paths.games;
           if (onHome) {
             window.scrollTo({ top: 0, behavior: "smooth" });
             window.dispatchEvent(
@@ -588,7 +827,9 @@ function BottomTab() {
             );
             return;
           }
-          navigate(Paths.home);
+          beginTabTransition(0);
+          tabTransitionNoteNavigate("home", homePath);
+          navigate(homePath);
         });
       },
     },
@@ -610,6 +851,8 @@ function BottomTab() {
               }
               // Blur tab focus before route makes this tree aria-hidden.
               blurFocusedDescendant(tabChromeHideRootRef.current);
+              beginTabTransition(1);
+              tabTransitionNoteNavigate("people", Paths.people);
               navigate(Paths.people);
             })
           )
@@ -626,6 +869,10 @@ function BottomTab() {
                 closeChooser();
                 return;
               }
+              // Single-flight: ignore overlapping + taps during async entry.
+              if (createEntryInFlightRef.current) return;
+              // Pending only after auth — never while login modal is up.
+              beginCreateEntryPending();
               enterCreateAsDefaultPost();
             })
           )
@@ -647,6 +894,8 @@ function BottomTab() {
                 );
                 return;
               }
+              beginTabTransition(3);
+              tabTransitionNoteNavigate("messages", Paths.messages);
               navigate(Paths.messages);
             })
           )
@@ -656,6 +905,7 @@ function BottomTab() {
       icon: shouldShowAvatar ? (
         <Avatar
           url={avatarUrl || undefined}
+          echoPreset={echoPreset}
           name={displayName || " "}
           size={34}
           userId={authedId || null}
@@ -677,6 +927,7 @@ function BottomTab() {
               // Only "already on my profile" matches home-tab behavior (scroll + refresh).
               // Other /u/:username routes must still navigate to /u/me via goProfile().
               if (onOwnProfile) {
+                clearOwnProfileTabScrollPosition();
                 window.scrollTo({ top: 0, behavior: "smooth" });
                 window.dispatchEvent(
                   new CustomEvent(PROFILE_TAB_REFRESH_EVENT)
@@ -808,43 +1059,156 @@ function BottomTab() {
           <div className="py-[5px] px-[5px] flex items-center justify-center gap-2">
             {menu.map((item, index) => {
               const isActive = activeIconIndex === index;
+              const isPressed = pressedIndex === index;
+              const isTransitioning = transitionIndex === index;
+              const isCreateEntryPending = index === 2 && createEntryPending;
               /** True create flow route: inverted white pill. Overlay-only: same frosted pill as Home/Notifs. */
               const createRouteActive = inCreate && !createChooserOpen;
+              /**
+               * PRESSED: soft fill / opacity only — never feed-notif white ACTIVE chrome.
+               * TRANSITIONING: brand ring/pulse overlay (CSS) — not ACTIVE chrome.
+               * ACTIVE styles win for route selection; press adds a light overlay cue.
+               * Create entry pending: same white create-active pill + subtle pulse (keeps +).
+               */
+              const pressedInactiveClass =
+                "bg-[color-mix(in_oklab,var(--text)_12%,transparent)] border border-transparent";
+              const pressedActiveCueClass = "opacity-90";
+              const transitioningInactiveClass =
+                "bg-[color-mix(in_oklab,var(--brand)_14%,transparent)] border border-transparent";
+              const createActiveFaceClass =
+                "bg-[var(--bottom-tab-create-active-bg)] border border-[var(--bottom-tab-create-active-bg)] shadow-[var(--glass-active-shadow)]";
+
+              let faceClass: string;
+              if (isCreateEntryPending) {
+                faceClass = createActiveFaceClass;
+              } else if (index === 1 && peopleSuccessPulseActive) {
+                // Pulse chrome is the yellow success pill behind this face —
+                // keep face transparent so yellow + brand-ink icon stay visible
+                // even when People is the route-active tab (selection unchanged).
+                faceClass = "bg-transparent border border-transparent";
+              } else if (isActive) {
+                const activeFace =
+                  index === 2 && createRouteActive
+                    ? createActiveFaceClass
+                    : index === 2 && !createRouteActive
+                      ? "bg-[var(--bottom-tab-active-bg)] shadow-[var(--glass-active-shadow)] border border-[var(--glass-active-border)]"
+                      : index === 0 || index === 1 || index === 3
+                        ? "bg-[var(--bottom-tab-feed-notif-active-bg)] shadow-[var(--bottom-tab-feed-notif-active-shadow)] border border-[var(--bottom-tab-feed-notif-active-border)]"
+                        : index === 4 && avatarTabDisplayUrl
+                          ? "shadow-[var(--glass-active-shadow)] border border-[var(--glass-active-border)]"
+                          : "bg-[var(--bottom-tab-active-bg)] shadow-[var(--glass-active-shadow)] border border-[var(--glass-active-border)]";
+                faceClass = isPressed
+                  ? `${activeFace} ${pressedActiveCueClass}`
+                  : activeFace;
+              } else if (isPressed) {
+                faceClass = pressedInactiveClass;
+              } else if (isTransitioning) {
+                faceClass = transitioningInactiveClass;
+              } else {
+                faceClass =
+                  "bg-transparent border border-transparent hover:bg-[rgba(255,255,255,0.08)]";
+              }
 
               return (
                 <button
                   key={index}
-                  onClick={item.onClick}
+                  type="button"
+                  onClick={() => {
+                    // Keyboard / AT activate via click; ignore synthetic click after pointer-up nav.
+                    if (
+                      shouldIgnoreClickAfterPointerNav(
+                        performance.now(),
+                        lastPointerNavAtRef.current
+                      )
+                    ) {
+                      return;
+                    }
+                    item.onClick();
+                  }}
+                  onPointerDown={(e) => {
+                    if (e.button !== 0) return;
+                    setPressedIndex(index);
+                    pressOriginRef.current = {
+                      index,
+                      x: e.clientX,
+                      y: e.clientY,
+                      pointerId: e.pointerId,
+                    };
+                    // Quiet Home window momentum so the completed tap is not eaten.
+                    quietWindowScrollMomentum();
+                  }}
+                  onPointerUp={(e) => {
+                    const origin = pressOriginRef.current;
+                    pressOriginRef.current = null;
+                    clearPressed();
+                    if (
+                      !shouldCommitBottomTabPointerUp({
+                        button: e.button,
+                        origin,
+                        tabIndex: index,
+                        clientX: e.clientX,
+                        clientY: e.clientY,
+                        pointerId: e.pointerId,
+                      })
+                    ) {
+                      return;
+                    }
+                    lastPointerNavAtRef.current = performance.now();
+                    // N1c: TAP before onClick (navigate notes correlate by dest).
+                    tabTransitionNotePointerTap(index);
+                    item.onClick();
+                  }}
+                  onPointerCancel={clearPressTracking}
+                  onPointerLeave={clearPressTracking}
+                  onBlur={clearPressed}
                   className={`relative text-[var(--text)] transition-all flex items-center justify-center shrink-0 ${
                     index === 4 ? "bottom-tab-profile-btn" : ""
                   }`}
                   aria-label={`tab-${index}`}
-                  data-tour-target={
+                  aria-busy={
+                    isTransitioning || isCreateEntryPending ? true : undefined
+                  }
+                  data-nav-target={
                     index === 1 ? "people" : index === 2 ? "create" : undefined
                   }
+                  data-bottom-tab-pressed={isPressed ? "true" : undefined}
+                  data-bottom-tab-transitioning={
+                    isTransitioning ? "true" : undefined
+                  }
+                  data-create-entry-pending={
+                    isCreateEntryPending ? "true" : undefined
+                  }
                 >
+                  {/* People success-only pill: sibling outside overflow-hidden face so transform growth is not clipped. */}
+                  {index === 1 && peopleSuccessPulseActive ? (
+                    <span
+                      className="people-tab-success-pill people-tab-success-pill--pulse"
+                      data-people-tab-success-pulse="active"
+                      aria-hidden
+                    />
+                  ) : null}
                   {/* Same pill size for active and inactive - no shifting when switching tabs */}
                   <div
                     className={`flex items-center justify-center h-10 min-w-[52px] px-3 rounded-full relative ${
+                      index === 1 ? "z-[1]" : ""
+                    } ${
                       index === 2 || index === 3
                         ? "overflow-visible"
                         : "overflow-hidden"
                     } ${
                       index === 2 ? "transition-none" : "transition-colors"
-                    }                     ${
-                      isActive
-                        ? index === 2 && createRouteActive
-                          ? "bg-[var(--bottom-tab-create-active-bg)] border border-[var(--bottom-tab-create-active-bg)] shadow-[var(--glass-active-shadow)]"
-                          : index === 2 && !createRouteActive
-                          ? "bg-[var(--bottom-tab-active-bg)] shadow-[var(--glass-active-shadow)] border border-[var(--glass-active-border)]"
-                          : index === 0 || index === 1 || index === 3
-                          ? "bg-[var(--bottom-tab-feed-notif-active-bg)] shadow-[var(--bottom-tab-feed-notif-active-shadow)] border border-[var(--bottom-tab-feed-notif-active-border)]"
-                          : index === 4 && avatarTabDisplayUrl
-                          ? "shadow-[var(--glass-active-shadow)] border border-[var(--glass-active-border)]"
-                          : "bg-[var(--bottom-tab-active-bg)] shadow-[var(--glass-active-shadow)] border border-[var(--glass-active-border)]"
-                        : "bg-transparent border border-transparent hover:bg-[rgba(255,255,255,0.08)]"
+                    } ${faceClass}${
+                      isCreateEntryPending
+                        ? " bottom-tab-create-entry-pending"
+                        : ""
                     }`}
                   >
+                    {isTransitioning && !isCreateEntryPending ? (
+                      <span
+                        className="bottom-tab-nav-transition"
+                        aria-hidden
+                      />
+                    ) : null}
                     {/* Profile tab active: blurred avatar as faint "mirror" background. Same URL as Avatar img = browser cache reuse, no extra egress */}
                     {isActive && index === 4 && avatarTabDisplayUrl && (
                       <div
@@ -872,22 +1236,32 @@ function BottomTab() {
                           {item.icon}
                         </div>
                       ) : index === 2 ? (
-                        /* Create: route /create = inverted pill + bold plus; overlay open = same frosted pill as Home + bold plus */
+                        /* Create: route /create = inverted pill + bold plus; overlay open = same frosted pill as Home + bold plus.
+                         * Entry pending keeps the same + / white-pill treatment (pulse on pill, never a spinner). */
                         <div
                           className={`flex items-center justify-center [&_svg]:w-[28px] [&_svg]:h-[28px] [&_svg]:shrink-0 [&_svg]:origin-center transition-transform duration-200 ease-out ${
-                            isActive && createRouteActive
+                            isCreateEntryPending ||
+                            (isActive && createRouteActive)
                               ? "text-[var(--bottom-tab-create-active-fg)] scale-[1.07]"
                               : isActive
                               ? "text-[var(--text)] scale-[1.05]"
                               : "text-[var(--text)] scale-[0.93]"
                           }`}
                         >
-                          {isActive ? <PiPlusBold /> : <PiPlusSquareFill />}
+                          {isCreateEntryPending || isActive ? (
+                            <PiPlusBold />
+                          ) : (
+                            <PiPlusSquareFill />
+                          )}
                         </div>
                       ) : (
                         <div
                           className={[
                             "flex items-center justify-center [&_svg]:w-[28px] [&_svg]:h-[28px] [&_svg]:shrink-0",
+                            index === 1 && peopleSuccessPulseActive
+                              ? "text-[var(--brand-ink)]"
+                              : "",
+                            !(index === 1 && peopleSuccessPulseActive) &&
                             isActive &&
                             (index === 0 || index === 1 || index === 3)
                               ? "text-[var(--bottom-tab-feed-notif-active-fg)]"
@@ -896,7 +1270,29 @@ function BottomTab() {
                             .filter(Boolean)
                             .join(" ")}
                         >
-                          {item.icon}
+                          {index === 1 ? (
+                            <span
+                              className={[
+                                "people-tab-success-icon",
+                                "inline-flex items-center justify-center",
+                                peopleSuccessPulseActive
+                                  ? "people-tab-success-icon--pulse"
+                                  : "",
+                              ]
+                                .filter(Boolean)
+                                .join(" ")}
+                              aria-hidden
+                            >
+                              {/* Pulse-only filled glyph; normal tab still uses item.icon. */}
+                              {peopleSuccessPulseActive ? (
+                                <PiUsersFill />
+                              ) : (
+                                item.icon
+                              )}
+                            </span>
+                          ) : (
+                            item.icon
+                          )}
                         </div>
                       )}
                     </div>

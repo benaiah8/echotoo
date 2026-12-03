@@ -1,6 +1,8 @@
 import { PiArrowSquareOutBold } from "react-icons/pi";
 import type { PairUpCandidate } from "../../lib/people/types";
+import { avatarDisplayUrl } from "../../lib/avatarDisplayUrl";
 import { isAvatarPresetValue } from "../../lib/avatarPresets";
+import { isGoogleOAuthProviderPhotoUrl } from "../../lib/people/discoverProfilePhotoSelection";
 import { peopleUiCopy } from "./peopleUiCopy";
 
 export type MatchDeckPhotoKind = "photo" | "preset" | "empty";
@@ -39,16 +41,27 @@ export default function MatchDeckCard({
   const name = hideUsername
     ? candidate.display_name?.trim() || "Someone"
     : candidate.display_name?.trim() || candidate.username?.trim() || "Someone";
-  const letter = name.charAt(0).toUpperCase() || " ";
-  const src = photos.length > 0 ? photos[photoIndex % photos.length] : null;
-  const kind: MatchDeckPhotoKind =
+  const rawSrc = photos.length > 0 ? photos[photoIndex % photos.length] : null;
+  const src =
+    rawSrc && !isGoogleOAuthProviderPhotoUrl(rawSrc) ? rawSrc : null;
+  const presetToken = isAvatarPresetValue(candidate.avatar_url)
+    ? candidate.avatar_url
+    : null;
+  let kind: MatchDeckPhotoKind =
     photoKind !== "empty"
       ? photoKind
-      : isAvatarPresetValue(candidate.avatar_url)
+      : presetToken
         ? "preset"
         : src
           ? "photo"
           : "empty";
+  if (kind === "photo" && !src) {
+    kind = presetToken ? "preset" : "empty";
+  }
+  const presetSrc =
+    kind === "preset"
+      ? src ?? (presetToken ? avatarDisplayUrl(presetToken) ?? null : null)
+      : null;
   const bio = about?.trim() || candidate.bio?.trim() || null;
   const p2pNote = candidate.description?.trim() || null;
   const facts = [
@@ -67,11 +80,11 @@ export default function MatchDeckCard({
           loading={isCurrent ? "eager" : "lazy"}
           decoding="async"
         />
-      ) : withPhoto && kind === "preset" && src ? (
+      ) : withPhoto && kind === "preset" && presetSrc ? (
         <div className="absolute inset-0 flex items-center justify-center bg-[var(--surface)]">
           <div className="flex h-[46%] max-h-[11rem] w-[46%] max-w-[11rem] items-center justify-center overflow-hidden rounded-full bg-[var(--surface-2)] ring-1 ring-[var(--border)]/50">
             <img
-              src={src}
+              src={presetSrc}
               alt=""
               className="h-[86%] w-[86%] object-contain"
               draggable={false}
@@ -82,9 +95,11 @@ export default function MatchDeckCard({
         </div>
       ) : withPhoto ? (
         <div className="absolute inset-0 flex items-center justify-center bg-[var(--surface)]">
-          <div className="flex h-20 w-20 items-center justify-center rounded-full bg-[var(--brand)] font-semibold text-[var(--brand-ink)]">
-            <span className="text-[28px] leading-none">{letter}</span>
-          </div>
+          <div
+            className="h-20 w-20 rounded-full bg-[var(--surface-2)] ring-1 ring-[var(--border)]/40"
+            data-match-deck-avatar-empty="true"
+            aria-hidden
+          />
         </div>
       ) : null}
 

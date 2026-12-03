@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { useSelector } from "react-redux";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import {
   buildCreateFinalizeUrl,
@@ -16,6 +16,10 @@ import {
   cleanupEmptyFreshCreateDraftIfNeeded,
   shouldOfferCreateDraftEntryDialog,
 } from "../lib/createFlowLeaveGuard";
+import {
+  captureCreateReturnLocation,
+  CREATE_RETURN_LOCATION_STATE_KEY,
+} from "../lib/createFlowReturnLocation";
 import {
   discardAllDrafts,
   ensureDraftPublishPostId,
@@ -50,6 +54,7 @@ export function useCreateDraftEntryGate(
 ) {
   const { closeChooserOverlay, navDelayMs = 280 } = options;
   const navigate = useNavigate();
+  const location = useLocation();
   const [gateOpen, setGateOpen] = useState(false);
   const [pendingType, setPendingType] = useState<PickerType | null>(null);
   const authUserIdFromRedux = useSelector(
@@ -115,11 +120,16 @@ export function useCreateDraftEntryGate(
       }
 
       closeChooserOverlay?.();
+      const returnLoc = captureCreateReturnLocation(location);
       window.setTimeout(() => {
-        navigate(buildCreateFinalizeUrl(resolvedType, { resumeDraft }));
+        navigate(buildCreateFinalizeUrl(resolvedType, { resumeDraft }), {
+          state: returnLoc
+            ? { [CREATE_RETURN_LOCATION_STATE_KEY]: returnLoc }
+            : undefined,
+        });
       }, navDelayMs);
     },
-    [closeChooserOverlay, navigate, navDelayMs]
+    [closeChooserOverlay, location, navigate, navDelayMs]
   );
 
   /** User picked Hangout / Experience on the chooser. */

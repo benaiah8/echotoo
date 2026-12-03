@@ -20,6 +20,7 @@ import {
   clearHomeCalendarMonthCountsCache,
   homeCalendarCountsCacheKey,
   loadHomeCalendarMonthCounts,
+  peekHomeCalendarMonthCounts,
   pickerMonthToStartYmd,
 } from "./homeCalendarMonthCountsCache";
 import { HOME_EVENT_TIMEZONE } from "./homeFeedConstants";
@@ -95,6 +96,56 @@ describe("homeCalendarMonthCountsCache", () => {
     });
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("peeks a fresh entry and ignores other months, friends filters, and expiry", async () => {
+    expect(
+      peekHomeCalendarMonthCounts({
+        monthStartYmd: "2026-11-01",
+        friendsOnly: false,
+      })
+    ).toBeNull();
+
+    fetchMock.mockResolvedValue({
+      ok: true,
+      countsByYmd: new Map([["2026-11-05", 2]]),
+    });
+    await loadHomeCalendarMonthCounts({
+      monthStartYmd: "2026-11-01",
+      friendsOnly: false,
+    });
+
+    const hit = peekHomeCalendarMonthCounts({
+      monthStartYmd: "2026-11-01",
+      friendsOnly: false,
+    });
+    expect(hit?.get("2026-11-05")).toBe(2);
+    expect(
+      peekHomeCalendarMonthCounts({
+        monthStartYmd: "2026-12-01",
+        friendsOnly: false,
+      })
+    ).toBeNull();
+    expect(
+      peekHomeCalendarMonthCounts({
+        monthStartYmd: "2026-11-01",
+        friendsOnly: true,
+      })
+    ).toBeNull();
+
+    const fetchedAt = Date.now();
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(fetchedAt + 5 * 60 * 1000 + 1);
+      expect(
+        peekHomeCalendarMonthCounts({
+          monthStartYmd: "2026-11-01",
+          friendsOnly: false,
+        })
+      ).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("pickerMonthToStartYmd returns first of month", () => {

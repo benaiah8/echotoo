@@ -585,7 +585,13 @@ describe("Mine portrait stack poses + readiness", () => {
     );
     expect(mediaSrc).toContain("shouldAcceptMountedFrontDecode");
     expect(mediaSrc).toMatch(
-      /useLayoutEffect\(\s*\(\)\s*=>\s*\{[\s\S]*?isMountedPhotoPaintReady[\s\S]*?\},\s*\[displayedIndex,\s*photosKey,\s*isCurrent,\s*markSlotPaintReady\]/
+      /displayedIndex,\s*photosKey,\s*isCurrent,\s*decodeFrontWhenMounted,\s*markSlotPaintReady/
+    );
+    const effectAt = mediaSrc.indexOf(
+      "Sync front readiness from the mounted"
+    );
+    expect(mediaSrc.slice(effectAt, effectAt + 900)).toContain(
+      "isMountedPhotoPaintReady"
     );
     // Mount window unchanged — still ±2 via shared constant.
     expect(MINE_PHOTO_MOUNT_RADIUS).toBe(2);

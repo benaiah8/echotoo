@@ -4,7 +4,6 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { GROUP_VIDEO_SEEKER_SAFE_BOTTOM_PX } from "./people/groupPublishedMediaPresentation";
 import { resolveGroupSourcePostInitialMediaKey } from "./people/groupSourcePostOpen";
 import type { PublishedMediaItem } from "./publishedMedia";
 
@@ -67,45 +66,22 @@ describe("Groups Detail parity (poster-only)", () => {
     );
   });
 
-  it("7–9: video chrome uses image inset; dots in chrome", () => {
-    expect(GROUP_VIDEO_SEEKER_SAFE_BOTTOM_PX).toBe(0);
-    const shell = read("components/people/PeopleGroupSourceMedia.tsx");
-    expect(shell).not.toContain("GROUP_VIDEO_SEEKER_SAFE_BOTTOM_PX");
-    expect(shell).toContain("paddingBottom: inset");
-    expect(shell).toContain("data-people-group-media-dots");
-    const bandStart = shell.indexOf("data-people-group-title-band");
-    const dots = shell.indexOf("data-people-group-media-dots");
-    const bandEnd = shell.indexOf("data-people-group-media-chrome-row");
-    expect(dots).toBeGreaterThan(bandStart);
-    expect(dots).toBeLessThan(bandEnd);
-  });
-
-  it("10–11: poster-only surface; Embla owns swipe", () => {
+  it("live Groups list has no retired portrait player", () => {
     expect(
       existsSync(join(root, "components/people/PeopleGroupPublishedVideo.tsx")),
     ).toBe(false);
-    const surface = read(
-      "components/people/PeopleGroupPublishedMediaSurface.tsx",
-    );
-    expect(surface).toContain('data-people-group-video-playback="poster-only"');
-    expect(surface).not.toContain("PublishedVideoPlayer");
-
     const body = read("pages/people/GroupUpDeckBody.tsx");
     expect(body).toContain("PeopleFeedList");
-    expect(body).toContain('PeopleFeedList');
+    expect(body).toContain("PeopleGroupUpFeedCard");
+    expect(body).not.toContain("PeopleGroupPublishedMediaSurface");
   });
 
-  it("12–15: See post via shared control beside date; caption clickable", () => {
-    const presentation = read(
-      "components/people/PeopleGroupUpCandidatePresentation.tsx",
-    );
-    expect(presentation).not.toContain("data-people-group-see-post-slot");
-    expect(presentation).not.toContain("data-people-group-see-post-icon");
-    expect(presentation).toContain("PeopleSeePostControl");
-    expect(presentation).toContain("data-people-group-source-date-row");
-    expect(presentation).toContain("onSeePost?.()");
-    expect(presentation).toContain("data-people-group-source-caption-hit");
-    expect(presentation).toContain("captionInteractive");
+  it("See post stays on the live Group Up card", () => {
+    const card = read("components/people/PeopleGroupUpFeedCard.tsx");
+    expect(card).not.toContain("data-people-group-see-post-slot");
+    expect(card).not.toContain("data-people-group-see-post-icon");
+    expect(card).toContain('data-people-group-up-see-post="true"');
+    expect(card).toContain("onSeePost");
   });
 
   it("16: Feed/Profile/Post Detail player untouched", () => {

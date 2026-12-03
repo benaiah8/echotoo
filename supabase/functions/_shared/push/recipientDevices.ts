@@ -57,7 +57,18 @@ function dedupePushDeviceTargets(
     const token = ((row as { token?: string | null }).token ?? "").trim();
     const platform = (row as { platform?: unknown }).platform;
     if (!token || !isPushDevicePlatform(platform)) continue;
-    targetByPlatformAndToken.set(`${platform}:${token}`, { token, platform });
+    const storedChannel = (row as { android_alert_channel?: unknown })
+      .android_alert_channel;
+    targetByPlatformAndToken.set(`${platform}:${token}`, {
+      token,
+      platform,
+      androidAlertChannel:
+        platform === "android" &&
+        typeof storedChannel === "string" &&
+        storedChannel.trim()
+          ? storedChannel.trim()
+          : null,
+    });
   }
   return [...targetByPlatformAndToken.values()];
 }
@@ -80,7 +91,7 @@ export async function loadPushDeviceTargets(
 
   const { data: deviceRows, error: devicesError } = await supabaseAdmin
     .from("push_devices")
-    .select("token, user_id, platform")
+    .select("token, user_id, platform, android_alert_channel")
     .in("user_id", recipientAuthUserIds)
     .in("platform", platforms);
 

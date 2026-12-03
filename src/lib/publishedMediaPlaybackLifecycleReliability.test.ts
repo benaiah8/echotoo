@@ -78,11 +78,9 @@ describe("app background pause — Detail / Fullscreen / Create", () => {
     expect(player).toContain(
       "Foreground resume stays on document.visibilitychange",
     );
-    const appInactiveBranch = player.slice(
-      player.indexOf('await App.addListener(\n          "appStateChange"'),
+    expect(player).toMatch(
+      /\(\{\s*isActive:\s*appActive\s*\}\)\s*=>\s*\{[\s\S]*?if\s*\(appActive\)\s*return;[\s\S]*?tearDownPlayback\(\)/,
     );
-    expect(appInactiveBranch).toContain("if (appActive) return;");
-    expect(appInactiveBranch).toContain("tearDownPlayback()");
   });
 
   it("Create finalize preview pauses on appStateChange inactive", () => {
@@ -138,7 +136,7 @@ describe("preserved list / foreground behavior", () => {
       "PUBLISHED_LIST_VIDEO_ACTIVE_ENTER_RATIO = 0.7",
     );
     expect(thresholds).toContain(
-      "PUBLISHED_LIST_VIDEO_ACTIVE_EXIT_RATIO = 0.4",
+      "PUBLISHED_LIST_VIDEO_ACTIVE_EXIT_RATIO = 0.55",
     );
     expect(thresholds).toContain("PUBLISHED_LIST_VIDEO_WARM_RATIO = 0.15");
     const surface = read("src/components/PublishedMediaSurface.tsx");

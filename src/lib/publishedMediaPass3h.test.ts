@@ -3,6 +3,7 @@
  * Executable harness — not source-string assertions.
  */
 import { describe, expect, it, beforeEach, vi } from "vitest";
+import { setPublishedVideoStateDiagSink } from "./publishedMedia/publishedVideoStateLog";
 import {
   abandonPublishedVideoHandoffForManualPlay,
   applyPublishedVideoHandoffRestore,
@@ -360,7 +361,10 @@ describe("PASS 3H — playback lifecycle recovery", () => {
   });
 
   it("restore-start logs snapshot and element times separately", async () => {
-    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const events: Array<{ event: string; fields: Record<string, unknown> }> = [];
+    setPublishedVideoStateDiagSink((event, fields) => {
+      events.push({ event, fields });
+    });
     const video = mockVideo({ currentTime: 0, src: "hls://clip" });
     const snapshot = snap({ currentTime: 20, wantsPlaying: true, generation: 1 });
     const result = await applyPublishedVideoHandoffRestore({
@@ -377,11 +381,9 @@ describe("PASS 3H — playback lifecycle recovery", () => {
       },
     });
     expect(result.status).toBe("played");
-    const start = info.mock.calls
-      .map((call) => call[1] as { event?: string; snapshotCurrentTime?: number; elementCurrentTime?: number })
-      .find((payload) => payload?.event === "handoff-restore-start");
-    expect(start?.snapshotCurrentTime).toBe(20);
-    expect(start?.elementCurrentTime).toBe(0);
-    info.mockRestore();
+    const start = events.find((entry) => entry.event === "handoff-restore-start");
+    expect(start?.fields.snapshotCurrentTime).toBe(20);
+    expect(start?.fields.elementCurrentTime).toBe(0);
+    setPublishedVideoStateDiagSink(null);
   });
 });

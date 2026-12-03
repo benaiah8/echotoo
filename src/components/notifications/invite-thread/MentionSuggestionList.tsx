@@ -95,6 +95,7 @@ export default function MentionSuggestionList({
                 <Avatar
                   variant="default"
                   url={p.avatar_url || undefined}
+                  echoPreset={p.echo_preset}
                   name={participantLabel(p)}
                   size={34}
                   tightLineBox

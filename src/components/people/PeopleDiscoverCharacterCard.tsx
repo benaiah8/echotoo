@@ -20,11 +20,14 @@ export default function PeopleDiscoverCharacterCard({
   displayName,
   onOpenProfile,
   feedNeutralEchoSeed,
+  showName = true,
 }: {
   identitySource: ProfileIdentityMediaSource;
   displayName: string;
   onOpenProfile?: () => void;
   feedNeutralEchoSeed: string;
+  /** Plans anonymity omits the name row, including the empty-name fallback. */
+  showName?: boolean;
 }) {
   const preset = resolvePeopleFeedEchoPreset(
     {
@@ -65,16 +68,19 @@ export default function PeopleDiscoverCharacterCard({
         className="relative z-[1] flex h-full min-h-0 w-full flex-col items-center px-4 pb-[var(--people-discover-character-pad-b,1.25rem)] pt-[var(--people-discover-character-pad-t,1rem)]"
         data-people-discover-character-content="true"
       >
-        <PeopleDiscoverEchoIdentity
-          name={displayName}
-          onOpenProfile={onOpenProfile}
-          discoverCharacterName
-        />
+        {showName ? (
+          <PeopleDiscoverEchoIdentity
+            name={displayName}
+            onOpenProfile={onOpenProfile}
+            discoverCharacterName
+          />
+        ) : null}
         <div
           className="flex min-h-0 w-full flex-1 items-center justify-center"
           style={{
-            marginTop:
-              "var(--people-discover-character-name-gap, 0.75rem)",
+            marginTop: showName
+              ? "var(--people-discover-character-name-gap, 0.75rem)"
+              : 0,
           }}
           data-people-discover-character-figure="true"
         >

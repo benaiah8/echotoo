@@ -56,6 +56,7 @@ export default function GroupUpRequesterDrawerTile({
             <span className="relative h-10 w-10 shrink-0">
               <Avatar
                 url={request.avatar_url}
+                echoPreset={request.echo_preset}
                 name={name}
                 userId={request.requester_user_id}
                 size={AVATAR_PX}

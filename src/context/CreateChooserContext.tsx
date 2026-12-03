@@ -21,6 +21,8 @@ type CreateChooserContextValue = {
    * preserving owned-draft resume dialog + leave baseline.
    */
   enterCreateAsDefaultPost: () => void;
+  /** True while the Continue draft / Start new entry dialog is open. */
+  draftEntryGateOpen: boolean;
 };
 
 const CreateChooserContext = createContext<CreateChooserContextValue | null>(
@@ -33,6 +35,7 @@ const CREATE_CHOOSER_FALLBACK: CreateChooserContextValue = {
   openChooser: () => {},
   closeChooser: () => {},
   enterCreateAsDefaultPost: () => {},
+  draftEntryGateOpen: false,
 };
 
 let missingProviderWarned = false;
@@ -92,8 +95,15 @@ export function CreateChooserProvider({
       openChooser,
       closeChooser,
       enterCreateAsDefaultPost,
+      draftEntryGateOpen: draftEntryDialogProps.open,
     }),
-    [open, openChooser, closeChooser, enterCreateAsDefaultPost]
+    [
+      open,
+      openChooser,
+      closeChooser,
+      enterCreateAsDefaultPost,
+      draftEntryDialogProps.open,
+    ]
   );
 
   return (

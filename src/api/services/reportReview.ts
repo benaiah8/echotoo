@@ -22,7 +22,7 @@ export async function getCurrentUserIsReportReviewer(): Promise<boolean> {
 
   if (error) {
     console.error("[reportReview] report_reviewers lookup", error);
-    return false;
+    throw error;
   }
   return !!data?.user_id;
 }

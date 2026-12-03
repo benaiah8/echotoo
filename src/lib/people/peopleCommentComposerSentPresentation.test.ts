@@ -4,17 +4,12 @@
 import { createElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 vi.mock("../../components/ui/BottomDrawer", () => ({
-  default: ({
-    children,
-    open,
-  }: {
-    children?: unknown;
-    open?: boolean;
-  }) =>
+  default: ({ children, open }: { children?: unknown; open?: boolean }) =>
     open
       ? createElement("div", { "data-test-drawer": "true" }, children as never)
       : null,
@@ -42,6 +37,16 @@ const root = join(__dirname, "../..");
 
 function read(rel: string): string {
   return readFileSync(join(root, rel), "utf8");
+}
+
+function renderOverlay() {
+  return renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      { initialEntries: ["/people"] },
+      createElement(PeopleCommentComposerOverlay),
+    ),
+  );
 }
 
 const longMultiline = [
@@ -73,9 +78,7 @@ describe("peopleCommentComposerSentPresentation", () => {
       expressedByMe: false,
     });
 
-    const html = renderToStaticMarkup(
-      createElement(PeopleCommentComposerOverlay)
-    );
+    const html = renderOverlay();
 
     expect(html).toContain('data-people-comment-composer-mode="sent"');
     expect(html).toContain('data-people-comment-composer-sent-panel="true"');
@@ -85,9 +88,15 @@ describe("peopleCommentComposerSentPresentation", () => {
     expect(html).toContain("Alex Rivera");
     expect(html).toContain('data-people-comment-composer-sent-divider="true"');
     expect(html).toContain('data-people-comment-composer-sent-body="true"');
-    expect(html).toContain('data-no-overlay-swipe');
+    expect(html).toContain("data-no-overlay-swipe");
     expect(html).toContain("select-text");
     expect(html).toContain('data-people-comment-composer-close-x="true"');
+    expect(html).toContain(
+      'data-people-composer-context-caption-action="true"',
+    );
+    expect(html).not.toContain(
+      'data-people-composer-context-see-post="true"',
+    );
     expect(html).toContain(PEOPLE_PERSONAL_NOTE_TEXT_CLASS);
     expect(html).toContain("whitespace-pre-wrap");
     expect(html).toContain("break-words");
@@ -97,10 +106,10 @@ describe("peopleCommentComposerSentPresentation", () => {
     expect(html).not.toContain("<input");
     expect(html).not.toContain('data-people-comment-composer-compose="true"');
     expect(html).not.toContain(
-      'data-people-comment-composer-char-count="true"'
+      'data-people-comment-composer-char-count="true"',
     );
     expect(html).not.toContain(
-      'data-people-comment-composer-action-tray="true"'
+      'data-people-comment-composer-action-tray="true"',
     );
     expect(html).not.toContain("Send");
     expect(html).not.toContain("Previously sent");
@@ -122,19 +131,25 @@ describe("peopleCommentComposerSentPresentation", () => {
       expressedByMe: false,
     });
 
-    const html = renderToStaticMarkup(
-      createElement(PeopleCommentComposerOverlay)
-    );
+    const html = renderOverlay();
 
     expect(html).toContain('data-people-comment-composer-mode="compose"');
     expect(html).toContain('data-people-comment-composer-context="true"');
     expect(html).toContain('data-people-comment-composer-compose="true"');
     expect(html).toContain('data-people-comment-composer-close-x="true"');
+    expect(html).toContain(
+      'data-people-composer-context-caption-action="true"',
+    );
+    expect(html).not.toContain(
+      'data-people-composer-context-see-post="true"',
+    );
     expect(html).toContain("<textarea");
     expect(html).toContain('data-people-comment-composer-char-count="true"');
     expect(html).toContain("Cancel");
     expect(html).toContain("Send");
-    expect(html).not.toContain('data-people-comment-composer-sent-panel="true"');
+    expect(html).not.toContain(
+      'data-people-comment-composer-sent-panel="true"',
+    );
   });
 
   it("does not change comment controllers from this presentation pass", () => {
@@ -148,7 +163,8 @@ describe("peopleCommentComposerSentPresentation", () => {
     expect(actions).toContain("routeDuoCommentTap");
     expect(actions).toContain('presentation: "sent"');
     expect(state).toContain("duoCommentVisual");
-    expect(send).toContain("sendSharedPostMessage");
+    expect(send).toContain("sendDuoComment");
+    expect(send).not.toContain("sendSharedPostMessage");
     expect(overlay).not.toContain("routeDuoCommentTap");
     expect(overlay).not.toContain("get_my_duo_comment");
   });
@@ -170,7 +186,7 @@ describe("peopleCommentComposerSentPresentation", () => {
       expressedByMe: false,
     });
     // First paint seeds lastCtxRef.
-    renderToStaticMarkup(createElement(PeopleCommentComposerOverlay));
+    renderOverlay();
     closePeopleCommentComposer();
 
     // Mock drawer only mounts when open; assert source retains lastCtx path and

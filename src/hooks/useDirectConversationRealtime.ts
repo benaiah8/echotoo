@@ -1,5 +1,6 @@
 /**
- * Open-DM Realtime: INSERT on public.messages filtered to conversation_id.
+ * Open-DM Realtime: INSERT + UPDATE on public.messages filtered to conversation_id.
+ * M4.3: UPDATE patches existing rows only (never append / unread / push).
  */
 
 import { useEffect, useRef } from "react";
@@ -21,6 +22,8 @@ type Options = {
   conversationId: string | null;
   enabled: boolean;
   onInsert: (message: MessageRow) => void;
+  /** Optional: body/edited_at patch for an existing message id. */
+  onUpdate?: (message: MessageRow) => void;
   onStatus?: (status: ThreadRealtimeStatus) => void;
 };
 
@@ -50,10 +53,13 @@ export function useDirectConversationRealtime({
   conversationId,
   enabled,
   onInsert,
+  onUpdate,
   onStatus,
 }: Options) {
   const onInsertRef = useRef(onInsert);
   onInsertRef.current = onInsert;
+  const onUpdateRef = useRef(onUpdate);
+  onUpdateRef.current = onUpdate;
   const onStatusRef = useRef(onStatus);
   onStatusRef.current = onStatus;
 
@@ -74,7 +80,25 @@ export function useDirectConversationRealtime({
         },
         (payload) => {
           const row = parseRealtimeMessageRow(payload.new);
-          if (row) onInsertRef.current(row);
+          if (!row) return;
+          if (row.conversation_id !== id) return;
+          onInsertRef.current(row);
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "messages",
+          filter: `conversation_id=eq.${id}`,
+        },
+        (payload) => {
+          const row = parseRealtimeMessageRow(payload.new);
+          if (!row) return;
+          if (row.conversation_id !== id) return;
+          if (!(row.id ?? "").trim()) return;
+          onUpdateRef.current?.(row);
         }
       )
       .subscribe((status) => {

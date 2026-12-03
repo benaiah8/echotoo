@@ -5,7 +5,8 @@ import {
 } from "../../api/queries/searchProfiles";
 import Avatar from "../ui/Avatar";
 import FollowButton from "../ui/FollowButton";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
+import { retainedNavigate } from "../../lib/retainedTabRoute";
 import {
   getViewerId,
   getBatchFollowStatuses,
@@ -95,6 +96,7 @@ const ProfileSearchResultItem = React.memo(
         <Link to={`/u/${profile.username || profile.id}`} className="shrink-0">
           <Avatar
             url={profile.avatar_url || undefined}
+            echoPreset={profile.echo_preset}
             name={profile.display_name || profile.username || "User"}
             size={40}
           />
@@ -133,6 +135,7 @@ const ProfileSearchResultItem = React.memo(
       prevProps.profile.username === nextProps.profile.username &&
       prevProps.profile.display_name === nextProps.profile.display_name &&
       prevProps.profile.avatar_url === nextProps.profile.avatar_url &&
+      prevProps.profile.echo_preset === nextProps.profile.echo_preset &&
       prevProps.profile.member_no === nextProps.profile.member_no &&
       prevProps.profile.you_follow === nextProps.profile.you_follow &&
       prevProps.rowVariant === nextProps.rowVariant
@@ -170,7 +173,7 @@ export default function ProfileSearchResults({
   const [batchedFollowStatuses, setBatchedFollowStatuses] = useState<
     Record<string, "none" | "pending" | "following" | "friends">
   >({});
-  const navigate = useNavigate();
+  const navigate = retainedNavigate;
 
   const isInline = layout === "inline";
   const pageSize = isInline

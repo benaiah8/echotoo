@@ -52,6 +52,15 @@ describe("discoverPhotoSwipe isolation", () => {
     expect(track).toContain("settleTo");
     expect(track).toContain('touchAction: "pan-y"');
     expect(track).not.toContain("<Swiper");
+    const pointerDown = track.slice(
+      track.indexOf("const onPointerDown"),
+      track.indexOf("const onPointerMove")
+    );
+    expect(pointerDown).not.toContain("setPointerCapture");
+    expect(track).toContain("setPointerCapture(e.pointerId)");
+    expect(track).toContain("releasePointerCapture");
+    expect(track).toContain('translate3d(-33.3333%, 0, 0)');
+    expect(track).toContain("if (w === widthRef.current) return");
     // Gallery close swallow uses preventDefault; gesture path must not blanket it.
     expect(track).not.toMatch(/onPointerMove[\s\S]{0,200}preventDefault\(\)/);
   });
@@ -83,6 +92,6 @@ describe("discoverPhotoSwipe isolation", () => {
     expect(carousel).not.toContain("DiscoverFeedPhotoTrack");
     expect(overlay).toContain('querySelector("[data-people-feed-list]")');
     expect(overlay).toContain("list.scrollTop = 0");
-    expect(overlay).toContain("getScrollTop:");
+    expect(overlay).toContain("getScrollTop={getPeoplePtrScrollTop}");
   });
 });

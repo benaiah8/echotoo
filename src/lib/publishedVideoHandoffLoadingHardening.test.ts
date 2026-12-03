@@ -302,8 +302,11 @@ describe("truthful published video loading during handoff", () => {
 
   it("M: buffering reset tracks source identity (key + videoId), not poster", () => {
     const player = read("src/components/detail/PublishedVideoPlayer.tsx");
-    expect(player).toContain(
-      "useEffect(() => {\n    setIsBuffering(false);\n    setStallTimedOut(false);\n  }, [item.key, videoId]);",
+    expect(player).toMatch(
+      /useEffect\(\(\) => \{\s*setIsBuffering\(false\);\s*setStallTimedOut\(false\);\s*\}, \[item\.key, videoId\]\);/
+    );
+    expect(player).not.toMatch(
+      /setIsBuffering\(false\);\s*setStallTimedOut\(false\);\s*\}, \[[^\]]*poster/
     );
   });
 });

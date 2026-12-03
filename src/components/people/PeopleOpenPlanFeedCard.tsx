@@ -1,18 +1,23 @@
 /**
  * Open Plans vertical card — Discover-style portrait + info box.
  * Presentation only. Parent owns request handlers and status.
- * Anonymous: no profile chip, no See Post, no profile open.
+ * Shows the public creator name. No profile button, no See Post, no profile open.
  */
 import { PiHeartBold, PiHeartFill } from "react-icons/pi";
 import type { ProfileIdentityMediaSource } from "../../lib/profileIdentityMedia";
 import {
+  PEOPLE_DISCOVER_FEED_ROW_STYLE,
   PEOPLE_DISCOVER_MEDIA_INSET_BORDER,
   PEOPLE_FEED_CAPTION_TEXT_CLASS,
   PEOPLE_FEED_MEDIA_RADIUS,
   PEOPLE_PERSONAL_NOTE_ACCENT_CLASS,
   PEOPLE_PERSONAL_NOTE_TEXT_CLASS,
+  discoverPersonUsesPhotoFrame,
 } from "../../lib/people/peopleFeedLayout";
+import MinePortraitIdentityOverlay from "./MinePortraitIdentityOverlay";
+import PeopleDiscoverFeedRowDivider from "./PeopleDiscoverFeedRowDivider";
 import PeopleCandidateMedia from "./PeopleCandidateMedia";
+import PeopleDiscoverCharacterCard from "./PeopleDiscoverCharacterCard";
 import type { PeopleFeedHeartState } from "./PeopleFeedActionRail";
 
 /** Source-post caption: at least three visible lines with or without a plan note. */
@@ -80,6 +85,8 @@ export default function PeopleOpenPlanFeedCard({
   heartState,
   onHeart,
 }: PeopleOpenPlanFeedCardProps) {
+  const photoFrame = discoverPersonUsesPhotoFrame(identitySource);
+  const creatorName = identitySource.display_name?.trim() || "";
   const captionText = caption?.trim() || "";
   const dateText = scheduleLabel?.trim() || "";
   const noteText = note?.trim() || null;
@@ -90,55 +97,88 @@ export default function PeopleOpenPlanFeedCard({
 
   return (
     <article
-      className="w-full border-t border-[var(--border)] first:border-t-0"
-      style={{
-        paddingTop: "var(--people-discover-person-pad-y, 20px)",
-        paddingBottom: "var(--people-discover-person-pad-y, 20px)",
-      }}
+      className="relative w-full"
+      style={PEOPLE_DISCOVER_FEED_ROW_STYLE}
+      data-people-feed-row="true"
       data-people-open-plan-feed-card="true"
       data-people-feed-opportunity={opportunityId}
       data-people-feed-current={isCurrent ? "true" : "false"}
       data-people-open-plan-anonymous="true"
     >
-      <div
-        className="flex w-full justify-center"
-        data-people-open-plan-portrait="true"
-      >
+      <PeopleDiscoverFeedRowDivider />
+      {photoFrame ? (
         <div
-          className="relative w-full overflow-hidden [&_[data-people-duo-photo-frame]]:!rounded-none [&_[data-people-feed-legacy]]:!rounded-none [&_[data-people-feed-single-frame]]:!rounded-none [&_[data-people-mine-card]]:!rounded-none [&_[data-people-mine-identity-plate]]:!rounded-none"
-          style={{
-            width: "min(100%, var(--people-discover-photo-max-w, 26rem))",
-            aspectRatio: "var(--people-discover-photo-aspect, 4 / 5)",
-            borderRadius: PEOPLE_FEED_MEDIA_RADIUS,
-          }}
-          data-people-open-plan-photo-clip="true"
+          className="flex w-full justify-center"
+          data-people-open-plan-portrait="true"
         >
-          <PeopleCandidateMedia
-            source={identitySource}
-            activeIndex={photoIndex}
-            onActiveIndexChange={onPhotoIndexChange}
-            withPhoto
-            isCurrent={isCurrent}
-            enableTapCycle={isCurrent}
-            presentation="mine"
-            peekDirection="up"
-            identityOverlay={null}
-            tapIdentityKey={opportunityId}
-            isUnseen={isUnseen}
-            feedLayout
-            feedNeutralEchoSeed={feedNeutralEchoSeed}
-          />
           <div
-            className="pointer-events-none absolute inset-0 z-20"
+            className="relative w-full overflow-hidden [&_[data-people-duo-photo-frame]]:!rounded-none [&_[data-people-feed-legacy]]:!rounded-none [&_[data-people-feed-single-frame]]:!rounded-none [&_[data-people-mine-card]]:!rounded-none [&_[data-people-mine-identity-plate]]:!rounded-none"
             style={{
+              width: "min(100%, var(--people-discover-photo-max-w, 26rem))",
+              aspectRatio: "var(--people-discover-photo-aspect, 4 / 5)",
               borderRadius: PEOPLE_FEED_MEDIA_RADIUS,
-              boxShadow: PEOPLE_DISCOVER_MEDIA_INSET_BORDER,
             }}
-            data-people-open-plan-photo-border="true"
-            aria-hidden
-          />
+            data-people-open-plan-photo-clip="true"
+          >
+            <PeopleCandidateMedia
+              source={identitySource}
+              activeIndex={photoIndex}
+              onActiveIndexChange={onPhotoIndexChange}
+              withPhoto
+              isCurrent={isCurrent}
+              enableTapCycle={false}
+              enableHorizontalPhotoSwipe
+              presentation="mine"
+              peekDirection="up"
+              identityOverlay={
+                creatorName ? (
+                  <MinePortraitIdentityOverlay
+                    name={creatorName}
+                    bio={null}
+                    resetKey={`${opportunityId}:${photoIndex}`}
+                    interactive={false}
+                    feedLayout
+                  />
+                ) : null
+              }
+              tapIdentityKey={opportunityId}
+              isUnseen={isUnseen}
+              feedLayout
+              feedNeutralEchoSeed={feedNeutralEchoSeed}
+              decodeFrontWhenMounted
+            />
+            <div
+              className="pointer-events-none absolute inset-0 z-20"
+              style={{
+                borderRadius: PEOPLE_FEED_MEDIA_RADIUS,
+                boxShadow: PEOPLE_DISCOVER_MEDIA_INSET_BORDER,
+              }}
+              data-people-open-plan-photo-border="true"
+              aria-hidden
+            />
+          </div>
         </div>
-      </div>
+      ) : (
+        <div
+          className="flex w-full justify-center"
+          data-people-open-plan-portrait="true"
+          data-people-open-plan-character="true"
+        >
+          <div
+            className="w-full"
+            style={{
+              width: "min(100%, var(--people-discover-photo-max-w, 26rem))",
+            }}
+          >
+            <PeopleDiscoverCharacterCard
+              identitySource={identitySource}
+              displayName={creatorName}
+              feedNeutralEchoSeed={feedNeutralEchoSeed}
+              showName={creatorName.length > 0}
+            />
+          </div>
+        </div>
+      )}
 
       <div
         className="mt-3 flex min-w-0 flex-col gap-2"
@@ -181,13 +221,18 @@ export default function PeopleOpenPlanFeedCard({
             ) : null}
 
             {noteText ? (
-              <p
-                className={`${PEOPLE_PERSONAL_NOTE_ACCENT_CLASS} ${PEOPLE_PERSONAL_NOTE_TEXT_CLASS} line-clamp-4`}
+              <div
+                className={PEOPLE_PERSONAL_NOTE_ACCENT_CLASS}
                 data-people-open-plan-note="true"
                 data-people-personal-note-accent="true"
               >
-                {noteText}
-              </p>
+                <p
+                  className={`m-0 min-w-0 ${PEOPLE_PERSONAL_NOTE_TEXT_CLASS} line-clamp-4`}
+                  data-people-open-plan-note-text="true"
+                >
+                  {noteText}
+                </p>
+              </div>
             ) : null}
           </div>
 

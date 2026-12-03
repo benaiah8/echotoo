@@ -8,6 +8,11 @@ import { requestManager } from "../../lib/requestManager";
 import { parseOccursTimeExplicit } from "../../lib/openPlanSchedule";
 import { assertPlainTextAllowedForUgc } from "../../lib/ugcTextPolicy";
 import { toPairUpRpcError } from "./pairUp";
+import {
+  peopleListFilterCacheKey,
+  peopleListRpcArgs,
+  type PeopleListFilter,
+} from "../../lib/people/peopleListFilter";
 import type {
   GroupUpCandidate,
   GroupUpCandidatesPage,
@@ -867,22 +872,27 @@ export async function listGroupUpCandidates(options?: {
   force?: boolean;
   /** When false, skip writing the first-page module cache (hook merges locally). */
   writeCache?: boolean;
+  filter?: PeopleListFilter | null;
 }): Promise<GroupUpCandidatesPage> {
   const limit = options?.limit ?? 20;
   const cursor = options?.cursor?.trim() || null;
   const force = options?.force === true;
   const writeCache = options?.writeCache !== false;
+  const filterKey = peopleListFilterCacheKey(options?.filter);
+  const filterArgs = peopleListRpcArgs(options?.filter, {
+    includeSourceKind: true,
+  });
   const userId = await requireSessionUserId();
 
   const isFirstPage = !cursor;
   if (isFirstPage && !force) {
-    const cached = getCachedGroupUpDeck(userId);
+    const cached = getCachedGroupUpDeck(userId, filterKey);
     if (cached) return cached;
   }
 
   const dedupeKey = isFirstPage
-    ? `group_up_list:${userId}:first`
-    : `group_up_list:${userId}:cursor:${cursor}`;
+    ? `group_up_list:${userId}:first${filterKey}`
+    : `group_up_list:${userId}:cursor:${cursor}${filterKey}`;
 
   const result = await requestManager.execute(
     dedupeKey,
@@ -890,6 +900,7 @@ export async function listGroupUpCandidates(options?: {
       const { data, error } = await supabase.rpc("list_group_up_candidates", {
         p_limit: limit,
         p_cursor: cursor,
+        ...filterArgs,
       });
       if (error) throw toPairUpRpcError(error);
       return parseGroupUpCandidatesPage(data);
@@ -903,7 +914,7 @@ export async function listGroupUpCandidates(options?: {
     has_more: false,
     next_cursor: null,
   };
-  if (isFirstPage && writeCache) setCachedGroupUpDeck(userId, page);
+  if (isFirstPage && writeCache) setCachedGroupUpDeck(userId, page, filterKey);
   return page;
 }
 

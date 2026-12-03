@@ -2,7 +2,16 @@
  * Pair Up RPC wrappers (no UI).
  */
 
+import {
+  discoverPairUpRpcArgs,
+  discoverRankingCacheSuffix,
+} from "../../lib/people/discoverWindowContract";
 import { parseOptionalBoolean } from "../../lib/people/duoCommentFields";
+import {
+  peopleListFilterCacheKey,
+  peopleListRpcArgs,
+  type PeopleListFilter,
+} from "../../lib/people/peopleListFilter";
 import { supabase } from "../../lib/supabaseClient";
 import { trackUsage } from "../../lib/usageAnalytics";
 import { requestManager } from "../../lib/requestManager";
@@ -28,6 +37,7 @@ import {
   invalidatePairUpForPost,
   PAIR_UP_DECK_KIND_DISCOVER,
   PAIR_UP_DECK_KIND_MY_PLANS,
+  runPairUpOwnCacheBatch,
   setCachedPairUp,
   setCachedPairUpDeck,
   setCachedPairUpDeckPreview,
@@ -195,17 +205,20 @@ export async function getMyPairUpsForSources(
       foundBySource.set(opportunity.source_post_id, opportunity);
     }
 
+    // Phase 3B.1: one persist write + one cache notify for the whole chunk.
     const { applyFetchedPairUpJoinState } = await import(
       "../../lib/pairUpJoinStore"
     );
-    for (const id of chunk) {
-      const opportunity = foundBySource.get(id) ?? null;
-      const applied = applyFetchedPairUpJoinState(userId, id, opportunity);
-      out.set(
-        id,
-        applied ? opportunity : (getCachedPairUp(userId, id) ?? null)
-      );
-    }
+    runPairUpOwnCacheBatch(() => {
+      for (const id of chunk) {
+        const opportunity = foundBySource.get(id) ?? null;
+        const applied = applyFetchedPairUpJoinState(userId, id, opportunity);
+        out.set(
+          id,
+          applied ? opportunity : (getCachedPairUp(userId, id) ?? null)
+        );
+      }
+    });
   }
 
   return out;
@@ -451,6 +464,22 @@ function parsePageCandidates(payload: {
     .filter((row): row is PairUpCandidate => row != null);
 }
 
+/** Page parse for callers that must not read or write the Discover deck cache. */
+export function parseDiscoverPairUpCandidatesPage(
+  data: unknown
+): PairUpCandidatesPage {
+  const payload = data as {
+    candidates?: unknown;
+    has_more?: unknown;
+    next_cursor?: unknown;
+  } | null;
+  return {
+    candidates: parsePageCandidates(payload),
+    has_more: payload?.has_more === true,
+    next_cursor: parseOpaqueCursor(payload?.next_cursor),
+  };
+}
+
 function parseOpaqueCursor(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value : null;
 }
@@ -503,7 +532,15 @@ function parseCandidate(raw: unknown): PairUpCandidate | null {
     source_is_recurring:
       typeof row.source_is_recurring === "boolean" ? row.source_is_recurring : null,
     source_recurrence_days: parseStringArray(row.source_recurrence_days),
+    is_seen: parseOptionalBoolean(row.is_seen),
   };
+}
+
+/** @internal Vitest */
+export function __parsePairUpCandidateForTests(
+  raw: unknown
+): PairUpCandidate | null {
+  return parseCandidate(raw);
 }
 
 export async function listPairUpCandidates(options?: {
@@ -515,6 +552,9 @@ export async function listPairUpCandidates(options?: {
   /** Skip a still-valid 120s cache read and hit the network. */
   force?: boolean;
   kind?: PairUpDeckKind;
+  filter?: PeopleListFilter | null;
+  /** Discover v3 only. Ignored while the feature flag is off. */
+  discoverWindow?: number | null;
 }): Promise<PairUpCandidatesPage> {
   const sourcePostId = options?.sourcePostId ?? null;
   const limit = options?.limit;
@@ -522,6 +562,12 @@ export async function listPairUpCandidates(options?: {
   const cursor = options?.cursor ?? null;
   const force = options?.force === true;
   const kind = options?.kind ?? PAIR_UP_DECK_KIND_MY_PLANS;
+  const filterKey = peopleListFilterCacheKey(options?.filter);
+  const filterArgs = peopleListRpcArgs(options?.filter);
+  const rankingKey =
+    kind === PAIR_UP_DECK_KIND_DISCOVER
+      ? discoverRankingCacheSuffix(options?.discoverWindow)
+      : "";
 
   const userId = await requireSessionUserId();
 
@@ -532,20 +578,32 @@ export async function listPairUpCandidates(options?: {
 
     const isFirstPage = !cursor;
     if (isFirstPage && !force) {
-      const cached = getCachedPairUpDeck(userId, null, 0, kind);
+      const cached = getCachedPairUpDeck(
+        userId,
+        null,
+        0,
+        kind,
+        filterKey,
+        rankingKey
+      );
       if (cached) return cached;
     }
 
     // Dedupe key must include auth user — never share in-flight pages across accounts.
     const result = await requestManager.execute(
-      `pair_up_candidates:${userId}:${kind}:mixed:${cursor ?? "start"}`,
+      `pair_up_candidates:${userId}:${kind}:mixed:${cursor ?? "start"}${filterKey}` +
+        rankingKey,
       async () => {
         const { data, error } = await supabase.rpc(
           "list_discover_pair_up_candidates",
-          {
-            p_limit: limit ?? 20,
-            p_cursor: cursor,
-          }
+          discoverPairUpRpcArgs(
+            {
+              p_limit: limit ?? 20,
+              p_cursor: cursor,
+              ...filterArgs,
+            },
+            options?.discoverWindow
+          )
         );
         if (error) throw toPairUpRpcError(error);
         const payload = data as {
@@ -568,23 +626,26 @@ export async function listPairUpCandidates(options?: {
       has_more: false,
       next_cursor: null,
     };
-    if (isFirstPage) setCachedPairUpDeck(userId, null, 0, page, kind);
+    if (isFirstPage) {
+      setCachedPairUpDeck(userId, null, 0, page, kind, filterKey, rankingKey);
+    }
     return page;
   }
 
   if (offset === 0 && !force) {
-    const cached = getCachedPairUpDeck(userId, sourcePostId, 0, kind);
+    const cached = getCachedPairUpDeck(userId, sourcePostId, 0, kind, filterKey);
     if (cached) return cached;
   }
 
   const filter = sourcePostId ?? "mixed";
   const result = await requestManager.execute(
-    `pair_up_candidates:${userId}:${kind}:${filter}:${offset}`,
+    `pair_up_candidates:${userId}:${kind}:${filter}:${offset}${filterKey}`,
     async () => {
       const { data, error } = await supabase.rpc("list_pair_up_candidates", {
         p_source_post_id: sourcePostId,
         p_limit: limit ?? 20,
         p_offset: offset,
+        ...filterArgs,
       });
       if (error) throw toPairUpRpcError(error);
       const payload = data as { candidates?: unknown; has_more?: unknown } | null;
@@ -603,7 +664,7 @@ export async function listPairUpCandidates(options?: {
     has_more: false,
     next_cursor: null,
   };
-  if (offset === 0) setCachedPairUpDeck(userId, sourcePostId, 0, page, kind);
+  if (offset === 0) setCachedPairUpDeck(userId, sourcePostId, 0, page, kind, filterKey);
   return page;
 }
 

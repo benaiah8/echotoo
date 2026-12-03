@@ -28,9 +28,79 @@
           "value": "nosniff"
         }
       ]
+    },
+    {
+      "source": "/robots.txt",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/plain; charset=utf-8"
+        },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        }
+      ]
+    },
+    {
+      "source": "/sitemap.xml",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/xml; charset=utf-8"
+        },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        }
+      ]
     }
   ],
   "rewrites": [
+    {
+      "source": "/",
+      "destination": "/landing.html"
+    },
+    {
+      "source": "/links",
+      "destination": "/links/index.html"
+    },
+    {
+      "source": "/support-echotoo",
+      "destination": "/support-echotoo/index.html"
+    },
+    {
+      "source": "/privacy",
+      "destination": "/privacy/index.html"
+    },
+    {
+      "source": "/terms",
+      "destination": "/terms/index.html"
+    },
+    {
+      "source": "/community-guidelines",
+      "destination": "/community-guidelines/index.html"
+    },
+    {
+      "source": "/child-safety",
+      "destination": "/child-safety/index.html"
+    },
+    {
+      "source": "/reporting",
+      "destination": "/reporting/index.html"
+    },
+    {
+      "source": "/support",
+      "destination": "/support/index.html"
+    },
+    {
+      "source": "/safety",
+      "destination": "/safety/index.html"
+    },
+    {
+      "source": "/delete-account",
+      "destination": "/delete-account/index.html"
+    },
     {
       "source": "/auth/callback",
       "destination": "/index.html"

@@ -29,23 +29,27 @@ describe("published RSVP UI retirement (phase 1)", () => {
 
   it("PostActions (Home / Profile / Saved via Post) has no RSVP mount", () => {
     const actions = read("src/components/ui/PostActions.tsx");
+    const post = read("src/components/Post.tsx");
     expect(actions).not.toContain("RSVPComponent");
     expect(actions).not.toContain("RSVPListDrawer");
     expect(actions).not.toContain("hangoutRsvpConfigured");
-    expect(actions).toContain("<SaveButton");
-    expect(actions).toContain("<PostRatingChip");
     expect(actions).toContain("SocialActionCluster");
     expect(actions).toContain("canOfferPairUp");
     expect(actions).toContain("canOfferGroupUp");
+    // Rating in engagement row; Save under avatar on Post
+    expect(actions).toContain("<PostRatingChip");
+    expect(actions).not.toContain("<SaveButton");
+    expect(post).toContain("<SaveButton");
+    expect(post).not.toContain("<PostRatingChip");
   });
 
-  it("Hangout rail has no RSVP; rating footer remains when ratings on", () => {
+  it("Hangout rail has no RSVP; SocialActionCluster remains", () => {
     const hangout = read("src/components/Hangout.tsx");
     expect(hangout).not.toContain("RSVPComponent");
     expect(hangout).not.toContain("RSVPListDrawer");
     expect(hangout).not.toContain("railRsvpConfigured");
-    expect(hangout).toContain("{ratingEnabled ? (");
-    expect(hangout).toContain("<PostRatingChip");
+    // Event rail no longer mounts Rating (Home Feed Rating is under avatar on Post).
+    expect(hangout).not.toContain("<PostRatingChip");
     expect(hangout).toContain("SocialActionCluster");
   });
 

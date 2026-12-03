@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import * as esbuild from "esbuild";
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
@@ -13,6 +14,15 @@ const DIR = path.dirname(fileURLToPath(import.meta.url));
  * iOS binary (App Review 2.3.10). Web and Android builds are unchanged.
  */
 const IS_IOS_BUILD = process.env.ECHOTOO_BUILD_TARGET === "ios";
+const IS_ANDROID_BUILD = process.env.ECHOTOO_BUILD_TARGET === "android";
+/**
+ * Web keeps internal tools. Set ECHOTOO_INTERNAL_TOOLS=0 to disable them.
+ * Android and iOS release targets omit them.
+ */
+const INCLUDE_INTERNAL_TOOLS =
+  process.env.ECHOTOO_INTERNAL_TOOLS === "0"
+    ? false
+    : !IS_IOS_BUILD && !IS_ANDROID_BUILD;
 
 /** Android-only WebView fallback page mentions Google Play; drop it from iOS web assets. */
 function stripAndroidOnlyPublicFilesForIos(): Plugin {
@@ -26,6 +36,88 @@ function stripAndroidOnlyPublicFilesForIos(): Plugin {
     closeBundle() {
       if (!IS_IOS_BUILD) return;
       fs.rmSync(path.join(outDir, "unsupported-webview.html"), { force: true });
+    },
+  };
+}
+
+/**
+ * Phase 2D.1 — after Vite emits the SPA shell, write dist/landing.html for web `/`.
+ * Capacitor continues to boot dist/index.html.
+ */
+function generateMarketingLandingHtmlPlugin(): Plugin {
+  let outDir = "dist";
+  return {
+    name: "echotoo-generate-marketing-landing-html",
+    apply: "build",
+    configResolved(config) {
+      outDir = path.resolve(config.root, config.build.outDir);
+    },
+    async closeBundle() {
+      const tmp = path.join(
+        outDir,
+        `_echotoo_write_marketing_${Date.now()}.mjs`
+      );
+      await esbuild.build({
+        entryPoints: [path.join(DIR, "scripts/writeMarketingHtmlEntry.ts")],
+        bundle: true,
+        platform: "node",
+        format: "esm",
+        outfile: tmp,
+        jsx: "automatic",
+        logLevel: "silent",
+        // Keep node_modules external so Node loads react-dom/server correctly.
+        packages: "external",
+        // Web public prerender always uses non-iOS / Play-facing build defines.
+        define: {
+          __ECHOTOO_IOS_BUILD__: "false",
+          __ECHOTOO_INTERNAL_TOOLS__: "false",
+          "import.meta.env": JSON.stringify({
+            DEV: false,
+            PROD: true,
+            MODE: "production",
+            SSR: true,
+          }),
+        },
+      });
+      process.env.ECHOTOO_OUT_DIR = outDir;
+      try {
+        await import(`${pathToFileURL(tmp).href}?t=${Date.now()}`);
+      } finally {
+        fs.rmSync(tmp, { force: true });
+      }
+    },
+  };
+}
+
+const PUBLIC_PREVIEW_DIR_ROUTES = new Set([
+  "/links",
+  "/support-echotoo",
+  "/privacy",
+  "/terms",
+  "/community-guidelines",
+  "/child-safety",
+  "/reporting",
+  "/support",
+  "/safety",
+  "/delete-account",
+]);
+
+/** Local preview parity with Vercel: public HTML + SPA shell isolation. */
+function marketingPreviewRewritePlugin(): Plugin {
+  return {
+    name: "echotoo-marketing-preview-rewrite",
+    configurePreviewServer(server) {
+      server.middlewares.use((req, _res, next) => {
+        const raw = req.url ?? "/";
+        const pathname = (raw.split("?")[0] || "/").replace(/\/+$/, "") || "/";
+        const suffix = raw.includes("?") ? raw.slice(raw.indexOf("?")) : "";
+        if (pathname === "/") {
+          req.url = `/landing.html${suffix}`;
+        } else if (PUBLIC_PREVIEW_DIR_ROUTES.has(pathname)) {
+          req.url = `${pathname}/index.html${suffix}`;
+        }
+        next();
+      });
     },
   };
 }
@@ -63,9 +155,19 @@ export default defineConfig({
     react(),
     tailwindcss(),
     stripAndroidOnlyPublicFilesForIos(),
+    generateMarketingLandingHtmlPlugin(),
+    marketingPreviewRewritePlugin(),
   ],
   define: {
     __ECHOTOO_IOS_BUILD__: JSON.stringify(IS_IOS_BUILD),
+    __ECHOTOO_INTERNAL_TOOLS__: JSON.stringify(INCLUDE_INTERNAL_TOOLS),
+  },
+  server: {
+    // Check builds land inside the repo. Watching them makes Tailwind attach
+    // hashed assets to src/index.css, which 404 after the folder is removed.
+    watch: {
+      ignored: ["**/dist-check-*/**"],
+    },
   },
   // Avoid two React copies (would break Context — e.g. useCreateChooser always null → crash before fix).
   resolve: {

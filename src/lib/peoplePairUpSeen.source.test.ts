@@ -100,7 +100,7 @@ describe("People unseen-first browsing (Duo/Discover/Plans/Groups New)", () => {
     expect(overlay).toContain("peopleTabsCovered");
     expect(overlay).toContain("prevPeopleTabActiveRef");
     expect(overlay).toContain(
-      "if (peopleTabsCovered && peopleTabActive) return;"
+      "if (peopleTabsCovered && peopleTabActive)"
     );
     expect(overlay).toMatch(
       /if \(prev && !peopleTabActive\) \{\s*markSettledCurrentSeen\(\);/
@@ -115,13 +115,19 @@ describe("People unseen-first browsing (Duo/Discover/Plans/Groups New)", () => {
     expect(overlay).not.toContain("onPointerMove");
     expect(overlay).not.toContain("dragProgress");
     const plans = read("pages/people/OpenPlanDeckBody.tsx");
-    expect(plans).toMatch(
-      /previousId && id && previousId !== id/
+    expect(plans).toContain("onRowVisible={(opportunityId) => {");
+    expect(plans).toContain(
+      'markLocalPeopleDeckSeenAndEnqueue(authUserId, "open_plans", opportunityId)'
     );
+    expect(plans).not.toContain("onPointerMove");
+    expect(plans).not.toContain("dragProgress");
     const groups = read("pages/people/GroupUpDeckBody.tsx");
-    expect(groups).toMatch(
-      /previousId &&\s*id &&\s*previousId !== id/
+    expect(groups).toContain("onRowVisible={(deckId) => {");
+    expect(groups).toContain(
+      'markLocalPeopleDeckSeenAndEnqueue(authUserId, "groups_new", deckId)'
     );
+    expect(groups).not.toContain("onPointerMove");
+    expect(groups).not.toContain("dragProgress");
   });
 
   it("7: live deck return preserves current/index (no reshuffle under user)", () => {
@@ -235,9 +241,9 @@ describe("People unseen-first browsing (Duo/Discover/Plans/Groups New)", () => {
     expect(groups).not.toContain('"groups_yours"');
     const hist = read("lib/people/peoplePairUpSeenHistory.ts");
     expect(hist).not.toContain("groups_yours");
-    // Mark-on-nav only for New
+    // Visibility mark only for New, and only when the id is newly seen.
     expect(groups).toMatch(
-      /browseTab === "new" &&\s*authUserId &&\s*previousId/
+      /if \(browseTab !== "new" \|\| !authUserId \|\| !deckId\) return;[\s\S]*markLocalPeopleDeckSeenAndEnqueue\(authUserId, "groups_new", deckId\);[\s\S]*if \(newlySeen\) onSeenMarked\?\.\(\)/
     );
   });
 
@@ -317,13 +323,11 @@ describe("People unseen-first browsing (Duo/Discover/Plans/Groups New)", () => {
     expect(PEOPLE_MINE_UNSEEN_FRONT_SHADOW).not.toContain("linear-gradient");
     expect(PEOPLE_MINE_FRONT_SHADOW).toContain(PEOPLE_MINE_PHOTO_EDGE);
 
-    const openSlide = read("components/people/PeopleOpenPlanCandidateSlide.tsx");
+    const openSlide = read("components/people/PeopleOpenPlanFeedCard.tsx");
     expect(openSlide).toContain("isUnseen");
-    const groupMedia = read("components/people/PeopleGroupSourceMedia.tsx");
-    expect(groupMedia).toContain("PEOPLE_MINE_UNSEEN_FRONT_SHADOW");
-    expect(groupMedia).toContain("peopleMineUnseenEdgeRingStyle");
-    expect(groupMedia).toContain("isUnseen");
-    expect(groupMedia).toContain("data-people-group-media-unseen");
+    const groupCard = read("components/people/PeopleGroupUpFeedCard.tsx");
+    expect(groupCard).toContain("isUnseen");
+    expect(groupCard).toContain('data-people-group-up-unseen');
   });
 
   it("Connect/Join styling not keyed off isUnseen", () => {

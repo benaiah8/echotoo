@@ -58,7 +58,9 @@ describe("in-tree published video playback lifecycle", () => {
   it("A/B: Detail uses one in-tree player architecture for single and multi video", () => {
     const carousel = read("src/components/detail/PublishedMediaCarousel.tsx");
     expect(carousel).toContain("<PublishedVideoPlayer");
-    expect(carousel).toContain("isActive={i === index && !fullscreenOpen}");
+    expect(carousel).toMatch(
+      /isActive=\{\s*i === index && !fullscreenOpen && !obscuredByOverlay\s*\}/,
+    );
     expect(carousel).toContain('mode="detail"');
     // Single path — no session-host branch.
     expect(carousel).not.toContain("sessionHostActive");
@@ -184,7 +186,9 @@ describe("in-tree published video playback lifecycle", () => {
 
   it("K/M: inactive Detail releases when fullscreen opens; FS mounts own player", () => {
     const carousel = read("src/components/detail/PublishedMediaCarousel.tsx");
-    expect(carousel).toContain("isActive={i === index && !fullscreenOpen}");
+    expect(carousel).toMatch(
+      /isActive=\{\s*i === index && !fullscreenOpen && !obscuredByOverlay\s*\}/,
+    );
     expect(
       shouldMountFullscreenPublishedVideoPlayer({ itemKind: "video" }),
     ).toBe(true);

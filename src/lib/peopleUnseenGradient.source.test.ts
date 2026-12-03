@@ -48,14 +48,14 @@ describe("People unseen gradient edge", () => {
     expect(
       read("components/people/PeopleCanonicalCandidatePresentation.tsx")
     ).toContain("isUnseen={isUnseen}");
-    expect(
-      read("components/people/PeopleOpenPlanCandidateSlide.tsx")
-    ).toContain("isUnseen");
-    expect(read("components/people/PeopleGroupSourceMedia.tsx")).toContain(
-      "peopleMineUnseenEdgeRingStyle"
+    expect(read("components/people/PeopleOpenPlanFeedCard.tsx")).toContain(
+      "isUnseen"
     );
-    expect(read("components/people/PeopleGroupSourceMedia.tsx")).toContain(
-      "data-people-group-media-unseen-edge"
+    expect(read("components/people/PeopleGroupUpFeedCard.tsx")).toContain(
+      "isUnseen"
+    );
+    expect(read("components/people/PeopleGroupUpFeedCard.tsx")).toContain(
+      "data-people-group-up-unseen"
     );
   });
 
@@ -85,7 +85,7 @@ describe("People unseen gradient edge", () => {
     expect(media).not.toContain("useEmblaCarousel");
     expect(media).not.toContain("forceHydratePeopleDeckSeen");
     expect(media).not.toContain("mark_people_deck_seen");
-    const group = read("components/people/PeopleGroupSourceMedia.tsx");
+    const group = read("components/people/PeopleGroupUpFeedCard.tsx");
     expect(group).not.toContain("useEmblaCarousel");
     const mig = read(
       "../supabase/migrations/20260928140000_people_deck_seen.sql"

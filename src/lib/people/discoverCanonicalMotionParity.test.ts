@@ -41,7 +41,7 @@ const OPEN_PLANS_BODY = readFileSync(
   "utf8"
 );
 const PLANS_SLIDE = readFileSync(
-  resolve(__dirname, "../../components/people/PeopleOpenPlanCandidateSlide.tsx"),
+  resolve(__dirname, "../../components/people/PeopleOpenPlanFeedCard.tsx"),
   "utf8"
 );
 const GROUPS_BODY = readFileSync(
@@ -75,8 +75,8 @@ describe("Canonical Mine + Discover motion / edge / note parity", () => {
     expect(OVERLAY_SRC).toContain("handleFeedMessage");
     expect(OVERLAY_SRC).toContain("<MineAtmosphereCrossfade");
     expect(OVERLAY_SRC).toContain("isDuoAtmosphereScope");
-    expect(OVERLAY_SRC).toContain("<PeopleBottomDock");
-    expect(OVERLAY_SRC).toContain("hideCategoryNav");
+    expect(OVERLAY_SRC).toContain("PeopleDuoCandidateSlide");
+    expect(OVERLAY_SRC).not.toContain("<PeopleBottomDock");
   });
 
   it("MatchDeckCarousel retains jump/scroll helpers for Duo isolation", () => {
@@ -155,7 +155,7 @@ describe("Canonical Mine + Discover motion / edge / note parity", () => {
     expect(OPEN_PLANS_BODY).toContain("PeopleFeedList");
     expect(OPEN_PLANS_BODY).toContain("PeopleOpenPlanFeedCard");
     expect(OPEN_PLANS_BODY).toContain("requestOpenPlan");
-    expect(PLANS_SLIDE).toContain("PeopleCanonicalCandidatePresentation");
+    expect(PLANS_SLIDE).toContain('data-people-open-plan-feed-card="true"');
     expect(GROUPS_BODY).toContain("PeopleFeedList");
     expect(GROUPS_BODY).toContain("requestGroupUp");
     expect(OVERLAY_SRC).toContain("GroupUpDeckBody");

@@ -7,6 +7,8 @@ export type ProfileSearchRow = {
   username: string | null;
   display_name: string | null;
   avatar_url: string | null;
+  /** Stored Echo already on the profile. Not assigned when absent. */
+  echo_preset?: string | null;
   member_no: number | null;
   follows_you: boolean; // they follow viewer
   you_follow: boolean; // viewer follows them
@@ -34,7 +36,7 @@ export async function searchProfiles(
     .from("profiles")
     .select(
       `
-      id, user_id, username, display_name, avatar_url, member_no
+      id, user_id, username, display_name, avatar_url, echo_preset, member_no
     `
     )
     .is("deleted_at", null)

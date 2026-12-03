@@ -30,7 +30,15 @@ const LEFTWARD_CANCEL_DX = 8;
 type Pointer = {
   x: number;
   y: number;
-  target: "panel" | "button" | "scroll";
+  /** Mirrors SourceGroupsOverlay exclude selector semantics. */
+  target:
+    | "panel"
+    | "caption"
+    | "scroll"
+    | "footer"
+    | "heart"
+    | "avatar"
+    | "see-post";
 };
 
 function simulateSourceGroupsSwipe(opts: {
@@ -46,7 +54,14 @@ function simulateSourceGroupsSwipe(opts: {
   up: { x: number; y: number };
 }): "committed" | "ignored" | "cancelled" | "snapback" {
   if (opts.nestedBlocking) return "ignored";
-  if (opts.down.target === "button") return "ignored";
+  if (
+    opts.down.target === "footer" ||
+    opts.down.target === "heart" ||
+    opts.down.target === "avatar" ||
+    opts.down.target === "see-post"
+  ) {
+    return "ignored";
+  }
 
   const maxX = startZoneMaxClientX(
     opts.innerWidth,
@@ -185,7 +200,28 @@ describe("SourceGroupsOverlay swipe wiring", () => {
     expect(src).toContain("handleCloseRef.current()");
     expect(src).toContain("data-source-groups-swipe-panel");
     expect(src).toContain("socialSheetUnderneath || photoPromptOpen");
+    expect(src).toContain("composerOpen");
     expect(src).not.toContain("{...panelSwipeProps}");
+  });
+
+  it("excludes footer/heart/avatar/see-post controls without blanketing all buttons", () => {
+    const src = readOverlay();
+    const marker = "SOURCE_GROUPS_CONTENT_SWIPE_EXCLUDE_SELECTOR = [";
+    const start = src.indexOf(marker);
+    expect(start).toBeGreaterThan(0);
+    const end = src.indexOf("].join(", start);
+    expect(end).toBeGreaterThan(start);
+    const block = src.slice(start, end);
+    expect(block).toContain('"[data-source-groups-footer]"');
+    expect(block).toContain('"[data-people-feed-action-rail]"');
+    expect(block).toContain('"[data-people-group-up-creator-avatar-btn]"');
+    expect(block).toContain('"[data-people-group-up-see-post]"');
+    expect(block).toContain('"[data-no-overlay-swipe]"');
+    // Full-bleed cards use a large caption <button>; blanketing "button" killed swipe.
+    expect(block).not.toMatch(/^\s*"button",/m);
+    expect(block).not.toContain("'[role=\"button\"]'");
+    expect(block).not.toContain('"[role=\\"button\\"]"');
+    expect(block).not.toContain("[data-people-group-up-caption-action]");
   });
 
   it("keeps existing close path with exit-hold guard on backdrop", () => {
@@ -296,15 +332,29 @@ describe("SourceGroupsOverlay swipe behavior", () => {
     ).toBe("cancelled");
   });
 
-  it("ignores button starts and nested create/manage/photo blocking", () => {
+  it("commits from card caption surface; ignores heart/footer/avatar/see-post", () => {
     expect(
       simulateSourceGroupsSwipe({
         ...SOURCE_GROUPS_SWIPE,
-        down: { x: 80, y: 500, target: "button" },
-        moves: [{ x: 200, y: 500 }],
-        up: { x: 200, y: 500 },
+        down: { x: 80, y: 260, target: "caption" },
+        moves: [
+          { x: 100, y: 260 },
+          { x: 160, y: 262 },
+        ],
+        up: { x: 160, y: 262 },
       })
-    ).toBe("ignored");
+    ).toBe("committed");
+
+    for (const target of ["footer", "heart", "avatar", "see-post"] as const) {
+      expect(
+        simulateSourceGroupsSwipe({
+          ...SOURCE_GROUPS_SWIPE,
+          down: { x: 80, y: 500, target },
+          moves: [{ x: 200, y: 500 }],
+          up: { x: 200, y: 500 },
+        })
+      ).toBe("ignored");
+    }
 
     expect(
       simulateSourceGroupsSwipe({

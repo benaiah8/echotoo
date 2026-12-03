@@ -95,11 +95,14 @@ describe("SocialActionToast vertical + X contracts", () => {
   });
 
   it("Q: text clipping fix remains", () => {
-    expect(src).not.toMatch(/leading-none/);
-    expect(src).not.toMatch(/\btruncate\b/);
-    expect(src).toMatch(/leading-\[1\.25\]/);
-    expect(src).toMatch(/overflow-x-hidden/);
-    expect(src).toMatch(/py-0\.5/);
+    const titleAt = src.indexOf('min-w-0 text-[13px] leading-[1.25]');
+    expect(titleAt).toBeGreaterThan(-1);
+    const title = src.slice(titleAt, src.indexOf("].join", titleAt));
+    expect(title).not.toMatch(/leading-none/);
+    expect(title).not.toMatch(/\btruncate\b/);
+    expect(title).toMatch(/leading-\[1\.25\]/);
+    expect(title).toMatch(/overflow-x-hidden/);
+    expect(title).toMatch(/py-0\.5/);
   });
 
   it("R: generic top toast call-site tests still exist", () => {

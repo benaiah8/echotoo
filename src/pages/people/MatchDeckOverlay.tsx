@@ -7,7 +7,6 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
 import {
   trackPeopleDestination,
   USAGE_DESTINATION_SETTLE_MS,
@@ -27,6 +26,7 @@ import ConfirmDialog from "../../components/ui/ConfirmDialog";
 import { PiHeartFill } from "react-icons/pi";
 import "./DuoMatchToast.css";
 import "./DuoHeartActionFeedback.css";
+import type { UseCombinedDiscoverCandidatesResult } from "../../hooks/useCombinedDiscoverCandidates";
 import type { UseGroupUpCandidatesResult } from "../../hooks/useGroupUpCandidates";
 import type { UseOpenPlanCandidatesResult } from "../../hooks/useOpenPlanCandidates";
 import {
@@ -42,6 +42,21 @@ import {
   orderDiscoverCandidates,
 } from "../../lib/people/discoverCandidateRotation";
 import { discoverDiagMeasureRender } from "../../lib/people/discoverCompletenessDiag";
+import {
+  noteDiscoverLoadReactCommit,
+  noteDiscoverLoadSkeleton,
+  noteDiscoverLoadTabVisibility,
+} from "../../lib/people/discoverLoadPresentationDebug";
+import { useDiscoverStagedPresentation } from "../../hooks/useDiscoverStagedPresentation";
+import { EMPTY_DISCOVER_STAGED_ACCEPTED_ROWS } from "../../lib/people/discoverStagedPresentation";
+import {
+  PEOPLE_COMBINED_DISCOVER_RPC_ENABLED,
+  PEOPLE_DISCOVER_V3_ENABLED,
+} from "../../lib/featureFlags";
+import {
+  discoverDeckUsesServerOrder,
+  orderDiscoverServerIds,
+} from "../../lib/people/discoverWindowContract";
 import type { GroupUpCandidate, PairUpCandidate } from "../../lib/people/types";
 import {
   clearMatchDeckSession,
@@ -55,6 +70,16 @@ import {
   type MatchDeckScopeSnapshot,
   type MatchDeckSessionMode,
 } from "../../lib/matchDeckSession";
+import {
+  consumePeopleGroupsOpenIntent,
+  getPeopleGroupsOpenIntentEpoch,
+  subscribePeopleGroupsOpenIntent,
+} from "../../lib/peopleGroupsOpenIntentStore";
+import {
+  consumePeopleDuoOpenIntent,
+  getPeopleDuoOpenIntentEpoch,
+  subscribePeopleDuoOpenIntent,
+} from "../../lib/peopleDuoOpenIntentStore";
 import {
   PEOPLE_DECK_PREFETCH_REMAINING,
   filterOrderedIdsToEligible,
@@ -86,11 +111,15 @@ import {
   runPeopleDeckHardRefresh,
   type PeopleHardRefreshScope,
 } from "../../lib/people/peopleDeckHardRefresh";
+import { runPeopleDiscoverSegmentPtrCommit } from "../../lib/people/peopleDiscoverSegmentPtrCommit";
 import { PEOPLE_TAB_REFRESH_EVENT } from "../../lib/homeRefreshEvents";
-import { useHomePullToRefresh } from "../../hooks/useHomePullToRefresh";
 import { acquirePullToRefreshBlock } from "../../lib/pullToRefreshBlock";
 import { supabase } from "../../lib/supabaseClient";
 import { navigateToPostDetailInApp } from "../../lib/navigateToPostDetailInApp";
+import {
+  readRouterLocationSnapshot,
+  retainedNavigate,
+} from "../../lib/retainedTabRoute";
 import {
   getPairUpJoinStatus,
   seedKnownActivePairUpBeforeDetail,
@@ -129,7 +158,12 @@ import {
   messagesConversationPath,
   Paths,
 } from "../../router/Paths";
+import { appHomePath } from "../../lib/webAppRouting";
 import PeopleDeckEmptyCard from "../../components/people/PeopleDeckEmptyCard";
+import PeopleFilteredEmptyPanel, {
+  PeopleFilteredEndFooter,
+} from "../../components/people/PeopleFilteredEmptyPanel";
+import { shouldShowPeopleFilteredEnd } from "../../lib/people/peopleFilteredEnd";
 import PeopleDuoCardSkeleton from "../../components/skeletons/PeopleDuoCardSkeleton";
 import { useTabVisibility } from "../../router/PersistentTabContainer.new";
 import PeopleDuoModeTransition from "./PeopleDuoModeTransition";
@@ -140,6 +174,13 @@ import {
 import OpenPlanDeckBody from "./OpenPlanDeckBody";
 import GroupUpDeckBody from "./GroupUpDeckBody";
 import PeopleFeedTopNav from "./PeopleFeedTopNav";
+import PeopleFilterSheet from "./PeopleFilterSheet";
+import {
+  peopleCalendarSurfaceFor,
+  PEOPLE_DATE_NONE,
+  peopleDateBounds,
+  type PeopleDateChoice,
+} from "../../lib/people/peopleSearchFilter";
 import PeopleFeedList from "../../components/people/PeopleFeedList";
 import PeopleDiscoverPersonRow from "../../components/people/PeopleDiscoverPersonRow";
 import PeopleDiscoverOpportunityBox from "../../components/people/PeopleDiscoverOpportunityBox";
@@ -147,11 +188,21 @@ import PeopleDiscoverFeedSkeleton from "../../components/people/PeopleDiscoverFe
 import PeopleGroupsBrowseToggle, {
   PEOPLE_GROUPS_BROWSE_TOGGLE_CLEARANCE_PX,
 } from "../../components/people/PeopleGroupsBrowseToggle";
+import PeopleDiscoverSegmentToggle, {
+  PEOPLE_DISCOVER_SEGMENT_CLEARANCE_PX,
+} from "../../components/people/PeopleDiscoverSegmentToggle";
+import PeoplePullRefreshIndicator from "../../components/people/PeoplePullRefreshIndicator";
+import PeopleDiscoverTodayBody from "./PeopleDiscoverTodayBody";
+import PeopleDiscoverCombinedBody from "./PeopleDiscoverCombinedBody";
 import MatchDeckCarousel from "./MatchDeckCarousel";
 import PeopleDuoBottomActionRow from "../../components/people/PeopleDuoBottomActionRow";
 import MineEdgeNavCards from "../../components/people/MineEdgeNavCards";
 import PeopleDuoCandidateSlide from "./PeopleDuoCandidateSlide";
-import MineCandidateProfileOverlay from "../../components/people/MineCandidateProfileOverlay";
+import {
+  CLOSE_PEOPLE_PROFILE_OVERLAY_EVENT,
+  peopleProfileLocationState,
+} from "../../lib/people/peopleProfileRoute";
+import { profileByUsername } from "../../router/Paths";
 import {
   groupDiscoverOpportunities,
   type DiscoverPersonAppearance,
@@ -171,7 +222,7 @@ import { normalizeProfilePhotos } from "../../lib/profilePhotos";
 import { resolvePairUpProfileOpenKey } from "../../lib/people/resolvePairUpProfileOpenKey";
 import {
   createMineCandidateProfileOpenContext,
-  isMineCandidateProfileOpenContext,
+  type MineCandidateProfileOpenContext,
 } from "../../lib/people/mineCandidateProfileOpenContext";
 import {
   createGroupHostProfileOpenContext,
@@ -190,10 +241,28 @@ import {
   peopleFeedCssVars,
 } from "../../lib/people/peopleFeedLayout";
 import {
+  clearPeopleFeedScroll,
+  PEOPLE_DISCOVER_COMBINED_SCROLL_KEY,
+  PEOPLE_DISCOVER_EVENTS_SCROLL_KEY,
+  PEOPLE_OPEN_PLANS_SCROLL_KEY,
+  peopleTodayScrollKey,
+} from "../../lib/people/peopleFeedScrollMemory";
+import {
   PEOPLE_DUO_MODERN_ACTION_ROW_H_PX,
   peopleDuoModernTabBandPad,
+  type DiscoverFeedSegment,
   type PeopleFlatDestination,
 } from "./peopleShellLayout";
+import {
+  discoverFiltersActive,
+  discoverSelectionAfterDateChoice,
+  discoverVisibleFeed,
+  DISCOVER_SELECTION_DEFAULT,
+  reduceDiscoverChip,
+  todaySectionsFor,
+  type DiscoverSelection,
+  type DiscoverVisibleFeed,
+} from "../../lib/people/peopleDiscoverToday";
 import type { PeopleShellPrimaryAction } from "./peopleShellPrimaryAction";
 import { resolvePairUpShellActionState } from "./peopleShellPrimaryAction";
 import { openPeopleCommentComposer } from "../../lib/people/peopleCommentComposerStore";
@@ -271,6 +340,7 @@ import {
   normalizePeopleSourceContext,
 } from "../../lib/people/peopleSourceContext";
 import { pairUpPersonKey } from "../../lib/people/pairUpPersonKey";
+import { noteDiscoverCardPresented } from "../../lib/people/discoverRefreshVariety";
 
 /** DEV proxy: same identity media pipeline as Mine portrait — no new fetch. */
 function resolveMineProxyImageUrl(
@@ -474,6 +544,7 @@ type DeckProps = Pick<
   | "candidates"
   | "hasMore"
   | "loading"
+  | "isValidating"
   | "error"
   | "hasLoaded"
   | "refresh"
@@ -488,6 +559,7 @@ const EMPTY_PAIR_UP_DECK: DeckProps = {
   candidates: [],
   hasMore: false,
   loading: false,
+  isValidating: false,
   error: null,
   hasLoaded: false,
   refresh: async () => {},
@@ -526,16 +598,30 @@ function primeCandidateProfilePreview(row: PairUpCandidate): void {
 export default function MatchDeckOverlay({
   myPlans,
   discover,
+  combinedDiscover = null,
   openPlans,
   groupUps,
   onRequestDiscoverMount,
   onRequestOpenPlansMount,
   onRequestGroupUpsMount,
   onClose,
+  searchQuery = "",
+  dateChoice = { kind: "none" },
+  onSearchQueryChange,
+  onDateChoiceChange,
+  eventsScrollResetKey = "",
+  plansScrollResetKey = "",
+  groupsScrollResetKey = "",
+  onPeopleListTargetChange,
 }: {
   myPlans: DeckProps;
   /** Null until Discover has been opened at least once this mount. */
   discover: DeckProps | null;
+  /**
+   * Architecture B Combined RPC deck. Null when the local flag is off or
+   * Discover has not opened yet.
+   */
+  combinedDiscover?: UseCombinedDiscoverCandidatesResult | null;
   /** Null until Open Plans has been opened at least once this mount. */
   openPlans: UseOpenPlanCandidatesResult | null;
   /** Null until Group Up has been opened at least once this mount. */
@@ -543,12 +629,23 @@ export default function MatchDeckOverlay({
   onRequestDiscoverMount: () => void;
   onRequestOpenPlansMount: () => void;
   onRequestGroupUpsMount: () => void;
+  searchQuery?: string;
+  dateChoice?: PeopleDateChoice;
+  onSearchQueryChange?: (query: string) => void;
+  onDateChoiceChange?: (choice: PeopleDateChoice) => void;
+  eventsScrollResetKey?: string;
+  plansScrollResetKey?: string;
+  groupsScrollResetKey?: string;
+  onPeopleListTargetChange?: (target: {
+    mode: "p2p" | "groups";
+    scope: string;
+    groupsTab: "new" | "yours";
+  }) => void;
   onClose: () => void;
 }) {
   peopleDebugBumpRender("matchDeckOverlay");
 
-  const navigate = useNavigate();
-  const location = useLocation();
+  const navigate = retainedNavigate;
   const [restored] = useState(() => consumeMatchDeckSession());
   const [mode, setMode] = useState<DeckMode>(restored?.mode ?? "p2p");
   const [activeScope, setActiveScope] = useState<MatchDeckPairUpScope>(
@@ -558,6 +655,17 @@ export default function MatchDeckOverlay({
   const [contentScope, setContentScope] = useState<MatchDeckPairUpScope>(
     restored?.activeScope ?? "discover"
   );
+  const [discoverSelection, setDiscoverSelection] = useState<DiscoverSelection>(() => {
+    if (restored?.discoverSelection) return restored.discoverSelection;
+    if (restored?.activeScope === "open_plans") {
+      return { todayOn: false, typeFocus: "plans" };
+    }
+    return DISCOVER_SELECTION_DEFAULT;
+  });
+  const discoverSelectionRef = useRef(discoverSelection);
+  discoverSelectionRef.current = discoverSelection;
+  const [todayScrollResetKey, setTodayScrollResetKey] = useState(0);
+  const [combinedScrollResetKey, setCombinedScrollResetKey] = useState(0);
   /** Per-row heart in-flight (feed). */
   const [heartBusyId, setHeartBusyId] = useState<string | null>(null);
   const [duoActionFeedback, setDuoActionFeedback] = useState<DuoHeartFeedback | null>(
@@ -578,6 +686,23 @@ export default function MatchDeckOverlay({
   const [groupUpScope, setGroupUpScope] = useState<GroupUpDeckScopeSnapshot>(
     () => restored?.groupUp ?? emptyGroupUpDeckScopeSnapshot()
   );
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
+  useEffect(() => {
+    if (isPeopleTabVisible) return;
+    setFilterSheetOpen(false);
+  }, [isPeopleTabVisible]);
+  useEffect(() => {
+    onPeopleListTargetChange?.({
+      mode: mode === "groups" ? "groups" : "p2p",
+      scope: contentScope,
+      groupsTab: groupUpScope.browseTab,
+    });
+  }, [
+    contentScope,
+    groupUpScope.browseTab,
+    mode,
+    onPeopleListTargetChange,
+  ]);
   const [phase, setPhase] = useState<ActionPhase>("idle");
   /** Mine B3 / Groups host: embedded Profile open context (null = closed). */
   const [mineProfileOpen, setMineProfileOpen] =
@@ -610,8 +735,10 @@ export default function MatchDeckOverlay({
   const [pairUpSeenEpoch, setPairUpSeenEpoch] = useState(0);
   /** Bumps when fresh-device seen bootstrap settles for a scope. */
   const [seenBootstrapEpoch, setSeenBootstrapEpoch] = useState(0);
-  const { activeTab: peopleShellActiveTab, covered: peopleTabsCovered } =
-    useTabVisibility();
+  const {
+    activeTab: peopleShellActiveTab,
+    covered: peopleTabsCovered,
+  } = useTabVisibility();
   const [connectResolving, setConnectResolving] = useState(false);
   /** Single-flight: true from Connect tap until mutation settles or photo-gate dismiss. */
   const connectInFlightRef = useRef(false);
@@ -644,6 +771,7 @@ export default function MatchDeckOverlay({
     candidates,
     hasMore,
     loading,
+    isValidating,
     error,
     hasLoaded,
     refresh,
@@ -651,6 +779,8 @@ export default function MatchDeckOverlay({
     express,
     noteDiscoverHeartExpressed,
   } = activeDeck;
+  const discoverPresentedRowsRef = useRef(candidates);
+  discoverPresentedRowsRef.current = candidates;
 
   const scopeSnap = scopeState[contentScope];
   const removedIds = useMemo(
@@ -701,13 +831,22 @@ export default function MatchDeckOverlay({
   /** Bumps Discover ordering when an exhausted pool rotates. */
   const [discoverRotateEpoch, setDiscoverRotateEpoch] = useState(0);
   const loadMoreInFlightRef = useRef(false);
-  const openLocationRef = useRef(location);
   const activeScopeRef = useRef(activeScope);
   activeScopeRef.current = activeScope;
+  const discoverRef = useRef(discover);
+  discoverRef.current = discover;
   const openPlansRef = useRef(openPlans);
   openPlansRef.current = openPlans;
   const groupUpsRef = useRef(groupUps);
   groupUpsRef.current = groupUps;
+  /** Today body registers its deck.refresh so Combined/Today PTR can await it. */
+  const todayPtrRefreshRef = useRef<(() => Promise<void>) | null>(null);
+  const bindTodayPtrRefresh = useCallback(
+    (run: (() => Promise<void>) | null) => {
+      todayPtrRefreshRef.current = run;
+    },
+    []
+  );
   const scopeStateRef = useRef(scopeState);
   scopeStateRef.current = scopeState;
   const groupUpScopeRef = useRef(groupUpScope);
@@ -800,6 +939,7 @@ export default function MatchDeckOverlay({
       restored!.userId !== authUserId;
 
     if (!isFirstAuthResolve || restoredMismatchesAccount) {
+      clearPeopleFeedScroll(PEOPLE_OPEN_PLANS_SCROLL_KEY);
       setScopeState({
         my_plans: emptyMatchDeckScopeSnapshot(),
         discover: emptyMatchDeckScopeSnapshot(),
@@ -867,17 +1007,53 @@ export default function MatchDeckOverlay({
     onRequestGroupUpsMount,
   ]);
 
+  const refreshActiveMainTabRef = useRef<() => void>(() => {});
+
   const selectDuoMode = useCallback(() => {
     setDiscoverDialog(null);
+    if (mode === "p2p" && activeScope === "my_plans") {
+      refreshActiveMainTabRef.current();
+      return;
+    }
     setMode("p2p");
     setActiveScope("my_plans");
-  }, []);
+  }, [activeScope, mode]);
+
+  const applyDiscoverSelection = useCallback(
+    (next: DiscoverSelection) => {
+      setDiscoverSelection(next);
+      setDiscoverDialog(null);
+      const feed = discoverVisibleFeed(next);
+      const combinedUsesRpc =
+        feed === "combined" && PEOPLE_COMBINED_DISCOVER_RPC_ENABLED;
+      if (feed === "plans" || (feed === "combined" && !combinedUsesRpc)) {
+        onRequestOpenPlansMount();
+      }
+      if (feed === "plans") {
+        setMode("p2p");
+        setActiveScope("open_plans");
+        return;
+      }
+      // Combined RPC owns its feed — do not warm standalone Events pair-up.
+      // Events / Today / dual-deck Combined still mount Discover pair-up.
+      if (!combinedUsesRpc) {
+        onRequestDiscoverMount();
+      }
+      setMode("p2p");
+      setActiveScope("discover");
+    },
+    [onRequestDiscoverMount, onRequestOpenPlansMount]
+  );
 
   const enterDiscover = useCallback(() => {
-    onRequestDiscoverMount();
-    setMode("p2p");
-    setActiveScope("discover");
-  }, [onRequestDiscoverMount]);
+    if (dateChoice.kind === "none") {
+      applyDiscoverSelection(discoverSelection);
+      return;
+    }
+    applyDiscoverSelection(
+      discoverSelectionAfterDateChoice(discoverSelection, dateChoice).selection
+    );
+  }, [applyDiscoverSelection, dateChoice, discoverSelection]);
 
   const handleSelectDiscover = useCallback(() => {
     if (discoverEnableBusy) return;
@@ -904,15 +1080,102 @@ export default function MatchDeckOverlay({
       return;
     }
 
+    const onDiscoverSurface =
+      mode === "p2p" &&
+      (activeScope === "discover" || activeScope === "open_plans");
+    if (onDiscoverSurface) {
+      refreshActiveMainTabRef.current();
+      return;
+    }
+
     enterDiscover();
-  }, [discoverEnableBusy, discoverEnabled, enterDiscover]);
+  }, [
+    activeScope,
+    discoverEnableBusy,
+    discoverEnabled,
+    enterDiscover,
+    mode,
+  ]);
 
   const handleSelectOpenPlans = useCallback(() => {
+    if (mode === "p2p" && activeScope === "open_plans") return;
     setDiscoverDialog(null);
     onRequestOpenPlansMount();
     setMode("p2p");
     setActiveScope("open_plans");
-  }, [onRequestOpenPlansMount]);
+  }, [activeScope, mode, onRequestOpenPlansMount]);
+
+  const handleToggleDiscoverToday = useCallback(() => {
+    applyDiscoverSelection(reduceDiscoverChip(discoverSelection, "today"));
+  }, [applyDiscoverSelection, discoverSelection]);
+
+  const handleToggleDiscoverType = useCallback(
+    (type: "events" | "plans") => {
+      applyDiscoverSelection(reduceDiscoverChip(discoverSelection, type));
+    },
+    [applyDiscoverSelection, discoverSelection]
+  );
+
+  const clearDiscoverFilters = useCallback(() => {
+    const selection = discoverSelectionRef.current;
+    if (
+      selection.todayOn !== DISCOVER_SELECTION_DEFAULT.todayOn ||
+      selection.typeFocus !== DISCOVER_SELECTION_DEFAULT.typeFocus
+    ) {
+      applyDiscoverSelection(DISCOVER_SELECTION_DEFAULT);
+    }
+    if (dateChoice.kind !== "none") {
+      onDateChoiceChange?.(PEOPLE_DATE_NONE);
+    }
+  }, [applyDiscoverSelection, dateChoice.kind, onDateChoiceChange]);
+
+  const applyPeopleDateChoice = useCallback(
+    (choice: PeopleDateChoice) => {
+      const onDiscoverDate =
+        mode === "p2p" &&
+        (activeScope === "discover" || activeScope === "open_plans");
+      if (!onDiscoverDate) {
+        if (choice.kind === "none" && dateChoice.kind === "none") return;
+        onDateChoiceChange?.(choice);
+        return;
+      }
+      if (
+        choice.kind === "none" &&
+        !discoverSelection.todayOn &&
+        dateChoice.kind === "none"
+      ) {
+        return;
+      }
+      const result = discoverSelectionAfterDateChoice(discoverSelection, choice);
+      const nextFeed = discoverVisibleFeed(result.selection);
+      if (
+        result.selection.todayOn !== discoverSelection.todayOn ||
+        result.selection.typeFocus !== discoverSelection.typeFocus
+      ) {
+        applyDiscoverSelection(result.selection);
+      }
+      if (!result.applyChoice) return;
+      if (choice.kind === "none" && dateChoice.kind === "none") return;
+      if (nextFeed === "plans" || nextFeed === "events") {
+        onPeopleListTargetChange?.({
+          mode: "p2p",
+          scope: nextFeed === "plans" ? "open_plans" : "discover",
+          groupsTab: groupUpScope.browseTab,
+        });
+      }
+      onDateChoiceChange?.(choice);
+    },
+    [
+      activeScope,
+      applyDiscoverSelection,
+      dateChoice.kind,
+      discoverSelection,
+      groupUpScope.browseTab,
+      mode,
+      onDateChoiceChange,
+      onPeopleListTargetChange,
+    ]
+  );
 
   const handleDiscoverInfo = useCallback(() => {
     setDiscoverDialog("info");
@@ -988,8 +1251,8 @@ export default function MatchDeckOverlay({
     setDiscoverDialog(null);
     onRequestGroupUpsMount();
     if (mode === "groups") {
-      /* Already on Groups: re-tap toggles New ↔ Yours (same browseTab as top). */
-      toggleGroupsYoursBrowse();
+      /* Already on Groups: re-tap refreshes the current New or Yours view. */
+      refreshActiveMainTabRef.current();
       return;
     }
     /* Entering Groups from Duo/Discover/Plans → normal discovery. */
@@ -999,26 +1262,96 @@ export default function MatchDeckOverlay({
     handleSelectGroupsBrowseTab,
     mode,
     onRequestGroupUpsMount,
-    toggleGroupsYoursBrowse,
   ]);
+
+  /**
+   * Feed Group Up overlay "Discover" → People Groups (one-shot).
+   * Uses selectGroupsMode's enter path (not the re-tap Yours toggle).
+   */
+  const peopleGroupsOpenIntentEpoch = useSyncExternalStore(
+    subscribePeopleGroupsOpenIntent,
+    getPeopleGroupsOpenIntentEpoch,
+    getPeopleGroupsOpenIntentEpoch
+  );
+  useEffect(() => {
+    if (!isPeopleTabVisible) return;
+    if (!consumePeopleGroupsOpenIntent()) return;
+    setDiscoverDialog(null);
+    onRequestGroupUpsMount();
+    handleSelectGroupsBrowseTab("new");
+    setMode("groups");
+  }, [
+    handleSelectGroupsBrowseTab,
+    isPeopleTabVisible,
+    onRequestGroupUpsMount,
+    peopleGroupsOpenIntentEpoch,
+  ]);
+
+  /**
+   * Event Duo join toast "See who's interested" → People Duo (one-shot).
+   * Canonical Duo mode: p2p + my_plans (no source-post filter).
+   */
+  const peopleDuoOpenIntentEpoch = useSyncExternalStore(
+    subscribePeopleDuoOpenIntent,
+    getPeopleDuoOpenIntentEpoch,
+    getPeopleDuoOpenIntentEpoch
+  );
+  useEffect(() => {
+    if (!isPeopleTabVisible) return;
+    if (!consumePeopleDuoOpenIntent()) return;
+    setDiscoverDialog(null);
+    setMode("p2p");
+    setActiveScope("my_plans");
+  }, [isPeopleTabVisible, peopleDuoOpenIntentEpoch]);
 
   const flatActiveDestination: PeopleFlatDestination =
     mode === "groups"
       ? "groups"
-      : activeScope === "discover"
-        ? "discover"
-        : activeScope === "open_plans"
-          ? "plans"
-          : "duo";
+      : activeScope === "my_plans"
+        ? "duo"
+        : "discover";
+  const discoverFeed: DiscoverVisibleFeed = discoverVisibleFeed(discoverSelection);
+  const todaySections = todaySectionsFor(discoverFeed);
+  const discoverSegment: DiscoverFeedSegment =
+    discoverFeed === "events" ? "events" : discoverFeed === "plans" ? "plans" : "today";
+  const todaySegmentActiveRef = useRef(false);
+  const discoverFeedRef = useRef(discoverFeed);
+  discoverFeedRef.current = discoverFeed;
+  todaySegmentActiveRef.current =
+    mode === "p2p" &&
+    (activeScope === "discover" || activeScope === "open_plans") &&
+    discoverSelection.todayOn;
+
+  useEffect(() => {
+    if (discoverFeed !== "combined") return;
+    if (PEOPLE_COMBINED_DISCOVER_RPC_ENABLED) return;
+    if (!isPeopleTabVisible || mode !== "p2p" || activeScope !== "discover") return;
+    onRequestOpenPlansMount();
+  }, [
+    activeScope,
+    discoverFeed,
+    isPeopleTabVisible,
+    mode,
+    onRequestOpenPlansMount,
+  ]);
+  /**
+   * Phase 3D — nav chrome without TOP_NAV_TO_LIST_GAP, plus Discover segment
+   * clearance (same geometry as the absolute segment toggle). Avoids stacking
+   * list-gap + under-nav gap. Groups browse still uses its own clearance.
+   */
+  const discoverSegmentTopPad = `calc(${peopleDuoModernScrollTopInset()} + ${PEOPLE_DISCOVER_SEGMENT_CLEARANCE_PX}px)`;
 
   useEffect(() => {
     if (!isPeopleTabVisible) return;
-    const destination = flatActiveDestination;
+    const destination =
+      mode !== "groups" && activeScope === "open_plans"
+        ? "plans"
+        : flatActiveDestination;
     const timer = window.setTimeout(() => {
       trackPeopleDestination(destination);
     }, USAGE_DESTINATION_SETTLE_MS);
     return () => window.clearTimeout(timer);
-  }, [flatActiveDestination, isPeopleTabVisible]);
+  }, [activeScope, flatActiveDestination, isPeopleTabVisible, mode]);
 
   /** Drives PeopleDuoModeTransition — Groups included in same order as bottom nav. */
   const activePrimaryScope: PeoplePrimaryScope =
@@ -1029,6 +1362,9 @@ export default function MatchDeckOverlay({
       setContentScope(scope);
     }
   }, []);
+  const [peopleScopePhase, setPeopleScopePhase] = useState<
+    "idle" | "out" | "in"
+  >("idle");
 
   /**
    * Mark the settled owned current for a browsing identity.
@@ -1093,6 +1429,10 @@ export default function MatchDeckOverlay({
       : null;
 
   const [peopleRefreshEpoch, setPeopleRefreshEpoch] = useState(0);
+  const [headerRetapRefreshing, setHeaderRetapRefreshing] = useState(false);
+  const [peoplePtrRefreshing, setPeoplePtrRefreshing] = useState(false);
+  const headerRetapCountRef = useRef(0);
+  const yoursRefreshFlightRef = useRef<Promise<void> | null>(null);
   const [ptrSurfaceEl, setPtrSurfaceEl] = useState<HTMLDivElement | null>(
     null
   );
@@ -1109,6 +1449,26 @@ export default function MatchDeckOverlay({
   peopleHardRefreshActiveRef.current = peopleHardRefreshActive;
   const mineProfileOpenRef = useRef(mineProfileOpen);
   mineProfileOpenRef.current = mineProfileOpen;
+
+  const scrollVisiblePeopleFeedToTop = useCallback(() => {
+    const surface = ptrSurfaceEl;
+    const lists = surface?.querySelectorAll("[data-people-feed-list]");
+    if (lists) {
+      for (const node of lists) {
+        if (node instanceof HTMLElement && node.clientHeight > 0) {
+          const list = node;
+          list.scrollTop = 0;
+          return;
+        }
+      }
+    }
+    const list = surface?.querySelector("[data-people-feed-list]");
+    if (list instanceof HTMLElement && list.clientHeight > 0) {
+      list.scrollTop = 0;
+    }
+  }, [ptrSurfaceEl]);
+  const scrollPeopleFeedToTopRef = useRef(scrollVisiblePeopleFeedToTop);
+  scrollPeopleFeedToTopRef.current = scrollVisiblePeopleFeedToTop;
 
   const applyHardRefreshDeckReset = useCallback(
     (scope: PeopleHardRefreshScope) => {
@@ -1131,6 +1491,7 @@ export default function MatchDeckOverlay({
         invalidateMatchDeckSessionScopeAfterHardRefresh({
           kind: "groups_new",
         });
+        scrollVisiblePeopleFeedToTop();
       } else {
         setScopeState((prev) => ({
           ...prev,
@@ -1147,11 +1508,19 @@ export default function MatchDeckOverlay({
           kind: "pairUp",
           scope,
         });
+        if (scope === "discover" || scope === "open_plans") {
+          clearPeopleFeedScroll(
+            scope === "discover"
+              ? PEOPLE_DISCOVER_EVENTS_SCROLL_KEY
+              : PEOPLE_OPEN_PLANS_SCROLL_KEY
+          );
+        }
+        scrollVisiblePeopleFeedToTop();
       }
       setPairUpSeenEpoch((n) => n + 1);
       setSeenBootstrapEpoch((n) => n + 1);
     },
-    []
+    [scrollVisiblePeopleFeedToTop]
   );
 
   const hardRefreshPeopleDeckScope = useCallback(
@@ -1222,10 +1591,136 @@ export default function MatchDeckOverlay({
   const hardRefreshPeopleDeckScopeRef = useRef(hardRefreshPeopleDeckScope);
   hardRefreshPeopleDeckScopeRef.current = hardRefreshPeopleDeckScope;
 
+  const combinedDiscoverRef = useRef(combinedDiscover);
+  combinedDiscoverRef.current = combinedDiscover;
+
+  const runCombinedDiscoverRefresh = useCallback(async () => {
+    if (PEOPLE_COMBINED_DISCOVER_RPC_ENABLED) {
+      const deck = combinedDiscoverRef.current;
+      if (!deck) return;
+      await deck.hardRefresh();
+      return;
+    }
+    const tasks: Promise<unknown>[] = [];
+    const eventsDeck = discoverRef.current;
+    const plansDeck = openPlansRef.current;
+    if (eventsDeck) tasks.push(eventsDeck.hardRefresh());
+    if (plansDeck) tasks.push(plansDeck.hardRefresh());
+    if (tasks.length === 0) return;
+    await Promise.all(tasks);
+  }, []);
+
+  const commitTodayDiscoverPtr = useCallback(() => {
+    const feed = discoverFeedRef.current;
+    return runPeopleDiscoverSegmentPtrCommit({
+      clearScroll: () => {
+        if (
+          feed === "today-both" ||
+          feed === "today-events" ||
+          feed === "today-plans"
+        ) {
+          clearPeopleFeedScroll(peopleTodayScrollKey(feed));
+        }
+      },
+      bumpScrollResetKey: () => setTodayScrollResetKey((n) => n + 1),
+      scrollToTop: () => scrollPeopleFeedToTopRef.current(),
+      runRefresh: () =>
+        todayPtrRefreshRef.current?.() ?? Promise.resolve(),
+    });
+  }, []);
+
+  const commitCombinedDiscoverPtr = useCallback(() => {
+    return runPeopleDiscoverSegmentPtrCommit({
+      clearScroll: () =>
+        clearPeopleFeedScroll(PEOPLE_DISCOVER_COMBINED_SCROLL_KEY),
+      bumpScrollResetKey: () => setCombinedScrollResetKey((n) => n + 1),
+      scrollToTop: () => scrollPeopleFeedToTopRef.current(),
+      runRefresh: runCombinedDiscoverRefresh,
+    });
+  }, [runCombinedDiscoverRefresh]);
+
+  const refreshActiveMainTab = useCallback(() => {
+    if (!peopleHardRefreshActiveRef.current) return;
+    if (todaySegmentActiveRef.current) {
+      void commitTodayDiscoverPtr();
+      return;
+    }
+    if (discoverFeedRef.current === "combined") {
+      void commitCombinedDiscoverPtr();
+      return;
+    }
+    scrollVisiblePeopleFeedToTop();
+    if (mode === "groups" && groupUpScope.browseTab === "yours") {
+      if (yoursRefreshFlightRef.current) return;
+      const run = (async () => {
+        headerRetapCountRef.current += 1;
+        setHeaderRetapRefreshing(true);
+        try {
+          onRequestGroupUpsMount();
+          if (!groupUps) return;
+          await groupUps.hardRefresh();
+          setGroupUpScope((prev) =>
+            prev.browseTab === "yours"
+              ? {
+                  ...prev,
+                  currentOpportunityIdByTab: {
+                    ...prev.currentOpportunityIdByTab,
+                    yours: null,
+                  },
+                }
+              : prev
+          );
+          scrollVisiblePeopleFeedToTop();
+        } catch {
+          toast.error(peopleUiCopy.deckLoadError);
+        } finally {
+          yoursRefreshFlightRef.current = null;
+          headerRetapCountRef.current = Math.max(
+            0,
+            headerRetapCountRef.current - 1
+          );
+          if (headerRetapCountRef.current === 0) {
+            setHeaderRetapRefreshing(false);
+          }
+        }
+      })();
+      yoursRefreshFlightRef.current = run;
+      return;
+    }
+    const scope = hardRefreshScopeRef.current;
+    if (!scope || !isPeopleHardRefreshScope(scope)) return;
+    headerRetapCountRef.current += 1;
+    setHeaderRetapRefreshing(true);
+    void hardRefreshPeopleDeckScope(scope).finally(() => {
+      headerRetapCountRef.current = Math.max(0, headerRetapCountRef.current - 1);
+      if (headerRetapCountRef.current === 0) {
+        setHeaderRetapRefreshing(false);
+      }
+    });
+  }, [
+    commitCombinedDiscoverPtr,
+    commitTodayDiscoverPtr,
+    groupUpScope.browseTab,
+    groupUps,
+    hardRefreshPeopleDeckScope,
+    mode,
+    onRequestGroupUpsMount,
+    scrollVisiblePeopleFeedToTop,
+  ]);
+  refreshActiveMainTabRef.current = refreshActiveMainTab;
+
   /** People tab re-tap → same hard refresh as pull (active supported scope only). */
   useEffect(() => {
     const onTabRefresh = () => {
       if (!peopleHardRefreshActiveRef.current) return;
+      if (todaySegmentActiveRef.current) {
+        void commitTodayDiscoverPtr();
+        return;
+      }
+      if (discoverFeedRef.current === "combined") {
+        void commitCombinedDiscoverPtr();
+        return;
+      }
       const scope = hardRefreshScopeRef.current;
       if (!scope || !isPeopleHardRefreshScope(scope)) return;
       void hardRefreshPeopleDeckScopeRef.current(scope);
@@ -1234,40 +1729,51 @@ export default function MatchDeckOverlay({
     return () => {
       window.removeEventListener(PEOPLE_TAB_REFRESH_EVENT, onTabRefresh);
     };
-  }, []);
+  }, [commitCombinedDiscoverPtr, commitTodayDiscoverPtr]);
 
   const ptrEnabled =
     peopleHardRefreshActive &&
+    peopleScopePhase === "idle" &&
     Boolean(hydrateSeenScope) &&
     !mineProfileOpen &&
     !photoPromptOpen &&
+    !filterSheetOpen &&
+    discoverDialog == null &&
     !(mode === "p2p" && activeScope !== contentScope);
 
-  const {
-    pullPx: peoplePullPx,
-    pullProgress: peoplePullProgress,
-    isRefreshing: peoplePtrRefreshing,
-  } = useHomePullToRefresh({
-    enabled: ptrEnabled,
-    onCommit: () => {
-      const scope = hardRefreshScopeRef.current;
-      if (!scope) return;
-      return hardRefreshPeopleDeckScopeRef.current(scope);
-    },
-    refreshEpoch: peopleRefreshEpoch,
-    /**
-     * Discover / Plans / Groups scroll inside `[data-people-feed-list]`.
-     * Read live each gesture — never stub 0 (that stole mid-feed scrolls on Android).
-     * Duo has no feed list → 0 so PTR still works on the carousel surface.
-     */
-    getScrollTop: () => {
-      const surface = ptrSurfaceEl;
-      if (!surface) return 0;
-      const list = surface.querySelector("[data-people-feed-list]");
-      return list instanceof HTMLElement ? list.scrollTop : 0;
-    },
-    touchTarget: ptrSurfaceEl,
-  });
+  const onPeoplePtrRefreshingChange = useCallback((refreshing: boolean) => {
+    setPeoplePtrRefreshing(refreshing);
+  }, []);
+
+  /**
+   * Discover / Plans / Groups scroll inside `[data-people-feed-list]`.
+   * Read live each gesture — never stub 0 (that stole mid-feed scrolls on Android).
+   * Duo has no feed list → 0 so PTR still works on the carousel surface.
+   */
+  const getPeoplePtrScrollTop = useCallback(() => {
+    const surface = ptrSurfaceEl;
+    if (!surface) return 0;
+    const lists = surface.querySelectorAll("[data-people-feed-list]");
+    for (const node of lists) {
+      if (node instanceof HTMLElement && node.clientHeight > 0) {
+        return node.scrollTop;
+      }
+    }
+    if (surface.querySelector("[data-people-deck-carousel-host]")) return 0;
+    return lists.length > 0 ? Number.POSITIVE_INFINITY : 0;
+  }, [ptrSurfaceEl]);
+
+  const onPeoplePtrCommit = useCallback(() => {
+    if (todaySegmentActiveRef.current) {
+      return commitTodayDiscoverPtr();
+    }
+    if (discoverFeedRef.current === "combined") {
+      return commitCombinedDiscoverPtr();
+    }
+    const scope = hardRefreshScopeRef.current;
+    if (!scope) return;
+    return hardRefreshPeopleDeckScopeRef.current(scope);
+  }, [commitCombinedDiscoverPtr, commitTodayDiscoverPtr]);
 
   useEffect(() => {
     if (!mineProfileOpen && !photoPromptOpen) return;
@@ -1392,7 +1898,6 @@ export default function MatchDeckOverlay({
     const peopleTabActive = peopleShellActiveTab === "people";
     const prev = prevPeopleTabActiveRef.current;
     prevPeopleTabActiveRef.current = peopleTabActive;
-    // Create cover: activeTab stays "people" while covered — no leave mark.
     if (peopleTabsCovered && peopleTabActive) return;
     if (prev && !peopleTabActive) {
       markSettledCurrentSeen();
@@ -1414,6 +1919,7 @@ export default function MatchDeckOverlay({
       activeScope,
       scopes: scopeState,
       groupUp: groupUpScope,
+      discoverSelection: discoverSelectionRef.current,
     });
   }, [
     activeScope,
@@ -1480,8 +1986,13 @@ export default function MatchDeckOverlay({
   const interleaved = useMemo(() => {
     void discoverRotateEpoch;
     const previousOrdered = orderedIdsRef.current[contentScope];
-    const next =
-      contentScope === "discover" && authUserId
+    const serverOrder = discoverDeckUsesServerOrder(
+      PEOPLE_DISCOVER_V3_ENABLED,
+      contentScope
+    );
+    const next = serverOrder
+      ? browsable
+      : contentScope === "discover" && authUserId
         ? orderDiscoverCandidates({
             userId: authUserId,
             candidates: browsable,
@@ -1550,6 +2061,37 @@ export default function MatchDeckOverlay({
     return rows;
   }, [scopeSnap.activeOrderedIds, sourceRows]);
 
+  /**
+   * Discover staged presentation. Default ON.
+   * Rollback: VITE_DISCOVER_STAGED_PRESENT=false then rebuild.
+   * Stages already-accepted deckRows for paint; pagination/seen use full deckRows.
+   * Combined RPC owns its own staging in PeopleDiscoverCombinedBody — do not
+   * run a redundant Overlay session on the same surface.
+   */
+  const combinedRpcOwnsDiscoverPresentation =
+    PEOPLE_COMBINED_DISCOVER_RPC_ENABLED && discoverFeed === "combined";
+  const overlayDiscoverStagingScope =
+    contentScope === "discover" && !combinedRpcOwnsDiscoverPresentation;
+  const discoverStagedCancelKey = `${authUserId ?? ""}|${discoverFeed}|${eventsScrollResetKey}`;
+  const {
+    presentedRows: discoverStagedPresentedRows,
+    stagingActive: discoverStagingActive,
+    acceptedCount: discoverStagedAcceptedCount,
+    presentedCount: discoverStagedPresentedCount,
+  } = useDiscoverStagedPresentation({
+    isDiscoverScope: overlayDiscoverStagingScope,
+    acceptedRows: overlayDiscoverStagingScope
+      ? deckRows
+      : (EMPTY_DISCOVER_STAGED_ACCEPTED_ROWS as PairUpCandidate[]),
+    peopleTabVisible: isPeopleTabVisible,
+    cancelKey: discoverStagedCancelKey,
+    loadPresentSurface: "discover",
+  });
+  /** Mounted Discover list rows — staged prefix when experiment ON, else full deck. */
+  const discoverListRows = overlayDiscoverStagingScope
+    ? discoverStagedPresentedRows
+    : deckRows;
+
   const foundIndex = indexOfOpportunity(
     deckRows,
     scopeSnap.currentOpportunityId
@@ -1567,6 +2109,17 @@ export default function MatchDeckOverlay({
   const current =
     pinned ??
     (foundIndex >= 0 ? deckRows[foundIndex] : null);
+  const commentRouteGenerationRef = useRef(0);
+  const commentRouteMountedRef = useRef(true);
+  useEffect(() => {
+    commentRouteGenerationRef.current += 1;
+  }, [current?.opportunity_id, contentScope]);
+  useEffect(() => {
+    commentRouteMountedRef.current = true;
+    return () => {
+      commentRouteMountedRef.current = false;
+    };
+  }, []);
   const controlsLocked = phase === "expressing" || phase === "completing";
   const isDiscoverScope = contentScope === "discover";
   const isDuoAtmosphereScope =
@@ -1610,15 +2163,12 @@ export default function MatchDeckOverlay({
 
   const handleMineAtmosphereChange = useCallback(
     (report: PeopleMineAtmosphereReport) => {
-      if (
-        !shouldApplyMineAtmosphereReport({
-          reportIdentityKey: report.identityKey,
-          authoritativeIdentityKey: mineAtmosphereIdentityRef.current,
-          ready: report.ready,
-        })
-      ) {
-        return;
-      }
+      const applied = shouldApplyMineAtmosphereReport({
+        reportIdentityKey: report.identityKey,
+        authoritativeIdentityKey: mineAtmosphereIdentityRef.current,
+        ready: report.ready,
+      });
+      if (!applied) return;
       applyMineAtmospherePath(report.path);
     },
     [applyMineAtmospherePath]
@@ -1713,13 +2263,23 @@ export default function MatchDeckOverlay({
       const eligibleOrdered = sourceRows
         .map((row) => row.opportunity_id)
         .filter(Boolean);
-      nextActive = rebuildPairUpActiveOrderedIds({
-        eligibleOrdered,
-        previousActive: snap.activeOrderedIds,
-        currentId: snap.currentOpportunityId,
-        seenIds: pairUpSeenIds,
-        retiredIds: snap.retiredIds,
-      });
+      nextActive = discoverDeckUsesServerOrder(
+        PEOPLE_DISCOVER_V3_ENABLED,
+        contentScope
+      )
+        ? orderDiscoverServerIds({
+            eligibleOrdered,
+            previousActive: snap.activeOrderedIds,
+            currentId: snap.currentOpportunityId,
+            retiredIds: snap.retiredIds,
+          })
+        : rebuildPairUpActiveOrderedIds({
+            eligibleOrdered,
+            previousActive: snap.activeOrderedIds,
+            currentId: snap.currentOpportunityId,
+            seenIds: pairUpSeenIds,
+            retiredIds: snap.retiredIds,
+          });
     } else {
       nextActive = filterOrderedIdsToEligible(
         snap.activeOrderedIds,
@@ -1744,6 +2304,11 @@ export default function MatchDeckOverlay({
       );
     } else if (nextCurrent == null && nextActive.length > 0) {
       if (
+        contentScope === "discover" &&
+        discoverDeckUsesServerOrder(PEOPLE_DISCOVER_V3_ENABLED, contentScope)
+      ) {
+        nextCurrent = nextActive[0] ?? null;
+      } else if (
         (contentScope === "my_plans" || contentScope === "discover") &&
         !useDevMocks &&
         snap.activeOrderedIds.length === 0
@@ -1775,8 +2340,8 @@ export default function MatchDeckOverlay({
   ]);
 
   useEffect(() => {
-    /* Discover vertical feed: never prune above the viewport — shrinks DOM and jumps scroll. */
-    if (contentScope === "discover") return;
+    /* Discover and Plans: never prune above the viewport — shrinks DOM and jumps scroll. */
+    if (contentScope === "discover" || contentScope === "open_plans") return;
     const snap = scopeStateRef.current[contentScope];
     const pruned = pruneActiveOrderedIds(
       snap.activeOrderedIds,
@@ -1817,6 +2382,16 @@ export default function MatchDeckOverlay({
   ]);
 
   useEffect(() => {
+    // SUSPEND: no automatic People deck pagination while the tab is hidden
+    // (Messages / Profile / Create cover). Keep candidates + cursor; resume on return.
+    if (!isPeopleTabVisible) return;
+    if (discoverFeed === "combined") return;
+    // Phase 3E — Discover Events list owns scroll prefetch via PeopleFeedList;
+    // skip redundant index remaining≤8 triggers on that surface.
+    if (discoverFeed === "events") return;
+    // Discover empty recovery belongs to the mounted feed list so a short
+    // or empty page cannot refetch the same cursor on every in-flight toggle.
+    if (contentScope === "discover" && deckRows.length === 0) return;
     const remaining = deckRows.length - index - 1;
     const emptyNeedsPage = shouldLoadMoreForEmptyWindow({
       visibleCount: deckRows.length,
@@ -1865,9 +2440,11 @@ export default function MatchDeckOverlay({
     activeScope,
     contentScope,
     deckRows,
+    discoverFeed,
     hasMore,
     index,
     isPairUpSeenScope,
+    isPeopleTabVisible,
     loadMore,
     loadMoreInFlight,
     pairUpSeenIds,
@@ -1944,7 +2521,7 @@ export default function MatchDeckOverlay({
           }
           navigate(messagesConversationPath(done.conversation_id), {
             state: {
-              backgroundLocation: openLocationRef.current,
+              backgroundLocation: readRouterLocationSnapshot(),
               otherUserId: done.other_user_id,
             },
           });
@@ -2049,7 +2626,7 @@ export default function MatchDeckOverlay({
     setDuoActionFeedback(null);
     navigate(messagesConversationPath(confirm.conversationId), {
       state: {
-        backgroundLocation: openLocationRef.current,
+        backgroundLocation: readRouterLocationSnapshot(),
         otherUserId: confirm.otherUserId,
       },
     });
@@ -2415,9 +2992,26 @@ export default function MatchDeckOverlay({
     []
   );
 
-  const closeMineProfileOverlay = useCallback(() => {
-    setMineProfileOpen(null);
-  }, []);
+  const openStandardPeopleProfile = useCallback(
+    (nav: {
+      scope: "my_plans" | "discover" | "groups";
+      opportunityId: string;
+      personKey: string;
+      openKey: string;
+    }) => {
+      setMineProfileOpen(null);
+      navigate(profileByUsername(nav.openKey), {
+        state: peopleProfileLocationState({
+          returnTo: Paths.people,
+          scope: nav.scope,
+          opportunityId: nav.opportunityId,
+          personKey: nav.personKey,
+          openKey: nav.openKey,
+        }),
+      });
+    },
+    [navigate]
+  );
 
   const openMineProfileForCandidate = useCallback(
     (candidate: PairUpCandidate) => {
@@ -2432,19 +3026,32 @@ export default function MatchDeckOverlay({
         contentScope
       );
       if (!ctx) return;
-      setMineProfileOpen(ctx);
+      // Deck state stays on the mounted People tab. Do not open the portal.
+      openStandardPeopleProfile({
+        scope: ctx.scope,
+        opportunityId: ctx.opportunityId,
+        personKey: ctx.personKey,
+        openKey: ctx.openKey,
+      });
     },
-    [contentScope]
+    [contentScope, openStandardPeopleProfile]
   );
 
-  const openGroupHostProfile = useCallback((candidate: GroupUpCandidate) => {
-    // Same overlay lifecycle as Duo: set open context only.
-    // Do NOT suspend/reset groupUpScope, remount the deck, or clear mediaIndex —
-    // GroupUpDeckBody stays mounted under the portal; Back restores exact state.
-    const ctx = createGroupHostProfileOpenContext(candidate);
-    if (!ctx) return;
-    setMineProfileOpen(ctx);
-  }, []);
+  const openGroupHostProfile = useCallback(
+    (candidate: GroupUpCandidate) => {
+      // Do NOT suspend/reset groupUpScope, remount the deck, or clear mediaIndex.
+      // People stays mounted under the other-profile tab; Back restores it.
+      const ctx = createGroupHostProfileOpenContext(candidate);
+      if (!ctx) return;
+      openStandardPeopleProfile({
+        scope: "groups",
+        opportunityId: ctx.opportunityId,
+        personKey: ctx.personKey,
+        openKey: ctx.openKey,
+      });
+    },
+    [openStandardPeopleProfile]
+  );
 
   const clearDuoActionFeedback = useCallback(() => {
     if (duoActionFeedbackTimerRef.current != null) {
@@ -2540,6 +3147,7 @@ export default function MatchDeckOverlay({
         activeScope: scope,
         scopes: nextScopes,
         groupUp: groupUpScopeRef.current,
+        discoverSelection: discoverSelectionRef.current,
       });
     },
     [authUserId]
@@ -2880,6 +3488,12 @@ export default function MatchDeckOverlay({
         contentScope as PairUpSeenScope,
         opportunityId
       );
+      if (PEOPLE_DISCOVER_V3_ENABLED && contentScope === "discover") {
+        const row = discoverPresentedRowsRef.current.find(
+          (candidate) => candidate.opportunity_id === opportunityId
+        );
+        if (row) noteDiscoverCardPresented(authUserId, pairUpPersonKey(row));
+      }
       setPairUpSeenEpoch((n) => n + 1);
     },
     [authUserId, contentScope, isPairUpSeenScope]
@@ -2930,7 +3544,10 @@ export default function MatchDeckOverlay({
    * repeated scrolling can rotate again without unbounded DOM growth.
    */
   useEffect(() => {
-    if (contentScope !== "discover") return;
+    if (discoverDeckUsesServerOrder(PEOPLE_DISCOVER_V3_ENABLED, contentScope)) {
+      return;
+    }
+    if (contentScope !== "discover" || discoverFeed === "combined") return;
     if (useDevMocks || loadMoreInFlight || hasMore) return;
     if (candidates.length <= 1 || deckRows.length === 0) return;
     const remaining = deckRows.length - index - 1;
@@ -2952,6 +3569,7 @@ export default function MatchDeckOverlay({
     candidates.length,
     contentScope,
     deckRows.length,
+    discoverFeed,
     hasMore,
     index,
     loadMoreInFlight,
@@ -2959,31 +3577,15 @@ export default function MatchDeckOverlay({
     useDevMocks,
   ]);
 
-  /**
-   * Normal Discover entry: always start at the feed top (portrait first).
-   * Do not restore currentOpportunityId — that id lives on opportunity boxes
-   * under the portrait and was scrolling event cards into the nav band.
-   * Fresh PeopleFeedList mounts already at 0; this clears any stale reuse.
-   */
-  useLayoutEffect(() => {
-    if (contentScope !== "discover") return;
-    const resetTop = () => {
-      const list = ptrSurfaceEl?.querySelector("[data-people-feed-list]");
-      if (list instanceof HTMLElement) list.scrollTop = 0;
-    };
-    resetTop();
-    const raf = window.requestAnimationFrame(resetTop);
-    return () => window.cancelAnimationFrame(raf);
-  }, [contentScope, ptrSurfaceEl]);
-
   const discoverAppearances = useMemo(() => {
     if (contentScope !== "discover") {
       return [] as DiscoverPersonAppearance<PairUpCandidate>[];
     }
-    return groupDiscoverOpportunities(deckRows, {
+    // Mount only presented rows when DEV staging is active; accepted order intact.
+    return groupDiscoverOpportunities(discoverListRows, {
       previous: discoverAppearancesFreezeRef.current,
     });
-  }, [contentScope, deckRows, discoverRotateEpoch]);
+  }, [contentScope, discoverListRows, discoverRotateEpoch]);
 
   useEffect(() => {
     if (contentScope === "discover") {
@@ -3094,13 +3696,17 @@ export default function MatchDeckOverlay({
     [contentScope, patchScope]
   );
 
-  const handleMineProfileConnect = useCallback(async () => {
-    if (!isMineCandidateProfileOpenContext(mineProfileOpen)) return;
-    await runPairUpConnectForTarget(
-      mineProfileOpen.candidate,
-      mineProfileOpen.scope
-    );
-  }, [mineProfileOpen, runPairUpConnectForTarget]);
+  useEffect(() => {
+    const close = () => setMineProfileOpen(null);
+    window.addEventListener(CLOSE_PEOPLE_PROFILE_OVERLAY_EVENT, close);
+    return () => {
+      window.removeEventListener(CLOSE_PEOPLE_PROFILE_OVERLAY_EVENT, close);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (peopleShellActiveTab !== "people") setMineProfileOpen(null);
+  }, [peopleShellActiveTab]);
 
   const handleRetryComplete = useCallback(() => {
     if (!pinned || phase !== "completeFailed") return;
@@ -3371,9 +3977,14 @@ export default function MatchDeckOverlay({
     contentScope,
   ]);
 
+  const occurrenceWindow = useMemo(
+    () => (mode === "groups" ? null : peopleDateBounds(dateChoice)),
+    [dateChoice, mode]
+  );
+
   const sourceContextMap = useMemo(
-    () => buildPeopleSourceContextMap(interleaved),
-    [interleaved]
+    () => buildPeopleSourceContextMap(interleaved, occurrenceWindow),
+    [interleaved, occurrenceWindow]
   );
 
   const setPhotoIndexForPerson = useCallback(
@@ -3413,14 +4024,14 @@ export default function MatchDeckOverlay({
           scheduleLabelKind: fromMap.scheduleLabelKind,
         };
       }
-      const normalized = normalizePeopleSourceContext(row);
+      const normalized = normalizePeopleSourceContext(row, occurrenceWindow);
       return {
         caption: normalized.caption,
         scheduleLabel: normalized.scheduleLabel,
         scheduleLabelKind: normalized.scheduleLabelKind,
       };
     },
-    [sourceContextMap]
+    [occurrenceWindow, sourceContextMap]
   );
 
   const canSeePostFor = useCallback((row: PairUpCandidate) => {
@@ -3447,7 +4058,7 @@ export default function MatchDeckOverlay({
       releaseAllPublishedListVideoOwnership();
       navigateToPostDetailInApp(
         navigate,
-        location,
+        readRouterLocationSnapshot(),
         row.source_type!,
         row.source_post_id
       );
@@ -3456,14 +4067,21 @@ export default function MatchDeckOverlay({
       authUserId,
       canSeePostFor,
       contentScope,
-      location,
       markSettledCurrentSeen,
       navigate,
     ]
   );
 
+  const discoverEmptyHasMore =
+    isDiscoverScope &&
+    !useDevMocks &&
+    !pinned &&
+    !error &&
+    deckRows.length === 0 &&
+    hasMore;
   const showLoading =
     mode === "p2p" &&
+    !discoverEmptyHasMore &&
     ((loading && interleaved.length === 0 && !pinned && !useDevMocks) ||
       (deckRows.length === 0 &&
         !pinned &&
@@ -3496,9 +4114,47 @@ export default function MatchDeckOverlay({
     deckRows.length === 0 &&
     trueCaughtUp;
   const emptyKind = isDiscoverScope ? ("discover" as const) : ("duo" as const);
+
+  /**
+   * DEV-only Discover load presentation timings (observation).
+   * Flag: localStorage DBG_DISCOVER_LOAD_PRESENT=1
+   * Staging is the default (VITE_DISCOVER_STAGED_PRESENT=false restores batch).
+   */
+  useLayoutEffect(() => {
+    if (!isDiscoverScope) return;
+    // Combined RPC body owns load-present notes on that surface.
+    if (combinedRpcOwnsDiscoverPresentation) return;
+    noteDiscoverLoadTabVisibility({
+      visible: isPeopleTabVisible,
+      surface: "discover",
+    });
+    noteDiscoverLoadSkeleton({
+      visible: showLoading,
+      renderedRowCount: discoverAppearances.length,
+      surface: "discover",
+    });
+    noteDiscoverLoadReactCommit({
+      renderedRowCount: discoverAppearances.length,
+      acceptedCount: discoverStagedAcceptedCount || deckRows.length,
+      presentedCount: discoverStagedPresentedCount || discoverListRows.length,
+      stagingActive: discoverStagingActive,
+      surface: "discover",
+    });
+  }, [
+    isDiscoverScope,
+    combinedRpcOwnsDiscoverPresentation,
+    isPeopleTabVisible,
+    showLoading,
+    discoverAppearances.length,
+    deckRows.length,
+    discoverListRows.length,
+    discoverStagingActive,
+    discoverStagedAcceptedCount,
+    discoverStagedPresentedCount,
+  ]);
   const handleEmptyExploreHome = useCallback(() => {
     onClose();
-    navigate(Paths.home);
+    navigate(appHomePath());
   }, [navigate, onClose]);
   const connectInteractionLocked =
     controlsLocked || connectResolving || photoPromptOpen;
@@ -3557,35 +4213,34 @@ export default function MatchDeckOverlay({
         });
       };
 
-      if (scope === "my_plans") {
-        void routeDuoCommentTap({
-          rowCommented: row.duo_commented_by_me ?? null,
-          identity: {
-            surface: "duo",
-            opportunityId: row.opportunity_id,
-            sourcePostId,
-            recipientUserId,
-            displayName: commentDisplayName,
-            identitySource,
-            caption: source.caption || null,
-            scheduleLabel: source.scheduleLabel || null,
-            scheduleLabelKind: source.scheduleLabelKind ?? null,
-            sourceType,
-          },
-          openComposer: openWritable,
-        }).then((outcome) => {
-          if (outcome === "unavailable") {
-            toast.error(peopleUiCopy.commentComposerUnavailable);
-          } else if (outcome === "failed") {
-            toast.error("Couldn't open that comment.");
-          } else if (outcome === "reopened-join-failed") {
-            toast.error(peopleUiCopy.commentComposerSentInterestFailed);
-          }
-        });
-        return;
-      }
-
-      openWritable();
+      const routeGeneration = commentRouteGenerationRef.current;
+      void routeDuoCommentTap({
+        rowCommented: row.duo_commented_by_me ?? null,
+        identity: {
+          surface: scope === "discover" ? "discover" : "duo",
+          opportunityId: row.opportunity_id,
+          sourcePostId,
+          recipientUserId,
+          displayName: commentDisplayName,
+          identitySource,
+          caption: source.caption || null,
+          scheduleLabel: source.scheduleLabel || null,
+          scheduleLabelKind: source.scheduleLabelKind ?? null,
+          sourceType,
+        },
+        openComposer: openWritable,
+        isStillCurrent: () =>
+          commentRouteMountedRef.current &&
+          commentRouteGenerationRef.current === routeGeneration,
+      }).then((outcome) => {
+        if (outcome === "unavailable") {
+          toast.error(peopleUiCopy.commentComposerUnavailable);
+        } else if (outcome === "failed") {
+          toast.error("Couldn't open that comment.");
+        } else if (outcome === "reopened-join-failed") {
+          toast.error(peopleUiCopy.commentComposerSentInterestFailed);
+        }
+      });
     },
     [
       connectInteractionLocked,
@@ -3769,6 +4424,7 @@ export default function MatchDeckOverlay({
         body: null,
         viewerHasActivePairUp: null,
         confirmedBySend: false,
+        absenceConfirmed: false,
       },
       listCommented: current.duo_commented_by_me ?? null,
     });
@@ -3793,34 +4449,22 @@ export default function MatchDeckOverlay({
       data-people-match-deck-overlay="true"
       data-people-feed-canvas="true"
     >
-      {ptrEnabled && (peoplePullPx > 2 || peoplePtrRefreshing) ? (
-        <div
-          role="progressbar"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={Math.round(peoplePullProgress * 100)}
-          aria-label={
-            peoplePtrRefreshing ? "Refreshing People" : "Pull to refresh"
-          }
-          className="pointer-events-none absolute left-0 right-0 z-[40] flex justify-center"
-          style={{
-            top: "calc(var(--safe-area-top-layout, 0px) + 3.25rem)",
-            opacity: peoplePtrRefreshing
-              ? 1
-              : Math.min(1, 0.12 + peoplePullProgress * 0.88),
-            transition: peoplePtrRefreshing
-              ? undefined
-              : "opacity 80ms ease-out",
-          }}
-        >
-          <span
-            className={`inline-block h-7 w-7 rounded-full border-2 border-[#F7D047]/30 border-t-[#F7D047] ${
-              peoplePtrRefreshing ? "animate-spin" : ""
-            }`}
-            aria-hidden
-          />
-        </div>
-      ) : null}
+      <PeoplePullRefreshIndicator
+        enabled={ptrEnabled}
+        onCommit={onPeoplePtrCommit}
+        refreshEpoch={peopleRefreshEpoch}
+        getScrollTop={getPeoplePtrScrollTop}
+        touchTarget={ptrSurfaceEl}
+        anchor={
+          mode === "groups" ||
+          activeScope === "discover" ||
+          activeScope === "open_plans"
+            ? "segment"
+            : "header"
+        }
+        headerRefreshing={headerRetapRefreshing}
+        onRefreshingChange={onPeoplePtrRefreshingChange}
+      />
 
       {isDuoAtmosphereScope ? (
         <MineAtmosphereCrossfade
@@ -3895,16 +4539,79 @@ export default function MatchDeckOverlay({
         }
         onSelectDuo={selectDuoMode}
         onSelectDiscover={handleSelectDiscover}
-        onSelectPlans={handleSelectOpenPlans}
         onSelectGroups={selectGroupsMode}
-        onDiscoverInfo={handleDiscoverInfo}
+        onDiscoverInfo={
+          discoverSegment === "events" ? handleDiscoverInfo : undefined
+        }
+        searchQuery={searchQuery}
+        onSearchQueryChange={onSearchQueryChange}
+        filterActive={
+          discoverSelection.todayOn ? false : dateChoice.kind !== "none"
+        }
+        onOpenFilter={() => setFilterSheetOpen(true)}
+        onClearDate={
+          mode === "p2p" &&
+          activeScope === "my_plans" &&
+          dateChoice.kind !== "none"
+            ? () => applyPeopleDateChoice(PEOPLE_DATE_NONE)
+            : undefined
+        }
       />
+      <PeopleFilterSheet
+        open={filterSheetOpen && isPeopleTabVisible}
+        surface={peopleCalendarSurfaceFor({
+          mode: mode === "groups" ? "groups" : "p2p",
+          scope:
+            mode !== "groups" &&
+            discoverSelection.todayOn &&
+            discoverSelection.typeFocus === "plans"
+              ? "open_plans"
+              : mode !== "groups" && discoverSelection.todayOn
+                ? "discover"
+                : contentScope,
+          groupsTab: groupUpScope.browseTab,
+        })}
+        query={searchQuery}
+        dateChoice={
+          mode === "p2p" &&
+          (activeScope === "discover" || activeScope === "open_plans") &&
+          discoverSelection.todayOn
+            ? { kind: "preset", preset: "today" }
+            : dateChoice
+        }
+        userId={authUserId}
+        onDateChoiceChange={applyPeopleDateChoice}
+        onClose={() => setFilterSheetOpen(false)}
+      />
+
+      {mode !== "groups" &&
+      (activeScope === "discover" || activeScope === "open_plans") ? (
+        <PeopleDiscoverSegmentToggle
+          todayOn={discoverSelection.todayOn}
+          typeFocus={discoverSelection.typeFocus}
+          onToggleToday={handleToggleDiscoverToday}
+          onToggleType={handleToggleDiscoverType}
+          onClearDate={
+            discoverFiltersActive(
+              discoverSelection,
+              dateChoice.kind !== "none"
+            )
+              ? clearDiscoverFilters
+              : undefined
+          }
+        />
+      ) : null}
 
       {/* Groups secondary: centered New | Yours under category nav. */}
       {mode === "groups" ? (
         <PeopleGroupsBrowseToggle
           browseTab={groupUpScope.browseTab}
           onToggle={toggleGroupsYoursBrowse}
+          onClearDate={
+            groupUpScope.browseTab === "new" && dateChoice.kind !== "none"
+              ? () => applyPeopleDateChoice(PEOPLE_DATE_NONE)
+              : undefined
+          }
         />
       ) : null}
 
@@ -3928,6 +4635,7 @@ export default function MatchDeckOverlay({
           <PeopleDuoModeTransition
             activeScope={activePrimaryScope}
             onVisualScopeChange={onVisualScopeChange}
+            onPhaseChange={setPeopleScopePhase}
           >
             {(visualScope) =>
               visualScope === "groups" ? (
@@ -3943,6 +4651,20 @@ export default function MatchDeckOverlay({
                     onOpenHostProfile={openGroupHostProfile}
                     seenEpoch={pairUpSeenEpoch}
                     onSeenMarked={bumpPairUpSeenEpoch}
+                    scrollResetKey={
+                      groupUpScope.browseTab === "new"
+                        ? groupsScrollResetKey
+                        : "yours"
+                    }
+                    occurrenceWindow={
+                      groupUpScope.browseTab === "new"
+                        ? peopleDateBounds(dateChoice)
+                        : null
+                    }
+                    dateFilterActive={
+                      groupUpScope.browseTab === "new" && dateChoice.kind !== "none"
+                    }
+                    onClearDateFilter={() => applyPeopleDateChoice(PEOPLE_DATE_NONE)}
                   />
                 ) : (
                   <p
@@ -3966,21 +4688,136 @@ export default function MatchDeckOverlay({
                     authUserId={authUserId}
                     seenEpoch={pairUpSeenEpoch}
                     onSeenMarked={bumpPairUpSeenEpoch}
+                    scrollResetKey={plansScrollResetKey}
+                    dateFilterActive={dateChoice.kind !== "none"}
+                    onClearDateFilter={() => applyPeopleDateChoice(PEOPLE_DATE_NONE)}
                   />
                 ) : (
                   <p
                     className="m-auto px-6 text-center text-[15px] text-[var(--text)]/60"
-                    style={{ paddingTop: peopleFeedContentTopPad() }}
+                    style={{ paddingTop: discoverSegmentTopPad }}
                     data-people-feed-out-of-list-chrome="true"
                   >
                     Loading…
                   </p>
                 )
+              ) : visualScope === "discover" &&
+                contentScope === "discover" &&
+                discoverFeed === "combined" ? (
+                <PeopleDiscoverCombinedBody
+                  visible={isPeopleTabVisible}
+                  scrollResetKey={
+                    eventsScrollResetKey
+                      ? `${combinedScrollResetKey}:${eventsScrollResetKey}`
+                      : combinedScrollResetKey
+                  }
+                  scrollMemoryKey={PEOPLE_DISCOVER_COMBINED_SCROLL_KEY}
+                  topPad={discoverSegmentTopPad}
+                  rpc={
+                    PEOPLE_COMBINED_DISCOVER_RPC_ENABLED && combinedDiscover
+                      ? {
+                          items: combinedDiscover.items,
+                          loading: combinedDiscover.loading,
+                          error: Boolean(combinedDiscover.error),
+                          hasMore: combinedDiscover.hasMore,
+                          onLoadMore: () => combinedDiscover.loadMore(),
+                          onRetry: () => {
+                            void combinedDiscover.refresh();
+                          },
+                        }
+                      : null
+                  }
+                  appearances={
+                    PEOPLE_COMBINED_DISCOVER_RPC_ENABLED
+                      ? []
+                      : discoverAppearances
+                  }
+                  events={
+                    PEOPLE_COMBINED_DISCOVER_RPC_ENABLED
+                      ? {
+                          loading: false,
+                          error: false,
+                          hasMore: false,
+                          loadMoreInFlight: false,
+                          onLoadMore: () => Promise.resolve(),
+                          onRetry: () => {},
+                        }
+                      : {
+                          loading,
+                          error: Boolean(error),
+                          hasMore,
+                          loadMoreInFlight,
+                          onLoadMore: () =>
+                            discover?.loadMore() ?? Promise.resolve(),
+                          onRetry: () => {
+                            void discover?.refresh();
+                          },
+                        }
+                  }
+                  plans={
+                    PEOPLE_COMBINED_DISCOVER_RPC_ENABLED
+                      ? null
+                      : openPlans
+                        ? {
+                            rows: openPlans.candidates.filter(
+                              (row) =>
+                                !scopeState.open_plans.removedIds.includes(
+                                  row.opportunity_id
+                                )
+                            ),
+                            loading: openPlans.loading,
+                            error: Boolean(openPlans.error),
+                            hasMore: openPlans.hasMore,
+                            loadMoreInFlight: false,
+                            onLoadMore: () => openPlans.loadMore(),
+                            onRetry: () => {
+                              void openPlans.refresh();
+                            },
+                          }
+                        : null
+                  }
+                  seenIds={pairUpSeenIds}
+                  onEventHeart={(row) => {
+                    void handleFeedHeart(row);
+                  }}
+                  onEventMessage={handleFeedMessage}
+                  onSeePost={handleSeePostFor}
+                  onOpenProfile={openMineProfileForCandidate}
+                  canSeePost={canSeePostFor}
+                  messageDisabled={connectInteractionLocked || photoPromptOpen}
+                  dateFilterActive={dateChoice.kind !== "none"}
+                  onClearDateFilter={() => applyPeopleDateChoice(PEOPLE_DATE_NONE)}
+                  refreshing={
+                    PEOPLE_COMBINED_DISCOVER_RPC_ENABLED && combinedDiscover
+                      ? combinedDiscover.isValidating
+                      : isValidating
+                  }
+                  onPatchPlanStatus={(id, status) => {
+                    if (
+                      PEOPLE_COMBINED_DISCOVER_RPC_ENABLED &&
+                      combinedDiscover
+                    ) {
+                      combinedDiscover.patchPlanStatus(id, status);
+                      return;
+                    }
+                    openPlans?.patchRequestStatus(id, status);
+                  }}
+                  onRemovePlan={(id) => {
+                    if (
+                      PEOPLE_COMBINED_DISCOVER_RPC_ENABLED &&
+                      combinedDiscover
+                    ) {
+                      combinedDiscover.removeItem(id);
+                      return;
+                    }
+                    handleRemoveOpenPlanCandidate(id);
+                  }}
+                />
               ) : showLoading ? (
                 isDiscoverScope ? (
                   <div
                     className="min-h-0 w-full flex-1 overflow-y-auto"
-                    style={{ paddingTop: peopleFeedContentTopPad() }}
+                    style={{ paddingTop: discoverSegmentTopPad }}
                     data-people-feed-out-of-list-chrome="true"
                   >
                     <PeopleDiscoverFeedSkeleton variant="initial" />
@@ -3991,7 +4828,11 @@ export default function MatchDeckOverlay({
               ) : showError ? (
                 <div
                   className="m-auto flex flex-col items-center gap-3 px-4 text-center"
-                  style={{ paddingTop: peopleFeedContentTopPad() }}
+                  style={{
+                    paddingTop: isDiscoverScope
+                      ? discoverSegmentTopPad
+                      : peopleFeedContentTopPad(),
+                  }}
                   data-people-feed-out-of-list-chrome="true"
                 >
                   <p className="text-[15px] text-[var(--text)]/80">
@@ -4006,9 +4847,39 @@ export default function MatchDeckOverlay({
                   </button>
                 </div>
               ) : showEmpty ? (
+                dateChoice.kind !== "none" ? (
+                  <div
+                    className="pointer-events-none flex w-full flex-col items-center"
+                    style={{
+                      paddingTop: isDiscoverScope
+                        ? discoverSegmentTopPad
+                        : peopleFeedContentTopPad(),
+                    }}
+                    data-people-feed-out-of-list-chrome="true"
+                    data-people-filtered-empty-host="true"
+                  >
+                    <PeopleFilteredEmptyPanel
+                      title={
+                        isDiscoverScope
+                          ? peopleUiCopy.filteredEventsEmpty
+                          : peopleUiCopy.filteredDuoEmpty
+                      }
+                      body={
+                        isDiscoverScope
+                          ? peopleUiCopy.filteredEventsEmptyBody
+                          : peopleUiCopy.filteredDuoEmptyBody
+                      }
+                      onClear={() => applyPeopleDateChoice(PEOPLE_DATE_NONE)}
+                    />
+                  </div>
+                ) : (
                 <div
                   className="relative flex min-h-0 w-full flex-1 flex-col"
-                  style={{ paddingTop: peopleFeedContentTopPad() }}
+                  style={{
+                    paddingTop: isDiscoverScope
+                      ? discoverSegmentTopPad
+                      : peopleFeedContentTopPad(),
+                  }}
                   data-people-feed-out-of-list-chrome="true"
                 >
                   <PeopleDeckEmptyCard
@@ -4033,15 +4904,83 @@ export default function MatchDeckOverlay({
                     }
                   />
                 </div>
+                )
+              ) : isDiscoverScope && todaySections ? (
+                <PeopleDiscoverTodayBody
+                  opened
+                  visible={isPeopleTabVisible}
+                  sections={todaySections}
+                  scrollMemoryKey={
+                    todaySections === "events"
+                      ? peopleTodayScrollKey("today-events")
+                      : todaySections === "plans"
+                        ? peopleTodayScrollKey("today-plans")
+                        : peopleTodayScrollKey("today-both")
+                  }
+                  scrollResetKey={todayScrollResetKey}
+                  bindPtrRefresh={bindTodayPtrRefresh}
+                  topPad={discoverSegmentTopPad}
+                  seenIds={pairUpSeenIds}
+                  onEventHeart={(row) => {
+                    void handleFeedHeart(row);
+                  }}
+                  onEventMessage={handleFeedMessage}
+                  onSeePost={handleSeePostFor}
+                  onOpenProfile={openMineProfileForCandidate}
+                  canSeePost={canSeePostFor}
+                  messageDisabled={connectInteractionLocked || photoPromptOpen}
+                  onExploreOtherDates={() => applyPeopleDateChoice(PEOPLE_DATE_NONE)}
+                />
               ) : isDiscoverScope ? (
                 <PeopleFeedList
-                  topChromePad={peopleFeedContentTopPad()}
-                  orderedIds={deckRows.map((r) => r.opportunity_id)}
+                  topChromePad={discoverSegmentTopPad}
+                  scrollMemoryKey={PEOPLE_DISCOVER_EVENTS_SCROLL_KEY}
+                  scrollResetKey={eventsScrollResetKey}
+                  orderedIds={discoverListRows.map((r) => r.opportunity_id)}
                   hasMore={useDevMocks ? false : hasMore}
                   loadMoreInFlight={loadMoreInFlight}
                   loadMorePlaceholder="discover"
+                  paginationSuspended={discoverStagingActive}
+                  presentationPending={
+                    discoverStagingActive &&
+                    discoverStagedPresentedCount < discoverStagedAcceptedCount
+                  }
+                  exhaustedFooter={
+                    shouldShowPeopleFilteredEnd({
+                      dateFilterActive: dateChoice.kind !== "none",
+                      loaded: hasLoaded,
+                      visibleCount: discoverListRows.length,
+                      hasMore,
+                      pending:
+                        loadMoreInFlight ||
+                        loading ||
+                        (discoverStagingActive &&
+                          discoverStagedPresentedCount <
+                            discoverStagedAcceptedCount),
+                      refreshing: isValidating || peoplePtrRefreshing,
+                      error: Boolean(error),
+                      presentationComplete:
+                        !discoverStagingActive ||
+                        discoverStagedPresentedCount >=
+                          discoverStagedAcceptedCount,
+                    }) ? (
+                      <PeopleFilteredEndFooter
+                        onClear={() => applyPeopleDateChoice(PEOPLE_DATE_NONE)}
+                      />
+                    ) : null
+                  }
                   onLoadMore={() => {
-                    if (useDevMocks || loadMoreInFlight || !hasMore) return;
+                    // Scroll-driven Discover pages only while People is ACTIVE.
+                    // Staging must not trigger network pagination for a withheld tail.
+                    if (
+                      !isPeopleTabVisible ||
+                      useDevMocks ||
+                      discoverStagingActive ||
+                      loadMoreInFlight ||
+                      !hasMore
+                    ) {
+                      return;
+                    }
                     loadMoreInFlightRef.current = true;
                     setLoadMoreInFlight(true);
                     void loadMore()
@@ -4055,6 +4994,12 @@ export default function MatchDeckOverlay({
                   focusedId={focusedDiscoverAppearanceKey}
                   onFocusedIdChange={handleFeedFocusedIdChange}
                 >
+                  {deckRows.length === 0 ? (
+                    <PeopleDiscoverFeedSkeleton
+                      variant="initial"
+                      embeddedInFeedColumn
+                    />
+                  ) : null}
                   {discoverAppearances.map((appearance) => {
                     const lead = appearance.opportunities[0]!;
                     const personKey = appearance.personKey;
@@ -4358,23 +5303,6 @@ export default function MatchDeckOverlay({
           navDisabled={duoBottomNavDisabled || connectInteractionLocked}
         />
       ) : null}
-
-      <MineCandidateProfileOverlay
-        open={mineProfileOpen}
-        connectBusy={connectResolving}
-        connectDisabled={
-          connectInteractionLocked ||
-          phase === "completeFailed" ||
-          (isMineCandidateProfileOpenContext(mineProfileOpen) &&
-            scopeState[mineProfileOpen.scope].removedIds.includes(
-              mineProfileOpen.opportunityId
-            ))
-        }
-        onConnect={() => {
-          void handleMineProfileConnect();
-        }}
-        onClose={closeMineProfileOverlay}
-      />
 
       <ConfirmDialog
         open={discoverDialog === "info"}

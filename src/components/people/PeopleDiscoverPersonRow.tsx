@@ -5,11 +5,13 @@
 import type { ReactNode } from "react";
 import type { ProfileIdentityMediaSource } from "../../lib/profileIdentityMedia";
 import {
+  PEOPLE_DISCOVER_FEED_ROW_STYLE,
   PEOPLE_DISCOVER_MEDIA_INSET_BORDER,
   PEOPLE_FEED_MEDIA_RADIUS,
   discoverPersonUsesCharacterCard,
   discoverPersonUsesPhotoFrame,
 } from "../../lib/people/peopleFeedLayout";
+import PeopleDiscoverFeedRowDivider from "./PeopleDiscoverFeedRowDivider";
 import { discoverPersonPhotoLoadFallbackToCharacter } from "../../lib/people/mergeDiscoverPersonIdentity";
 import PeopleCandidateMedia from "./PeopleCandidateMedia";
 import MinePortraitIdentityOverlay from "./MinePortraitIdentityOverlay";
@@ -73,11 +75,9 @@ export default function PeopleDiscoverPersonRow({
 
   return (
     <article
-      className="w-full border-t border-[var(--border)] first:border-t-0"
-      style={{
-        paddingTop: "var(--people-discover-person-pad-y, 20px)",
-        paddingBottom: "var(--people-discover-person-pad-y, 20px)",
-      }}
+      className="relative w-full"
+      style={PEOPLE_DISCOVER_FEED_ROW_STYLE}
+      data-people-feed-row="true"
       data-people-discover-person-row="true"
       data-people-discover-appearance={appearanceKey}
       data-people-discover-person={personKey}
@@ -87,6 +87,7 @@ export default function PeopleDiscoverPersonRow({
       }
       data-people-discover-identity-merged="true"
     >
+      <PeopleDiscoverFeedRowDivider />
       <div className="min-w-0" data-people-discover-identity="true">
         {showCharacterCard ? (
           <PeopleDiscoverCharacterCard

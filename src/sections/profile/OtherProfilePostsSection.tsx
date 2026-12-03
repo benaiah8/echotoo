@@ -17,7 +17,11 @@ import {
   readPersistedProfilePosts,
   writePersistedProfilePosts,
 } from "../../lib/profilePostListCache";
-import { seedPublishedMediaFromFeedItems } from "../../lib/publishedMedia";
+import {
+  PUBLISHED_LIST_VIDEO_HOST,
+  seedPublishedMediaFromFeedItems,
+  useReleasePublishedListVideoOnHostHide,
+} from "../../lib/publishedMedia";
 import {
   onPostDeleted,
   onPostOwnershipChanged,
@@ -56,6 +60,11 @@ export default function OtherProfilePostsSection({
   feedRefreshEpoch = 0,
 }: OtherProfilePostsSectionProps) {
   const { profile } = useProfile();
+  // Phase A.1: register Other Profile host while visible.
+  useReleasePublishedListVideoOnHostHide(
+    PUBLISHED_LIST_VIDEO_HOST.profileOther,
+    visible,
+  );
   const viewerUserId = useSelector(
     (state: RootState) => state.auth?.user?.id ?? null,
   );
@@ -416,6 +425,7 @@ export default function OtherProfilePostsSection({
         display_name: profile.display_name ?? post.author.display_name ?? null,
         username: profile.username ?? post.author.username ?? null,
         avatar_url: profile.avatar_url ?? post.author.avatar_url ?? null,
+        echo_preset: profile.echo_preset ?? null,
       };
     },
     [
@@ -424,6 +434,7 @@ export default function OtherProfilePostsSection({
       profile?.display_name,
       profile?.username,
       profile?.avatar_url,
+      profile?.echo_preset,
     ]
   );
 
@@ -452,6 +463,7 @@ export default function OtherProfilePostsSection({
         rsvpData={post.rsvp_data}
         slideshowHostVisible={visible}
         publishedListOrigin="profile"
+        listVideoHostId={PUBLISHED_LIST_VIDEO_HOST.profileOther}
       />
     ),
     [visible, authorForProfilePostCard]

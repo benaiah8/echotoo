@@ -45,6 +45,8 @@ export type ShareMemberPreview = {
   avatarUrl?: string | null;
   displayName?: string | null;
   username?: string | null;
+  /** Stored Echo already on the member. Not assigned when absent. */
+  echoPreset?: string | null;
 };
 
 export type ShareDestination =
@@ -55,6 +57,8 @@ export type ShareDestination =
       conversationKind: "direct" | "group";
       label: string;
       avatarUrl: string | null;
+      /** Direct partner Echo from inbox when present. */
+      echoPreset?: string | null;
       otherUserId: string | null;
       /**
        * Group only: up to 3 members from inbox `member_preview`.
@@ -69,6 +73,8 @@ export type ShareDestination =
       userId: string;
       label: string;
       avatarUrl: string | null;
+      /** Stored Echo from profile search when present. */
+      echoPreset?: string | null;
     };
 
 /** Map inbox member_preview → ShareMemberPreview (max 3). null stays null. */
@@ -83,12 +89,16 @@ export function shareMemberPreviewFromInbox(
     const userId =
       typeof m.user_id === "string" ? m.user_id.trim() : "";
     if (!userId) continue;
-    out.push({
+    const row: ShareMemberPreview = {
       userId,
       avatarUrl: m.avatar_url ?? null,
       displayName: m.display_name ?? null,
       username: m.username ?? null,
-    });
+    };
+    if (m.echo_preset !== undefined) {
+      row.echoPreset = m.echo_preset;
+    }
+    out.push(row);
     if (out.length >= 3) break;
   }
   return out;
@@ -208,6 +218,9 @@ export function destinationFromInboxRow(
     otherUserId:
       conversationKind === "direct" ? row.other_user_id?.trim() || null : null,
   };
+  if (conversationKind === "direct" && row.echo_preset !== undefined) {
+    dest.echoPreset = row.echo_preset;
+  }
   if (conversationKind === "group") {
     dest.memberPreview = shareMemberPreviewFromInbox(row.member_preview);
   }
@@ -218,6 +231,7 @@ export function personDestination(input: {
   userId: string;
   label: string;
   avatarUrl?: string | null;
+  echoPreset?: string | null;
 }): Extract<ShareDestination, { kind: "person" }> {
   const userId = input.userId.trim();
   return {
@@ -226,6 +240,9 @@ export function personDestination(input: {
     userId,
     label: input.label.trim() || "Member",
     avatarUrl: input.avatarUrl ?? null,
+    ...(input.echoPreset !== undefined
+      ? { echoPreset: input.echoPreset }
+      : {}),
   };
 }
 
@@ -514,6 +531,7 @@ export function mergeShareGridDestinations(input: {
     userId: string;
     label: string;
     avatarUrl?: string | null;
+    echoPreset?: string | null;
   }>;
 }): ShareDestination[] {
   const q = input.searchQuery.trim();
@@ -542,6 +560,7 @@ export function mergeShareGridDestinations(input: {
         userId,
         label: p.label,
         avatarUrl: p.avatarUrl,
+        ...(p.echoPreset !== undefined ? { echoPreset: p.echoPreset } : {}),
       })
     );
   }

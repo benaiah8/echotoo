@@ -1,7 +1,11 @@
 import React, { useEffect, useState } from "react";
 import { optimizeImageUrl } from "../../lib/imageOptimization";
-import { avatarDisplayUrl } from "../../lib/avatarDisplayUrl";
+import {
+  avatarDisplayUrl,
+  resolveCircleAvatarSource,
+} from "../../lib/avatarDisplayUrl";
 import { isAvatarPresetValue } from "../../lib/avatarPresets";
+import { isGoogleOAuthProviderPhotoUrl } from "../../lib/people/discoverProfilePhotoSelection";
 import {
   getCachedAvatar,
   setCachedAvatar,
@@ -16,6 +20,8 @@ type Props = {
   className?: string;
   /** Override default glass-active border (e.g. invite header side pill). */
   borderClassName?: string;
+  /** Stored Echo already on the caller. Not used to assign a new character. */
+  echoPreset?: string | null;
 };
 
 /**
@@ -28,16 +34,22 @@ const DEFAULT_PILL_CLASS =
 const DEFAULT_BORDER_CLASS =
   "border border-[var(--glass-active-border)]";
 
+function presentableAvatarUrl(value?: string | null): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed || isGoogleOAuthProviderPhotoUrl(trimmed)) return null;
+  return trimmed;
+}
+
 export default function ChooserPillAvatar({
   url,
-  name,
   userId,
   className,
   borderClassName,
+  echoPreset,
 }: Props) {
-  const letter = (name || "").trim().charAt(0).toUpperCase() || " ";
   const [cachedUrl, setCachedUrl] = useState<string | null>(() =>
-    userId ? getCachedAvatar(userId) : null
+    userId ? presentableAvatarUrl(getCachedAvatar(userId)) : null
   );
 
   useEffect(() => {
@@ -45,20 +57,25 @@ export default function ChooserPillAvatar({
       setCachedUrl(null);
       return;
     }
-    const cached = getCachedAvatar(userId);
+    const cached = presentableAvatarUrl(getCachedAvatar(userId));
+    const safeUrl = presentableAvatarUrl(url);
     if (cached) {
       setCachedUrl(cached);
       preloadAvatar(cached);
-    } else if (url) {
-      setCachedAvatar(userId, url);
-      preloadAvatar(url);
+    } else if (safeUrl) {
+      setCachedAvatar(userId, safeUrl);
+      preloadAvatar(safeUrl);
       setCachedUrl(null);
     } else {
       setCachedUrl(null);
     }
   }, [userId, url]);
 
-  const displayUrl = cachedUrl || url;
+  const displayUrl = resolveCircleAvatarSource({
+    url,
+    echoPreset,
+    cachedUrl,
+  });
   const raw = avatarDisplayUrl(displayUrl);
   const resolved =
     raw &&
@@ -98,14 +115,9 @@ export default function ChooserPillAvatar({
         </>
       ) : (
         <div
-          className="flex h-full w-full items-center justify-center text-sm font-semibold"
-          style={{
-            background: "var(--brand)",
-            color: "var(--brand-ink)",
-          }}
-        >
-          {letter}
-        </div>
+          className="h-full w-full bg-[var(--surface)]"
+          data-chooser-pill-avatar-empty="true"
+        />
       )}
     </div>
   );

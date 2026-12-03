@@ -35,6 +35,7 @@ import {
 } from "../../lib/placeDuoCreateDraftGuard";
 import { subscribeAndroidHardwareBack } from "../../lib/androidPostDetailModalBack";
 import { glassPeoplePanelClass } from "../../lib/glassActionSheetStyles";
+import { usePublishedVideoObscuringOverlay } from "../../lib/publishedMedia";
 import {
   closeOpenPlanCancelConfirm,
   closeOpenPlanOverlay,
@@ -56,6 +57,7 @@ import {
 } from "../../lib/openPlanSchedule";
 import { formatPlaceDuoScheduleSummary } from "../../lib/placeDuoRelativeDate";
 import { showOpenPlanJoinToast } from "../../lib/showOpenPlanJoinToast";
+import { requestPeopleTabSuccessPulse } from "../../lib/peopleTabSuccessPulseStore";
 import { peopleUiCopy } from "../../pages/people/peopleUiCopy";
 import {
   OVERLAY_CONTENT_SWIPE_COMMIT_EXIT_MS,
@@ -187,6 +189,10 @@ export default function OpenPlanActiveOverlay() {
   const noteGestureCleanupRef = useRef<(() => void) | null>(null);
   /** Clean-swipe exit: keep hook `active` + stable resetToken until BD unmounts. */
   const [createSwipeExitHold, setCreateSwipeExitHold] = useState(false);
+  usePublishedVideoObscuringOverlay(
+    sheetOpen || createSwipeExitHold,
+    "open-plan-active-overlay",
+  );
   const createSwipeExitGenerationRef = useRef(0);
   const createSwipeExitCloseTimerRef = useRef<ReturnType<
     typeof setTimeout
@@ -558,6 +564,7 @@ export default function OpenPlanActiveOverlay() {
         description: noteDraft.trim() || null,
         occursTimeExplicit: schedule.occursTimeExplicit,
       });
+      requestPeopleTabSuccessPulse("open_plan");
       closeOpenPlanOverlay();
       showOpenPlanJoinToast(postId, opportunityCreated.id);
     } catch {
@@ -720,17 +727,24 @@ export default function OpenPlanActiveOverlay() {
           </div>
         ) : null}
 
+        <p
+          id="open-plan-create-helper"
+          className="px-1 text-left text-sm font-medium leading-snug text-[var(--text)]/80"
+        >
+          {peopleUiCopy.openPlanCreateHelper}
+        </p>
+
         <div className="relative">
           {showGuide ? (
             <div
+              id="open-plan-create-placeholder-hint"
               className={[
                 "pointer-events-none absolute inset-x-0 top-0 z-[1]",
                 "px-1 py-1 text-base leading-relaxed text-[var(--text)]/42",
                 placeholderPulse ? "duo-note-guide--pulse" : "",
               ].join(" ")}
-              aria-hidden
             >
-              <p className="m-0">{peopleUiCopy.noteSheetPlaceholder}</p>
+              <p className="m-0">{peopleUiCopy.openPlanCreateNotePlaceholder}</p>
             </div>
           ) : null}
 
@@ -746,6 +760,10 @@ export default function OpenPlanActiveOverlay() {
             disabled={busy}
             autoFocus={false}
             data-duo-note-canvas
+            aria-labelledby="open-plan-create-helper"
+            aria-describedby={
+              showGuide ? "open-plan-create-placeholder-hint" : undefined
+            }
             className={[
               "duo-note-canvas relative z-0 w-full resize-none border-0 bg-transparent",
               "px-1 py-1 text-base leading-relaxed text-[var(--text)]",
@@ -757,7 +775,6 @@ export default function OpenPlanActiveOverlay() {
               maxHeight: NOTE_MAX_H,
               overflowY: "hidden",
             }}
-            aria-label={peopleUiCopy.noteSheetPlaceholder}
           />
 
           <p className="px-1 text-right text-[10px] tabular-nums text-[var(--text)]/35">

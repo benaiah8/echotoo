@@ -139,6 +139,7 @@ function profileToPerson(row: ProfileSearchRow): PeopleGridPerson | null {
       row.display_name?.trim() || row.username?.trim() || "Member",
     username: row.username,
     avatarUrl: row.avatar_url,
+    echoPreset: row.echo_preset ?? null,
   };
 }
 
@@ -320,6 +321,7 @@ export default function NewMessageOverlay({
           id: p.id,
           displayName: p.displayName,
           avatarUrl: p.avatarUrl,
+          echoPreset: p.echoPreset,
         })),
     [selectedIds, selectedById]
   );

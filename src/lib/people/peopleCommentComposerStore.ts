@@ -112,6 +112,17 @@ export function isPeopleCommentComposerOpen(
   return Boolean(s.open && s.context);
 }
 
+/** Hangout/Experience only — matches People deck `canSeePostFor` source_type gate. */
+export function canSeePostFromCommentComposer(
+  sourcePostId: string | null | undefined,
+  sourceType: PeopleCommentComposerContext["sourceType"]
+): sourceType is "hangout" | "experience" {
+  return (
+    Boolean(sourcePostId?.trim()) &&
+    (sourceType === "hangout" || sourceType === "experience")
+  );
+}
+
 export function openPeopleCommentComposer(
   context: PeopleCommentComposerContext
 ): void {

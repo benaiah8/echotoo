@@ -66,14 +66,15 @@ describe("scrollToLocation navigation state", () => {
     expect(body).toContain("handle.cancel()");
   });
 
-  it("Special Notes render above media with mt-1; caption always mt-3", () => {
+  it("Special Notes render above media; caption follows Key Details", () => {
     const post = read("src/components/Post.tsx");
     const notesIdx = post.indexOf("<PostV4KeyDetailsFeed");
     const mediaIdx = post.indexOf("{mediaBlock}");
+    const captionIdx = post.indexOf("<PostCardCaption");
     expect(notesIdx).toBeGreaterThan(-1);
     expect(mediaIdx).toBeGreaterThan(notesIdx);
-    expect(post).toContain('className="mt-1"');
-    expect(post).toMatch(/PostCardCaption[\s\S]*?className="mt-3"/);
+    expect(captionIdx).toBeGreaterThan(mediaIdx);
+    expect(post).toContain("PostCardCaption");
     expect(post).not.toContain("max-[320px]:flex-wrap");
   });
 

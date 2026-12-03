@@ -29,7 +29,7 @@ const DUO_SLIDE_SRC = readFileSync(
   "utf8"
 );
 const PLANS_SLIDE_SRC = readFileSync(
-  resolve(__dirname, "../../components/people/PeopleOpenPlanCandidateSlide.tsx"),
+  resolve(__dirname, "../../components/people/PeopleOpenPlanFeedCard.tsx"),
   "utf8"
 );
 const COPY_SRC = readFileSync(
@@ -195,8 +195,8 @@ describe("MineOpportunityNote (shared PeopleExpandableNote)", () => {
   });
 
   it("Plans uses canonical floating note (anonymous header)", () => {
-    expect(PLANS_SLIDE_SRC).toContain("PeopleCanonicalCandidatePresentation");
-    expect(PLANS_SLIDE_SRC).toContain("identityVisible={false}");
+    expect(PLANS_SLIDE_SRC).toContain('data-people-open-plan-feed-card="true"');
+    expect(PLANS_SLIDE_SRC).toContain('data-people-open-plan-anonymous="true"');
     expect(MINE_WRAP_SRC).toContain("anonymousIdentity");
     expect(MINE_WRAP_SRC).toContain('expansionMode="floating"');
     expect(PLANS_SLIDE_SRC).not.toContain("noteExpanded");

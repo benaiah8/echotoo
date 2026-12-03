@@ -11,6 +11,7 @@ import {
   useState,
   type ChangeEvent,
   type CSSProperties,
+  type RefObject,
 } from "react";
 import {
   PiArrowClockwise,
@@ -80,6 +81,10 @@ import {
   shouldTearDownIdlePublishedVideo,
   resolveIdlePublishedVideoCleanup,
   shouldAbortPublishedPlayBecauseNotActive,
+  applyPublishedVideoInactiveSilence,
+  resolvePublishedVideoElementMuted,
+  shouldSilencePublishedPlayBecauseInactive,
+  evaluatePublishedListPlaybackEligibility,
   resolveHandoffRestoreAbortDisposition,
   abandonPublishedVideoHandoffForManualPlay,
   nextHandoffVisualSeekLock,
@@ -210,6 +215,21 @@ type Props = {
   contentRotateDeg?: ManualVideoRotateDeg;
   /** When set, shows Rotate next to mute in fullscreen chrome. */
   onRequestContentRotate?: () => void;
+  /**
+   * Presentation-only: true while genuinely playing (active, not warm).
+   * Used by frame wrappers for external elevation shadow — not lifecycle.
+   */
+  onActualPlayingChange?: (actuallyPlaying: boolean) => void;
+  /**
+   * List-only (feed/profile): post id for coordinator ownerId
+   * (`publishedListVideoOwnerId(postId, mediaKey)`).
+   */
+  listPostId?: string;
+  /**
+   * List-only: media surface root used by list visibility IO — live
+   * viewport eligibility samples this element (not stale IO React flags).
+   */
+  listVisibilityRootRef?: RefObject<Element | null>;
 };
 
 export default function PublishedVideoPlayer({
@@ -232,6 +252,9 @@ export default function PublishedVideoPlayer({
   registerPlaybackCapture,
   contentRotateDeg = 0,
   onRequestContentRotate,
+  onActualPlayingChange,
+  listPostId,
+  listVisibilityRootRef,
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -308,6 +331,8 @@ export default function PublishedVideoPlayer({
   isActiveRef.current = isActive;
   const isWarmRef = useRef(isWarm);
   isWarmRef.current = isWarm;
+  /** V2B: throttle live list eligibility samples on existing timeupdate. */
+  const lastListEligibilityCheckMsRef = useRef(0);
   const restoreSessionRef = useRef(0);
   const mountedForTeardownRef = useRef(false);
   const [playPending, setPlayPending] = useState(
@@ -551,6 +576,7 @@ export default function PublishedVideoPlayer({
     setPlayPending(false);
     const video = videoRef.current;
     if (!video) return;
+    // Soft pause keeps uiMuted; when inactive the element-muted effect forces silence.
     try {
       video.pause();
     } catch {
@@ -559,6 +585,11 @@ export default function PublishedVideoPlayer({
     setPlaying(false);
   }, []);
 
+  /**
+   * Lose-active / list demotion: mute+pause on the element immediately.
+   * Does not call setMuted / setPublishedVideoSoundPreferenceMuted — UI preference
+   * is restored when isActive becomes true via resolvePublishedVideoElementMuted.
+   */
   const pauseForListReason = useCallback(
     (reason: string): number | undefined => {
       const video = videoRef.current;
@@ -567,11 +598,7 @@ export default function PublishedVideoPlayer({
       playIntentRef.current = "none";
       setPlayPending(false);
       if (video) {
-        try {
-          video.pause();
-        } catch {
-          /* ignore */
-        }
+        applyPublishedVideoInactiveSilence(video);
       }
       setPlaying(false);
       // Visibility auto-pause must never latch as manual user pause.
@@ -587,6 +614,7 @@ export default function PublishedVideoPlayer({
         currentTime,
         softPaused: userPausedRef.current,
         ownsPlayback: isActiveRef.current,
+        inactiveSilence: true,
         ...publishedVideoMediaSnapshot(video, {
           hlsAttached: hlsAttachedRef.current,
           softPaused: userPausedRef.current,
@@ -596,6 +624,58 @@ export default function PublishedVideoPlayer({
       return currentTime;
     },
     [isWarm, item.key, userPaused],
+  );
+
+  /**
+   * V2B: list-only gate — coordinator owner + live viewport (surface root).
+   * Detail / fullscreen always pass. Returns true when playback may proceed.
+   */
+  const assertListPlaybackEligible = useCallback(
+    (phase: string): boolean => {
+      if (!isListSurface) return true;
+      const visibilityRoot =
+        listVisibilityRootRef?.current ??
+        containerRef.current ??
+        videoRef.current;
+      const verdict = evaluatePublishedListPlaybackEligibility({
+        isListSurface: true,
+        isActive: isActiveRef.current,
+        documentHidden:
+          typeof document !== "undefined" ? document.hidden : false,
+        postId: listPostId,
+        mediaKey: item.key,
+        visibilityRoot,
+      });
+      if (verdict.eligible) return true;
+      const video = videoRef.current;
+      userWantsPlayRef.current = false;
+      playIntentRef.current = "none";
+      setPlayPending(false);
+      if (video) {
+        applyPublishedVideoInactiveSilence(video);
+      }
+      setPlaying(false);
+      logPublishedVideoState("list-eligibility-reject", {
+        mediaKey: item.key,
+        playerId: playerIdRef.current,
+        surface: mode,
+        reason: verdict.reason,
+        phase,
+        isActive: isActiveRef.current,
+        isWarm: isWarmRef.current,
+        effectiveRatio: verdict.effectiveRatio,
+        expectedOwnerId: verdict.expectedOwnerId,
+        activeOwnerId: verdict.activeOwnerId,
+        inactiveSilence: true,
+        ...publishedVideoMediaSnapshot(video, {
+          hlsAttached: hlsAttachedRef.current,
+          softPaused: userPausedRef.current,
+          ownsPlayback: isActiveRef.current,
+        }),
+      });
+      return false;
+    },
+    [isListSurface, item.key, listPostId, listVisibilityRootRef, mode],
   );
 
   useEffect(() => {
@@ -615,24 +695,30 @@ export default function PublishedVideoPlayer({
     registerListPlaybackPause,
   ]);
 
-  // Safety: leaving active always pauses (warm may retain HLS).
+  // Safety: leaving active always silences (list warm may retain HLS; detail slides too).
   const wasActiveRef = useRef(isActive);
   useEffect(() => {
     const wasActive = wasActiveRef.current;
     wasActiveRef.current = isActive;
-    if (!isListSurface) return;
     if (wasActive && !isActive) {
-      const video = videoRef.current;
-      if (video && !video.paused) {
-        pauseForListReason("active-revoked");
-      } else {
-        userWantsPlayRef.current = false;
-        playIntentRef.current = "none";
-        setPlayPending(false);
-        setPlaying(false);
-      }
+      pauseForListReason(
+        isListSurface ? "active-revoked" : "active-revoked-nonlist",
+      );
     }
   }, [isActive, isListSurface, pauseForListReason]);
+
+  // Warm / idle list (and any inactive owner): element must stay silent even if pause races.
+  useEffect(() => {
+    if (isActive) return;
+    const video = videoRef.current;
+    if (!video) return;
+    if (!video.paused || !video.muted) {
+      applyPublishedVideoInactiveSilence(video);
+    }
+    if (!video.paused) {
+      setPlaying(false);
+    }
+  }, [isActive, isWarm]);
 
   const clearChromeHide = useCallback(() => {
     if (chromeHideTimerRef.current != null) {
@@ -841,6 +927,15 @@ export default function PublishedVideoPlayer({
         );
         return "skipped";
       }
+      if (!assertListPlaybackEligible("before-play")) {
+        logPublishedVideoState("play-result", {
+          ...collectDiag({
+            playResult: "aborted",
+            reason: "list-ineligible-before-play",
+          }),
+        });
+        return "aborted";
+      }
       const intent = playIntentRef.current;
       const preferredMuted = getPublishedVideoPreferredMuted();
       const mutePlan = opts?.fromHandoff
@@ -862,13 +957,13 @@ export default function PublishedVideoPlayer({
         if (
           shouldAbortPublishedPlayBecauseNotActive({
             isActive: isActiveRef.current,
-          })
+          }) ||
+          shouldSilencePublishedPlayBecauseInactive({
+            isActive: isActiveRef.current,
+          }) ||
+          !assertListPlaybackEligible("after-async-play")
         ) {
-          try {
-            video.pause();
-          } catch {
-            /* ignore */
-          }
+          applyPublishedVideoInactiveSilence(video);
           setPlaying(false);
           setPlayPending(false);
           userWantsPlayRef.current = false;
@@ -913,6 +1008,25 @@ export default function PublishedVideoPlayer({
         }),
       });
       try {
+        // Never unmute / start audible play without active ownership.
+        if (
+          shouldSilencePublishedPlayBecauseInactive({
+            isActive: isActiveRef.current,
+          })
+        ) {
+          applyPublishedVideoInactiveSilence(video);
+          setPlaying(false);
+          setPlayPending(false);
+          userWantsPlayRef.current = false;
+          playIntentRef.current = "none";
+          logPublishedVideoState("play-result", {
+            ...collectDiag({
+              playResult: "aborted",
+              reason: "inactive-before-play",
+            }),
+          });
+          return "aborted";
+        }
         const initialMuted = mutePlan.initialMuted;
         if (opts?.fromHandoff) {
           video.muted = initialMuted;
@@ -1031,7 +1145,7 @@ export default function PublishedVideoPlayer({
         setPlayPending(false);
       }
     },
-    [isActive, isWarm, item.key],
+    [assertListPlaybackEligible, isActive, isWarm, item.key],
   );
 
   const ensureHlsLoaded = useCallback(
@@ -1524,6 +1638,7 @@ export default function PublishedVideoPlayer({
     if (cleanup.forcePause) {
       const video = videoRef.current;
       const wasManualInFlight = manualPlayInFlightRef.current;
+      if (video) applyPublishedVideoInactiveSilence(video);
       pauseVideo();
       logPublishedVideoState("pause-command", {
         mediaKey: item.key,
@@ -1532,6 +1647,7 @@ export default function PublishedVideoPlayer({
           : "idle-force-pause",
         isActive,
         isWarm,
+        inactiveSilence: true,
         ...publishedVideoMediaSnapshot(video, {
           hlsAttached: hlsAttachedRef.current,
           softPaused: userPausedRef.current,
@@ -1735,6 +1851,14 @@ export default function PublishedVideoPlayer({
       return;
     }
 
+    if (!assertListPlaybackEligible("autoplay-start")) {
+      logPublishedVideoStateTransition(
+        "autoplay-skip",
+        collectDiag({ reason: "list-ineligible" }),
+      );
+      return;
+    }
+
     let cancelled = false;
     const gen = ++autoplayGenRef.current;
     const preferredMuted = getPublishedVideoPreferredMuted();
@@ -1783,6 +1907,7 @@ export default function PublishedVideoPlayer({
       cancelled = true;
     };
   }, [
+    assertListPlaybackEligible,
     ensureHlsLoaded,
     isActive,
     isUserPaused,
@@ -1839,7 +1964,7 @@ export default function PublishedVideoPlayer({
         tearDownPlayback();
         return;
       }
-      if (!isActive || status !== "ready" || !videoId.trim()) return;
+      if (!isActiveRef.current || status !== "ready" || !videoId.trim()) return;
       if (autoplayRejectedRef.current) return;
       // PV3.8.4: explicit user pause survives foreground while same player stays active.
       if (userPausedRef.current) return;
@@ -1855,6 +1980,10 @@ export default function PublishedVideoPlayer({
         manualPlayInFlightRef.current ||
         playIntentRef.current === "manual"
       ) {
+        return;
+      }
+      // V2B: list must not resume from a stale isActive alone — live owner + viewport.
+      if (!assertListPlaybackEligible("document-visible-resume")) {
         return;
       }
       autoplayGenRef.current += 1;
@@ -1883,6 +2012,7 @@ export default function PublishedVideoPlayer({
     document.addEventListener("visibilitychange", onVisibility);
     return () => document.removeEventListener("visibilitychange", onVisibility);
   }, [
+    assertListPlaybackEligible,
     ensureHlsLoaded,
     isActive,
     status,
@@ -1937,11 +2067,16 @@ export default function PublishedVideoPlayer({
     };
   }, [tearDownPlayback]);
 
+  // Active: honor UI/preference mute. Inactive: force element silence without setMuted.
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
-    video.muted = muted;
-  }, [muted]);
+    video.muted = resolvePublishedVideoElementMuted({
+      isActive,
+      silenceWhenInactive: true,
+      uiMuted: muted,
+    });
+  }, [muted, isActive]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -1952,6 +2087,12 @@ export default function PublishedVideoPlayer({
 
     const onPlay = () => {
       if (mediaEventSessionRef.current !== session) return;
+      // V2B: browser loop / recovery may start play without going through tryPlayIfWanted.
+      if (!assertListPlaybackEligible("media-play-event")) {
+        setPlaying(false);
+        setPlayPending(false);
+        return;
+      }
       setPlaying(true);
       setPlayPending(false);
     };
@@ -1977,6 +2118,18 @@ export default function PublishedVideoPlayer({
         })
       ) {
         return;
+      }
+      // V2B: catch continuous ghost play if IO missed exit (≤1 Hz, existing listener).
+      if (isListSurface && !video.paused) {
+        const now =
+          typeof performance !== "undefined" ? performance.now() : Date.now();
+        if (now - lastListEligibilityCheckMsRef.current >= 1000) {
+          lastListEligibilityCheckMsRef.current = now;
+          if (!assertListPlaybackEligible("timeupdate-watchdog")) {
+            setPlaying(false);
+            return;
+          }
+        }
       }
       setCurrentTime(video.currentTime || 0);
     };
@@ -2004,6 +2157,9 @@ export default function PublishedVideoPlayer({
         playIntentRef.current === "autoplay" &&
         autoplayRejectedRef.current
       ) {
+        return;
+      }
+      if (!assertListPlaybackEligible("media-canplay-playing")) {
         return;
       }
       void tryPlayIfWanted();
@@ -2036,7 +2192,13 @@ export default function PublishedVideoPlayer({
       video.removeEventListener("waiting", onWaiting);
       video.removeEventListener("stalled", onStalled);
     };
-  }, [item.key, tryPlayIfWanted, videoId]);
+  }, [
+    assertListPlaybackEligible,
+    isListSurface,
+    item.key,
+    tryPlayIfWanted,
+    videoId,
+  ]);
 
   useEffect(() => {
     if (!import.meta.env.DEV) return;
@@ -2588,6 +2750,27 @@ export default function PublishedVideoPlayer({
     : false;
   const showCenterPlay = showChrome && (!isListSurface || listChromeRevealed);
   const showScrubber = showChrome && (!isListSurface || listChromeRevealed);
+  /** Genuine playback — mute stays reachable; frame may elevate externally. */
+  const isActuallyPlaying = playing && isActive && !isWarm && canPlay;
+  const showMuteWhilePlaying = isActuallyPlaying;
+  const showTopControls = canPlay && (showChrome || showMuteWhilePlaying);
+
+  useEffect(() => {
+    if (!onActualPlayingChange) return;
+    onActualPlayingChange(isActuallyPlaying);
+    return () => {
+      onActualPlayingChange(false);
+    };
+  }, [isActuallyPlaying, onActualPlayingChange]);
+  /**
+   * Corner video mark for idle/poster (not warm-only ghost, not when center play is up).
+   * Distinguishes video slides from still images without a second play control.
+   */
+  const showVideoIdleMarker =
+    !playing &&
+    !showCenterPlay &&
+    !showUnavailable &&
+    (showPoster || status === "ready" || isPublishedVideoProcessingStatus(status));
   const chromeHit =
     chromeInteractive ? "pointer-events-auto" : "pointer-events-none";
   // Center play/pause is visual + keyboard only — pointer taps use the surface FSM.
@@ -2648,6 +2831,7 @@ export default function PublishedVideoPlayer({
       data-published-video-content-rotate={
         contentRotateDeg !== 0 ? String(contentRotateDeg) : undefined
       }
+      data-published-video-playing={isActuallyPlaying ? "true" : undefined}
       data-play-pending={playPending ? "true" : undefined}
       data-autoplay-muted={muted ? "true" : "false"}
       data-list-passive-chrome={isListSurface ? "true" : undefined}
@@ -2688,17 +2872,22 @@ export default function PublishedVideoPlayer({
               preload="none"
               poster={posterUrl ?? undefined}
               muted={muted}
-              loop={isListSurface}
+              // V2B: no HTML loop — browser loop bypasses ownership/viewport gates.
+              // List restart goes through gated tryPlayIfWanted on ended.
+              loop={false}
               onEnded={() => {
-                if (!isListSurface || !isActive) return;
+                if (!isListSurface) return;
+                if (!assertListPlaybackEligible("ended-loop")) return;
                 const video = videoRef.current;
                 if (!video) return;
                 try {
                   video.currentTime = 0;
-                  void video.play();
                 } catch {
                   /* ignore */
                 }
+                playIntentRef.current = "autoplay";
+                userWantsPlayRef.current = true;
+                void tryPlayIfWanted();
               }}
             />
 
@@ -2764,90 +2953,126 @@ export default function PublishedVideoPlayer({
         </div>
       ) : null}
 
+      {showVideoIdleMarker ? (
+        <div
+          className="pointer-events-none absolute bottom-2 left-2 z-[3]"
+          data-published-video-idle-marker
+          aria-hidden
+        >
+          <span className="flex h-7 w-7 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white backdrop-blur-sm">
+            <PiPlayFill className="ml-0.5 h-3.5 w-3.5" />
+          </span>
+        </div>
+      ) : null}
+
+      {showChrome && expandVisible ? (
+        <div
+          className="pointer-events-none absolute z-[4]"
+          style={
+            chromeIsOverlayFullscreen
+              ? {
+                  top: VIDEO_FULLSCREEN_CONTROLS_TOP_CSS,
+                  right: VIDEO_FULLSCREEN_CONTROLS_RIGHT_CSS,
+                }
+              : { top: "0.5rem", right: "0.5rem" }
+          }
+          data-published-video-top-chrome
+        >
+          <button
+            type="button"
+            data-video-control
+            className={`${chromeHit} flex h-8 w-8 items-center justify-center rounded-full bg-black/70 text-white backdrop-blur-sm`}
+            aria-label={
+              onRequestMixedFullscreen
+                ? "Open fullscreen viewer"
+                : isFullscreen
+                  ? "Exit fullscreen"
+                  : "Fullscreen"
+            }
+            onClick={(e) => {
+              e.stopPropagation();
+              void toggleFullscreen();
+            }}
+          >
+            <PiArrowsOutSimple className="h-4 w-4" />
+          </button>
+        </div>
+      ) : null}
+
+      {showTopControls ? (
+        <div
+          className="pointer-events-none absolute z-[5] flex flex-col items-end gap-1.5"
+          style={{
+            right: chromeIsOverlayFullscreen
+              ? VIDEO_FULLSCREEN_CONTROLS_RIGHT_CSS
+              : "0.5rem",
+            // Above scrubber/time when open; otherwise rest in the bottom-right corner.
+            bottom: chromeIsOverlayFullscreen
+              ? showScrubber
+                ? `calc(${VIDEO_FULLSCREEN_SCRUB_BOTTOM_CSS} + ${
+                    showChrome && showContentRotateControl ? "3.75rem" : "2.5rem"
+                  })`
+                : VIDEO_FULLSCREEN_SCRUB_BOTTOM_CSS
+              : showScrubber
+                ? "2.75rem"
+                : "0.75rem",
+          }}
+          data-published-video-mute-dock
+        >
+          <div
+            className="flex flex-col-reverse items-center gap-1.5"
+            data-published-video-mute-rotate-stack
+          >
+            <button
+              type="button"
+              data-video-control
+              data-published-video-mute
+              className={[
+                chromeHit,
+                "flex h-10 w-10 items-center justify-center rounded-full border border-white/25 bg-black/75 backdrop-blur-sm",
+                muted
+                  ? "text-[color-mix(in_oklab,var(--brand)_88%,white)]"
+                  : "text-white",
+              ].join(" ")}
+              aria-label={muted ? "Unmute video" : "Mute video"}
+              onClick={(e) => {
+                e.stopPropagation();
+                setMuted((m) => {
+                  const next = !m;
+                  setPublishedVideoSoundPreferenceMuted(next);
+                  mutedRef.current = next;
+                  return next;
+                });
+                revealChrome();
+              }}
+            >
+              {muted ? (
+                <PiSpeakerSlashFill className="h-5 w-5" />
+              ) : (
+                <PiSpeakerHighFill className="h-5 w-5" />
+              )}
+            </button>
+            {showChrome && showContentRotateControl ? (
+              <button
+                type="button"
+                data-video-control
+                data-published-video-rotate
+                className={`${chromeHit} flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-black/70 text-white backdrop-blur-sm`}
+                aria-label="Rotate video"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRequestContentRotate?.();
+                }}
+              >
+                <PiArrowClockwise className="h-4 w-4" aria-hidden />
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
       {canPlay && showChrome ? (
         <>
-          <div
-            className={[
-              "pointer-events-none absolute z-[4] flex flex-col items-end gap-1.5 transition-opacity duration-300",
-              "opacity-100",
-            ].join(" ")}
-            style={
-              chromeIsOverlayFullscreen
-                ? {
-                    top: VIDEO_FULLSCREEN_CONTROLS_TOP_CSS,
-                    right: VIDEO_FULLSCREEN_CONTROLS_RIGHT_CSS,
-                  }
-                : { top: "0.5rem", right: "0.5rem" }
-            }
-            data-published-video-top-chrome
-          >
-            <div className="flex items-start gap-1.5">
-              {expandVisible ? (
-                <button
-                  type="button"
-                  data-video-control
-                  className={`${chromeHit} flex h-8 w-8 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-sm`}
-                  aria-label={
-                    onRequestMixedFullscreen
-                      ? "Open fullscreen viewer"
-                      : isFullscreen
-                        ? "Exit fullscreen"
-                        : "Fullscreen"
-                  }
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void toggleFullscreen();
-                  }}
-                >
-                  <PiArrowsOutSimple className="h-4 w-4" />
-                </button>
-              ) : null}
-              <div
-                className="flex flex-col items-center gap-1.5"
-                data-published-video-mute-rotate-stack
-              >
-                <button
-                  type="button"
-                  data-video-control
-                  data-published-video-mute
-                  className={`${chromeHit} flex h-8 w-8 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-sm`}
-                  aria-label={muted ? "Unmute video" : "Mute video"}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setMuted((m) => {
-                      const next = !m;
-                      setPublishedVideoSoundPreferenceMuted(next);
-                      mutedRef.current = next;
-                      return next;
-                    });
-                    revealChrome();
-                  }}
-                >
-                  {muted ? (
-                    <PiSpeakerSlashFill className="h-4 w-4" />
-                  ) : (
-                    <PiSpeakerHighFill className="h-4 w-4" />
-                  )}
-                </button>
-                {showContentRotateControl ? (
-                  <button
-                    type="button"
-                    data-video-control
-                    data-published-video-rotate
-                    className={`${chromeHit} flex h-8 w-8 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-sm`}
-                    aria-label="Rotate video"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onRequestContentRotate?.();
-                    }}
-                  >
-                    <PiArrowClockwise className="h-4 w-4" aria-hidden />
-                  </button>
-                ) : null}
-              </div>
-            </div>
-          </div>
-
           {showCenterPlay ? (
             <button
               type="button"

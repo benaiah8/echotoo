@@ -203,7 +203,8 @@ export type DuoCommentTapRoute =
   | "composer"
   | "ignored"
   | "unavailable"
-  | "failed";
+  | "failed"
+  | "stale";
 
 const duoTapInFlight = new Set<string>();
 const activatedCommentLookups = new Set<string>();
@@ -277,6 +278,15 @@ export async function resolveActivatedDuoComment(input: {
  * Duo comment button routing. A sent comment reopens. An unknown flag
  * is looked up before a writable composer can open. This does not send.
  */
+function tapStillCurrent(input: { isStillCurrent?: () => boolean }): boolean {
+  if (!input.isStillCurrent) return true;
+  try {
+    return input.isStillCurrent() !== false;
+  } catch {
+    return false;
+  }
+}
+
 export async function routeDuoCommentTap(input: {
   rowCommented: boolean | null;
   identity: DuoCommentIdentity;
@@ -284,6 +294,8 @@ export async function routeDuoCommentTap(input: {
   join?: (sourcePostId: string) => Promise<unknown>;
   onJoined?: () => void;
   openComposer: () => void;
+  /** False after the tapped card, overlay, or viewer is no longer current. */
+  isStillCurrent?: () => boolean;
 }): Promise<DuoCommentTapRoute> {
   const viewerId = getDuoCommentViewerId();
   const key = viewerId ? keyFor(input.identity, viewerId) : "";
@@ -293,11 +305,15 @@ export async function routeDuoCommentTap(input: {
 
   try {
     const knownSent = snapshot?.state === "sent" || input.rowCommented === true;
-    if (knownSent) return await reopenForTap(input);
+    if (knownSent) {
+      if (!tapStillCurrent(input)) return "stale";
+      return await reopenForTap(input);
+    }
 
     if (snapshot?.state === "unavailable") return "unavailable";
 
-    if (snapshot?.state === "idle" || input.rowCommented === false) {
+    if (snapshot?.state === "idle" && snapshot.absenceConfirmed) {
+      if (!tapStillCurrent(input)) return "stale";
       input.openComposer();
       return "composer";
     }
@@ -309,6 +325,7 @@ export async function routeDuoCommentTap(input: {
         input.identity.sourcePostId,
         input.identity.recipientUserId
       );
+      if (getDuoCommentViewerId() !== viewerId) return "stale";
       if (!looked.ok) return "failed";
       if (looked.status === "unavailable") {
         if (key) markDuoCommentUnavailable(key);
@@ -316,9 +333,11 @@ export async function routeDuoCommentTap(input: {
       }
       if (looked.status === "sent") {
         if (key) markDuoCommentSent(key, looked.body);
+        if (!tapStillCurrent(input)) return "stale";
         return await reopenForTap(input);
       }
       if (key) markDuoCommentIdle(key);
+      if (!tapStillCurrent(input)) return "stale";
       input.openComposer();
       return "composer";
     } finally {

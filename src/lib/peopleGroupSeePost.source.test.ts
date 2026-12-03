@@ -13,18 +13,12 @@ function read(rel: string): string {
 }
 
 describe("Groups See post source entry", () => {
-  it("1: See post control in top date row (not below card)", () => {
-    const presentation = read(
-      "components/people/PeopleGroupUpCandidatePresentation.tsx",
-    );
-    expect(presentation).toContain("PeopleSeePostControl");
-    expect(presentation).toContain("data-people-group-source-date-row");
-    expect(presentation).not.toContain("data-people-group-see-post-slot");
-    expect(presentation).not.toContain("data-people-group-see-post-icon");
-
-    const media = read("components/people/PeopleGroupSourceMedia.tsx");
-    expect(media).not.toContain("deckSeePost");
-    expect(media).not.toContain("data-people-group-see-post");
+  it("1: See post control sits on the live Group Up card", () => {
+    const card = read("components/people/PeopleGroupUpFeedCard.tsx");
+    expect(card).toContain('data-people-group-up-see-post="true"');
+    expect(card).toContain("peopleUiCopy.deckSeePost");
+    expect(card).not.toContain("data-people-group-see-post-slot");
+    expect(card).not.toContain("data-people-group-see-post-icon");
   });
 
   it("2–3: uses existing Post Detail path; no Group-specific viewer", () => {
@@ -35,11 +29,9 @@ describe("Groups See post source entry", () => {
     expect(body).not.toContain("GroupPostViewer");
     expect(body).not.toContain("GroupPostDetail");
 
-    const presentation = read(
-      "components/people/PeopleGroupUpCandidatePresentation.tsx",
-    );
-    expect(presentation).not.toContain("PostDetailModal");
-    expect(presentation).toContain("onSeePost?.()");
+    const card = read("components/people/PeopleGroupUpFeedCard.tsx");
+    expect(card).not.toContain("PostDetailModal");
+    expect(card).toContain("onSeePost");
   });
 
   it("4–7: suspend + media cache handoff before open; Back stays on overlay path", () => {
@@ -114,17 +106,7 @@ describe("Groups See post source entry", () => {
     );
   });
 
-  it("9–10: Prev/Next + image/video tap unchanged", () => {
-    const media = read("components/people/PeopleGroupSourceMedia.tsx");
-    expect(media).toContain('data-people-group-media-nav="prev"');
-    expect(media).toContain('data-people-group-media-nav="next"');
-    expect(media).toContain("groupMediaSurfaceTapAdvances");
-    expect(media).toContain("groupMediaPrevIndex");
-    expect(media).toContain("groupMediaNextIndex");
-    expect(media).toContain("onOpenSourcePost");
-  });
-
-  it("11: Feed/Profile/Post Detail implementations unchanged by Groups entry", () => {
+  it("Feed/Profile/Post Detail implementations unchanged by Groups entry", () => {
     const feed = read("components/PublishedMediaSurface.tsx");
     expect(feed).not.toContain("data-people-group-see-post");
     expect(feed).not.toContain("canOpenGroupSourcePost");

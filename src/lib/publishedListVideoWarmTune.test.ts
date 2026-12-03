@@ -45,14 +45,14 @@ describe("published list video warm tune", () => {
     expect(policy({ effectiveRatio: 0.14 }).warmEligible).toBe(false);
   });
 
-  it("J/K/L: active enter/exit/dwell unchanged", () => {
+  it("J/K/L: active enter/exit/dwell (V2A exit 0.55)", () => {
     expect(PUBLISHED_LIST_VIDEO_ACTIVE_ENTER_RATIO).toBe(0.7);
-    expect(PUBLISHED_LIST_VIDEO_ACTIVE_EXIT_RATIO).toBe(0.4);
+    expect(PUBLISHED_LIST_VIDEO_ACTIVE_EXIT_RATIO).toBe(0.55);
     expect(PUBLISHED_LIST_VIDEO_DWELL_MS).toBe(350);
     expect(policy({ effectiveRatio: 0.69 }).activeEnterEligible).toBe(false);
     expect(policy({ effectiveRatio: 0.7 }).activeEnterEligible).toBe(true);
-    expect(policy({ effectiveRatio: 0.39 }).belowActiveExit).toBe(true);
-    expect(policy({ effectiveRatio: 0.4 }).belowActiveExit).toBe(false);
+    expect(policy({ effectiveRatio: 0.54 }).belowActiveExit).toBe(true);
+    expect(policy({ effectiveRatio: 0.55 }).belowActiveExit).toBe(false);
   });
 
   it("M/N: one warm + ~4s buffer unchanged", () => {
@@ -129,7 +129,7 @@ describe("published list video warm tune", () => {
     expect(gateCall).toBeGreaterThan(-1);
     expect(gateCall).toBeLessThan(warmClaim);
     const activeClaim = surface.indexOf(
-      "const { release } = requestPublishedListVideoOwnership({",
+      "requestPublishedListVideoOwnership({",
     );
     expect(activeClaim).toBeGreaterThan(-1);
     expect(gateCall).toBeGreaterThan(activeClaim);

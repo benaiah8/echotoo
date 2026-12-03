@@ -56,7 +56,7 @@ export function getModalComposerReservePx(
 function getModalComposerBandTopY(): number | null {
   if (typeof document === "undefined") return null;
   const input = document.querySelector(
-    '[data-post-detail-modal-composer-host] input[type="text"]',
+    '[data-post-detail-modal-composer-host] [data-floating-comment-composer], [data-post-detail-modal-composer-host] textarea, [data-post-detail-modal-composer-host] input[type="text"]',
   ) as HTMLElement | null;
   if (!input) return null;
   const pill = input.closest(".pointer-events-auto") as HTMLElement | null;

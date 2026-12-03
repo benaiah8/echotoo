@@ -28,10 +28,12 @@ const EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
 export default function PeopleDuoModeTransition({
   activeScope,
   onVisualScopeChange,
+  onPhaseChange,
   children,
 }: {
   activeScope: PeoplePrimaryScope;
   onVisualScopeChange?: (scope: PeoplePrimaryScope) => void;
+  onPhaseChange?: (phase: DuoModeTransitionPhase) => void;
   children: (visualScope: PeoplePrimaryScope) => ReactNode;
 }) {
   const [visualScope, setVisualScope] = useState(activeScope);
@@ -45,6 +47,10 @@ export default function PeopleDuoModeTransition({
   useEffect(() => {
     onVisualScopeChange?.(visualScope);
   }, [visualScope, onVisualScopeChange]);
+
+  useEffect(() => {
+    onPhaseChange?.(phase);
+  }, [phase, onPhaseChange]);
 
   useEffect(() => {
     targetRef.current = activeScope;
@@ -114,10 +120,12 @@ export default function PeopleDuoModeTransition({
     }
     return {
       opacity: 1,
-      transform: "translateY(0px)",
+      transform: "none",
       transition: "none",
     };
   })();
+
+  const motionActive = phase !== "idle";
 
   return (
     <div
@@ -125,10 +133,14 @@ export default function PeopleDuoModeTransition({
       data-people-primary-scope-transition="true"
       data-people-primary-visual-scope={visualScope}
       data-people-primary-target-scope={activeScope}
+      data-people-primary-phase={phase}
     >
       <div
-        key={`${visualScope}:${phase === "in" ? "in" : "show"}`}
-        className="flex min-h-0 w-full flex-1 flex-col will-change-transform"
+        key={visualScope}
+        className={[
+          "flex min-h-0 w-full flex-1 flex-col",
+          motionActive ? "will-change-transform" : "",
+        ].join(" ")}
         style={
           phase === "in"
             ? {

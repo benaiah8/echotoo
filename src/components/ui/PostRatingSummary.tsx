@@ -30,7 +30,14 @@ type Props = {
   className?: string;
 };
 
-/** Five star controls: tappable look, no backend (stub). Main visual anchor for the strip. */
+const STAR_ICON_CLASS = "h-[18px] w-[18px] shrink-0";
+/** ~36px hit target; icon stays compact so the Detail strip does not overflow. */
+const STAR_HIT_CLASS =
+  "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg";
+const STAR_AMBER_SELECTED = "text-amber-500 app-dark:text-amber-300";
+const STAR_AMBER_EMPTY = "text-amber-500/70 app-dark:text-amber-300/65";
+
+/** Five star controls for the Post Detail strip (immediate submit when wired). */
 function PostRatingStarsRow({
   viewerRating,
   onSelectStar,
@@ -53,7 +60,7 @@ function PostRatingStarsRow({
 
   return (
     <div
-      className="flex shrink-0 items-center gap-0.5 border-l border-[var(--border)]/55 pl-2.5 app-dark:border-white/20"
+      className="flex shrink-0 items-center gap-0 border-l border-[var(--border)]/55 pl-1.5 app-dark:border-white/20 max-[359px]:pl-1"
       role="group"
       aria-label="Your rating"
     >
@@ -65,21 +72,24 @@ function PostRatingStarsRow({
             key={n}
             type="button"
             className={[
-              "rounded-md p-0.5 transition-[opacity,transform,background-color,filter,color]",
-              "text-amber-600 hover:bg-black/[0.05] active:scale-[0.94]",
-              "app-dark:text-amber-300 app-dark:hover:bg-white/[0.1]",
-              isSubmitting ? "cursor-wait" : "",
+              STAR_HIT_CLASS,
+              "transition-[opacity,transform,background-color,color] active:scale-[0.95]",
+              "hover:bg-black/[0.05] app-dark:hover:bg-white/[0.1]",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]/35",
+              isSubmitting ? "cursor-wait opacity-60" : "",
               isFilled
-                ? "opacity-100 drop-shadow-[0_0_5px_rgba(245,158,11,0.28)] app-dark:drop-shadow-[0_0_6px_rgba(252,211,77,0.22)]"
+                ? `${STAR_AMBER_SELECTED} opacity-100`
                 : showViewerFill
-                  ? "opacity-[0.42] hover:opacity-90 app-dark:opacity-[0.48] app-dark:hover:opacity-95"
-                  : "opacity-[0.82] hover:opacity-100 app-dark:opacity-[0.88] app-dark:hover:opacity-100",
+                  ? `${STAR_AMBER_EMPTY} opacity-[0.4] hover:opacity-90 app-dark:opacity-[0.45] app-dark:hover:opacity-95`
+                  : `${STAR_AMBER_EMPTY} opacity-[0.82] hover:opacity-100 app-dark:opacity-[0.88]`,
             ].join(" ")}
             aria-label={
               isFilled && filled === n
                 ? `Clear ${n}-star rating`
                 : `Rate ${n} star${n > 1 ? "s" : ""}`
             }
+            aria-pressed={isFilled}
+            disabled={isSubmitting}
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
@@ -92,9 +102,9 @@ function PostRatingStarsRow({
             }}
           >
             {isFilled ? (
-              <PiStarFill className="h-4 w-4" aria-hidden />
+              <PiStarFill className={STAR_ICON_CLASS} aria-hidden />
             ) : (
-              <PiStar className="h-4 w-4" aria-hidden />
+              <PiStar className={STAR_ICON_CLASS} aria-hidden />
             )}
           </button>
         );
@@ -104,7 +114,7 @@ function PostRatingStarsRow({
 }
 
 /**
- * Compact inline rating strip for post detail (feed chip comes later).
+ * Compact inline rating strip for Post Detail.
  * Hidden when `rating_enabled` is false or missing.
  */
 export default function PostRatingSummary({
@@ -222,9 +232,9 @@ export default function PostRatingSummary({
   return (
     <div
       className={[
-        "mt-2.5 inline-flex max-w-full items-center gap-2.5 rounded-full",
+        "mt-2.5 inline-flex max-w-full items-center gap-1.5 rounded-full",
         "border border-[var(--border)]/55 bg-[color-mix(in_oklab,var(--surface)_18%,transparent)]",
-        "px-3 py-[5px]",
+        "py-0.5 pl-2.5 pr-1 max-[359px]:pl-2 max-[359px]:pr-0.5",
         "shadow-[0_1px_2px_rgba(0,0,0,0.05),inset_0_1px_0_rgba(255,255,255,0.55)]",
         "app-dark:border-white/20 app-dark:bg-white/[0.08]",
         "app-dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_1px_3px_rgba(0,0,0,0.35)]",

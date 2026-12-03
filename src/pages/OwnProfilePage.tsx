@@ -1,11 +1,11 @@
 import React, {
   useEffect,
+  useLayoutEffect,
   useState,
   useRef,
   useMemo,
   useCallback,
 } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
 import PrimaryPageContainer from "../components/container/PrimaryPageContainer";
 import OwnProfilePostsSection from "../sections/profile/OwnProfilePostsSection";
 import { supabase } from "../lib/supabaseClient";
@@ -73,7 +73,10 @@ import {
 import { PiLock, PiPencilSimple } from "react-icons/pi";
 import { handleError } from "../lib/errorHandling";
 import { getPublicShareBaseUrl } from "../lib/publicSiteUrl";
-import { useTabActive } from "../router/PersistentTabContainer.new";
+import {
+  useTabActive,
+  useTabShellVisible,
+} from "../router/PersistentTabContainer.new";
 import { PROFILE_TAB_REFRESH_EVENT } from "../lib/homeRefreshEvents";
 import { SKIP_WELCOME_ONBOARDING } from "../lib/featureFlags";
 import { Paths } from "../router/Paths";
@@ -83,7 +86,24 @@ import {
   isOwnProfilePublishNavigationState,
   scrollOwnProfileToTopAfterPublish,
 } from "../lib/profilePublishNavigation";
+import {
+  readRetainedRouterLocation,
+  retainedNavigate,
+  useProfileEditRequested,
+  useProfilePublishToken,
+} from "../lib/retainedTabRoute";
+import { tabTransitionNoteRetainedRender } from "../lib/tabTransitionDebug";
 import { nextProfileHeaderHiddenFromScroll } from "../lib/profileHeaderScrollChrome";
+import {
+  applyOwnProfileScrollRestore,
+  clearOwnProfileTabScrollPosition,
+  getOwnProfileTabScrollPosition,
+  isStaleOwnProfileScrollRestore,
+  resolveOwnProfileScrollYForLeave,
+  resolveOwnProfileScrollYForRestore,
+  saveOwnProfileTabScrollPosition,
+  shouldTrackOwnProfileWindowScroll,
+} from "../lib/ownProfileTabScrollPosition";
 
 /** Verbose profile-tab load instrumentation (PROFILEDBG). Off by default. */
 const DEBUG_PROFILE_LOAD = false;
@@ -94,13 +114,17 @@ const DEBUG_PROFILE_LOAD = false;
  * - No conditional logic for ownership
  * - Uses OwnProfilePostsSection
  */
-export default function OwnProfilePage() {
-  const navigate = useNavigate();
-  const location = useLocation();
+function OwnProfilePage() {
+  tabTransitionNoteRetainedRender("profile");
+  const navigate = retainedNavigate;
+  const publishReturnToken = useProfilePublishToken();
+  const profileEditRequested = useProfileEditRequested();
   const dispatch = useDispatch();
 
   // [FIX] Use parent tab active status from PersistentTabContainer - stops background fetches when Profile tab is display:none
   const isProfileTabVisible = useTabActive("profile");
+  /** Visual Profile panel (CSS display). Create cover hides it with the URL tab. */
+  const isProfileShellVisible = useTabShellVisible("profile");
 
   /** Tap profile tab again / pull-to-refresh → remount feeds (feed dataCache retained until fresh load replaces) */
   const [profileFeedRefreshEpoch, setProfileFeedRefreshEpoch] = useState(0);
@@ -180,6 +204,13 @@ export default function OwnProfilePage() {
     typeof window !== "undefined" ? window.scrollY : 0
   );
   const ticking = useRef(false);
+  /** Profile-owned window Y while shell-visible — never trust post-Home-restore windowY on leave. */
+  const latestProfileScrollRef = useRef(getOwnProfileTabScrollPosition());
+  const wasProfileShellVisibleForScrollRef = useRef(isProfileShellVisible);
+  const isProfileShellVisibleRef = useRef(isProfileShellVisible);
+  isProfileShellVisibleRef.current = isProfileShellVisible;
+  /** Bumped on shell leave so superseded restore rAFs cannot apply. */
+  const profileScrollRestoreGenRef = useRef(0);
 
   useEffect(() => {
     profileSearchPinnedRef.current =
@@ -313,7 +344,7 @@ export default function OwnProfilePage() {
   }, [isProfileTabVisible]);
 
   useEffect(() => {
-    if (!authState?.user?.id) {
+    if (!authState?.user?.id || !__ECHOTOO_INTERNAL_TOOLS__) {
       setIsReportReviewer(false);
       return;
     }
@@ -373,26 +404,23 @@ export default function OwnProfilePage() {
 
   /** Publish success → profile: scroll top, remount Created feed, then clear one-shot nav state */
   useEffect(() => {
+    if (!publishReturnToken) return;
+    const location = readRetainedRouterLocation();
     if (!isOwnProfilePublishNavigationState(location.state)) return;
 
-    const handledKey = `${location.key}:${location.state.postId ?? ""}`;
-    if (publishReturnHandledKeyRef.current === handledKey) return;
-    publishReturnHandledKeyRef.current = handledKey;
+    if (publishReturnHandledKeyRef.current === publishReturnToken) return;
+    publishReturnHandledKeyRef.current = publishReturnToken;
 
     scrollOwnProfileToTopAfterPublish();
+    clearOwnProfileTabScrollPosition();
+    latestProfileScrollRef.current = 0;
 
     if (profile?.id) invalidateProfile(profile.id);
     setProfileFeedRefreshEpoch((n) => n + 1);
     setPublishReturnFocusEpoch((n) => n + 1);
 
     navigate(location.pathname, { replace: true, state: {} });
-  }, [
-    location.key,
-    location.state,
-    location.pathname,
-    navigate,
-    profile?.id,
-  ]);
+  }, [publishReturnToken, navigate, profile?.id]);
 
   const {
     pullPx,
@@ -712,11 +740,16 @@ export default function OwnProfilePage() {
       window.removeEventListener("profile:updated", onProfileUpdated);
   }, []);
 
-  // Scroll detection for sticky header
+  // Scroll detection for sticky header — ignore Home/other-tab window scroll while hidden.
   useEffect(() => {
     const handleScroll = () => {
+      if (!isProfileShellVisibleRef.current) return;
       if (!ticking.current) {
         requestAnimationFrame(() => {
+          if (!isProfileShellVisibleRef.current) {
+            ticking.current = false;
+            return;
+          }
           const current = window.scrollY;
           const next = nextProfileHeaderHiddenFromScroll({
             scrollY: current,
@@ -735,6 +768,79 @@ export default function OwnProfilePage() {
 
     window.addEventListener("scroll", handleScroll);
     return () => window.removeEventListener("scroll", handleScroll);
+  }, []);
+
+  /**
+   * Save Profile Y when shell hides; restore when shell shows (incl. explicit 0).
+   * Leave uses latestProfileScrollRef only — Home mounts first and may restore
+   * window.scrollY before this leave effect runs on Profile→Home.
+   */
+  useLayoutEffect(() => {
+    const wasVisible = wasProfileShellVisibleForScrollRef.current;
+    const nowVisible = isProfileShellVisible;
+
+    if (wasVisible && !nowVisible) {
+      profileScrollRestoreGenRef.current += 1;
+      const y = resolveOwnProfileScrollYForLeave({
+        latestY: latestProfileScrollRef.current,
+      });
+      latestProfileScrollRef.current = y;
+      saveOwnProfileTabScrollPosition(y);
+    }
+
+    if (!wasVisible && nowVisible) {
+      const target = resolveOwnProfileScrollYForRestore();
+      const generation = profileScrollRestoreGenRef.current;
+      const apply = () => {
+        if (
+          isStaleOwnProfileScrollRestore({
+            scheduledGeneration: generation,
+            currentGeneration: profileScrollRestoreGenRef.current,
+          })
+        ) {
+          return -1;
+        }
+        const applied = applyOwnProfileScrollRestore(target);
+        if (applied >= 0) {
+          latestProfileScrollRef.current = applied;
+          lastY.current = applied;
+        }
+        return applied;
+      };
+      // Always apply (including 0) so first visit / cleared does not inherit Home Y.
+      apply();
+      requestAnimationFrame(() => {
+        apply();
+        requestAnimationFrame(apply);
+      });
+    }
+
+    wasProfileShellVisibleForScrollRef.current = nowVisible;
+  }, [isProfileShellVisible]);
+
+  // Track Profile-owned window scroll only while shell-visible.
+  useEffect(() => {
+    const onScroll = () => {
+      if (
+        !shouldTrackOwnProfileWindowScroll({
+          isProfileShellVisible: isProfileShellVisibleRef.current,
+        })
+      ) {
+        return;
+      }
+      latestProfileScrollRef.current = window.scrollY;
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      if (
+        shouldTrackOwnProfileWindowScroll({
+          isProfileShellVisible: isProfileShellVisibleRef.current,
+        })
+      ) {
+        saveOwnProfileTabScrollPosition(latestProfileScrollRef.current);
+      }
+    };
   }, []);
 
   // Handle logo click
@@ -944,6 +1050,7 @@ export default function OwnProfilePage() {
   useEffect(() => {
     if (!profile) return;
 
+    const location = readRetainedRouterLocation();
     const params = new URLSearchParams(location.search);
     const fromQuery = params.get("edit") === "1";
 
@@ -970,7 +1077,7 @@ export default function OwnProfilePage() {
         { replace: true }
       );
     }
-  }, [profile, location.pathname, location.search, navigate]);
+  }, [profile, profileEditRequested, navigate]);
 
   const handleProfileCreationComplete = () => {
     setFocusDeleteAccountOnEditorOpen(false);
@@ -1297,7 +1404,7 @@ export default function OwnProfilePage() {
                         }}
                       />
 
-                      {isReportReviewer ? (
+                      {__ECHOTOO_INTERNAL_TOOLS__ && isReportReviewer ? (
                         <div className="mt-4 flex justify-center">
                           <button
                             type="button"
@@ -1450,3 +1557,5 @@ export default function OwnProfilePage() {
     </>
   );
 }
+
+export default React.memo(OwnProfilePage);

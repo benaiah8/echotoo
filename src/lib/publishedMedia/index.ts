@@ -154,6 +154,8 @@ export {
   resolvePublishedMultiMediaFrame,
   resolvePublishedImageOnlyAspectRatio,
   findPrimaryPublishedVideoAspectRatio,
+  findTallestPublishedImageAspectRatio,
+  resolveMixedVideoImageBalancedAspectRatio,
   clampPublishedImageOnlyAspectRatio,
   publishedMediaMembershipSignature,
   medianNumber,
@@ -163,6 +165,8 @@ export {
   PUBLISHED_MULTI_PROVISIONAL_ASPECT,
   PUBLISHED_MULTI_MIN_HEIGHT,
   PUBLISHED_IMAGE_SAMPLE_MIN_PX,
+  PUBLISHED_MIXED_HEIGHT_SIGNIFICANCE,
+  PUBLISHED_MIXED_HEIGHT_CAP,
 } from "./resolvePublishedMultiMediaFrame";
 export type {
   PublishedImageAspectSample,
@@ -205,11 +209,17 @@ export {
 } from "./usePublishedVideoSurfaceGestures";
 export type { PublishedVideoGestureFlash } from "./usePublishedVideoSurfaceGestures";
 export {
+  PUBLISHED_MEDIA_VERBOSE_LOG_FLAG,
+  isPublishedMediaVerboseLogEnabled,
+  __setPublishedMediaVerboseLogEnabledForTests,
+} from "./publishedMediaVerboseLog";
+export {
   logPublishedVideoState,
   logPublishedVideoStateTransition,
   nextPublishedVideoPlayerInstanceId,
   publishedVideoMediaSnapshot,
   publishedVideoPlayErrorName,
+  setPublishedVideoStateDiagSink,
   __resetPublishedVideoStateLogForTests,
 } from "./publishedVideoStateLog";
 export {
@@ -245,6 +255,29 @@ export {
   shouldRetryPublishedVideoPlayMuted,
   applyPublishedVideoHandoffRestore,
 } from "./publishedVideoHandoffRestore";
+export {
+  resolvePublishedVideoElementMuted,
+  applyPublishedVideoInactiveSilence,
+  shouldSilencePublishedPlayBecauseInactive,
+} from "./publishedVideoInactiveSilence";
+export {
+  measurePublishedMediaViewportEffectiveRatio,
+  evaluatePublishedListPlaybackEligibility,
+} from "./publishedListVideoPlaybackEligibility";
+export type {
+  PublishedListPlaybackEligibilityReason,
+  PublishedListPlaybackEligibilityResult,
+} from "./publishedListVideoPlaybackEligibility";
+export {
+  isPublishedVideoObscuredByOverlay,
+  subscribePublishedVideoObscuringOverlay,
+  claimPublishedVideoObscuringOverlay,
+  releasePublishedVideoObscuringOverlay,
+  __resetPublishedVideoObscuringOverlayForTests,
+  __publishedVideoObscuringClaimCountForTests,
+} from "./publishedVideoObscuringOverlay";
+export type { PublishedVideoObscuringClaimId } from "./publishedVideoObscuringOverlay";
+export { usePublishedVideoObscuringOverlay } from "./usePublishedVideoObscuringOverlay";
 export {
   resolveVideoPlaybackLoadingVisible,
   resolvePublishedVideoAwaitingFirstFrame,
@@ -290,11 +323,17 @@ export {
 } from "./publishedImageAspectRatioCache";
 
 export {
+  PUBLISHED_LIST_VIDEO_HOST,
   getPublishedListVideoOwnerId,
   getPublishedListVideoWarmOwnerId,
   subscribePublishedListVideoOwner,
   subscribePublishedListVisibilityEpoch,
   getPublishedListVisibilityEpoch,
+  isPublishedListVideoHostRegistered,
+  isPublishedListVideoHostEligibleForMedia,
+  getRegisteredPublishedListVideoHostIds,
+  registerPublishedListVideoHost,
+  subscribePublishedListVideoHostRegistration,
   requestPublishedListVideoOwnership,
   requestPublishedListVideoWarmOwnership,
   releasePublishedListVideoOwnership,
@@ -305,7 +344,17 @@ export {
   __resetPublishedListVideoCoordinatorForTests,
   __bumpPublishedListVisibilityEpochForTests,
 } from "./publishedListVideoCoordinator";
-export type { PublishedListVideoOwnerId } from "./publishedListVideoCoordinator";
+export type {
+  PublishedListVideoOwnerId,
+  PublishedListVideoHostId,
+} from "./publishedListVideoCoordinator";
+
+/** Phase A / A.1: list-host register + hide lifecycle. */
+export {
+  shouldReleasePublishedListVideoOnHostHide,
+  applyPublishedListVideoHostHideTransition,
+  useReleasePublishedListVideoOnHostHide,
+} from "./releasePublishedListVideoOnHostHide";
 
 export {
   isPublishedVideoContaining,

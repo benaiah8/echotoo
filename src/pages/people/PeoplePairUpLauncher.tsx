@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 import { getCachedAvatar, setCachedAvatar } from "../../lib/avatarCache";
 import { avatarDisplayUrl } from "../../lib/avatarDisplayUrl";
+import { isGoogleOAuthProviderPhotoUrl } from "../../lib/people/discoverProfilePhotoSelection";
+import { resolveProfileIdentityMedia } from "../../lib/profileIdentityMedia";
 import type { PairUpCandidate } from "../../lib/people/types";
 import type { MatchDeckViewer } from "../../hooks/usePeopleMatchDeckPreview";
 import { useTabActive } from "../../router/PersistentTabContainer.new";
@@ -77,28 +79,56 @@ const SLOT_Z: Record<StackSlot, number> = {
 
 function resolveCardSrc(
   url?: string | null,
-  userId?: string | null
+  userId?: string | null,
+  echoPreset?: string | null,
+  profilePhotos?: readonly string[] | null
 ): string | undefined {
   const trimmed = typeof url === "string" ? url.trim() : "";
-  const raw = trimmed !== "" ? url : userId ? getCachedAvatar(userId) : null;
-  return avatarDisplayUrl(raw);
+  const explicit = trimmed !== "" ? trimmed : null;
+  const cached =
+    explicit == null && userId ? getCachedAvatar(userId) : null;
+  const resolved = resolveProfileIdentityMedia({
+    profile_photos: profilePhotos,
+    echo_preset: echoPreset,
+    avatar_url: explicit ?? cached,
+  });
+  if (resolved.kind === "photos") {
+    const photo = resolved.photos.find(
+      (path) => !isGoogleOAuthProviderPhotoUrl(path)
+    );
+    if (photo) return avatarDisplayUrl(photo);
+    if (resolved.echoPreset) return avatarDisplayUrl(resolved.echoPreset);
+    return undefined;
+  }
+  if (resolved.kind === "echo" && resolved.echoPreset) {
+    return avatarDisplayUrl(resolved.echoPreset);
+  }
+  if (
+    resolved.kind === "legacy-photo" &&
+    resolved.primaryPhoto &&
+    !isGoogleOAuthProviderPhotoUrl(resolved.primaryPhoto)
+  ) {
+    return avatarDisplayUrl(resolved.primaryPhoto);
+  }
+  return undefined;
 }
 
 function MatchDeckCardFace({
   avatarUrl,
-  name,
+  echoPreset,
+  profilePhotos,
   userId,
   zIndex,
   transform,
 }: {
   avatarUrl?: string | null;
-  name?: string | null;
+  echoPreset?: string | null;
+  profilePhotos?: readonly string[] | null;
   userId?: string | null;
   zIndex: number;
   transform: string;
 }) {
-  const src = resolveCardSrc(avatarUrl, userId);
-  const letter = (name || "").trim().charAt(0).toUpperCase() || " ";
+  const src = resolveCardSrc(avatarUrl, userId, echoPreset, profilePhotos);
   return (
     <div
       className="absolute bottom-0 left-1/2 overflow-hidden rounded-[1px] border border-[var(--bottom-tab-border)] bg-[var(--surface-2)]"
@@ -119,15 +149,21 @@ function MatchDeckCardFace({
           className="h-full w-full object-cover"
           draggable={false}
           onLoad={() => {
-            if (userId && avatarUrl) setCachedAvatar(userId, avatarUrl);
+            if (
+              userId &&
+              avatarUrl &&
+              !isGoogleOAuthProviderPhotoUrl(avatarUrl)
+            ) {
+              setCachedAvatar(userId, avatarUrl);
+            }
           }}
         />
       ) : (
-        <div
-          className="flex h-full w-full select-none items-center justify-center bg-[var(--brand)] font-semibold text-[var(--brand-ink)]"
-          style={{ fontSize: Math.round(CARD_H * 0.42) }}
-        >
-          {letter}
+        <div className="flex h-full w-full items-center justify-center bg-[var(--surface)]">
+          <div
+            className="h-8 w-8 rounded-full bg-[var(--surface-2)] ring-1 ring-[var(--border)]/40"
+            data-pair-up-launcher-avatar-empty="true"
+          />
         </div>
       )}
     </div>
@@ -226,7 +262,8 @@ export default function PeoplePairUpLauncher({
     key: string;
     slot: StackSlot;
     avatarUrl?: string | null;
-    name?: string | null;
+    echoPreset?: string | null;
+    profilePhotos?: readonly string[] | null;
     userId?: string | null;
   }> = [];
   if (hasCandidates) {
@@ -235,7 +272,8 @@ export default function PeoplePairUpLauncher({
         key: candidates[0].opportunity_id,
         slot: "backLeft",
         avatarUrl: candidates[0].avatar_url,
-        name: candidates[0].display_name || candidates[0].username,
+        echoPreset: candidates[0].echo_preset,
+        profilePhotos: candidates[0].profile_photos,
         userId: candidates[0].creator_id,
       });
     }
@@ -243,7 +281,6 @@ export default function PeoplePairUpLauncher({
       key: "viewer",
       slot: "front",
       avatarUrl: viewer.avatarUrl,
-      name: viewer.displayName,
       userId: viewer.userId,
     });
     if (candidates[1]) {
@@ -251,7 +288,8 @@ export default function PeoplePairUpLauncher({
         key: candidates[1].opportunity_id,
         slot: "backRight",
         avatarUrl: candidates[1].avatar_url,
-        name: candidates[1].display_name || candidates[1].username,
+        echoPreset: candidates[1].echo_preset,
+        profilePhotos: candidates[1].profile_photos,
         userId: candidates[1].creator_id,
       });
     }
@@ -329,7 +367,8 @@ export default function PeoplePairUpLauncher({
                     <MatchDeckCardFace
                       key={card.key}
                       avatarUrl={card.avatarUrl}
-                      name={card.name}
+                      echoPreset={card.echoPreset}
+                      profilePhotos={card.profilePhotos}
                       userId={card.userId}
                       zIndex={SLOT_Z[card.slot]}
                       transform={cardTransformForSlot(card.slot)}

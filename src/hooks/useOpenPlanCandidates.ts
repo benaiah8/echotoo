@@ -8,6 +8,12 @@ import {
 } from "../lib/openPlanCache";
 import type { OpenPlanCandidate } from "../lib/people/types";
 import { peopleDebugRecord } from "../lib/people/peopleDeckDebug";
+import {
+  peopleListFilterCacheKey,
+  type PeopleListFilter,
+} from "../lib/people/peopleListFilter";
+import { scheduleAfterPeopleFirstPaint } from "../lib/peopleActivationPaint";
+import { useTabActive } from "../router/PersistentTabContainer.new";
 
 export type UseOpenPlanCandidatesResult = {
   candidates: OpenPlanCandidate[];
@@ -63,9 +69,22 @@ function toError(err: unknown): Error {
 export function useOpenPlanCandidates(options?: {
   limit?: number;
   enabled?: boolean;
+  /** Dates only. A name query is dropped before the request and the cache key. */
+  filter?: PeopleListFilter | null;
 }): UseOpenPlanCandidatesResult {
   const limit = options?.limit ?? 20;
   const enabled = options?.enabled === true;
+  const dateFilter: PeopleListFilter | null = options?.filter
+    ? {
+        occursFrom: options.filter.occursFrom,
+        occursTo: options.filter.occursTo,
+      }
+    : null;
+  const filterKey = peopleListFilterCacheKey(dateFilter);
+  const filterRef = useRef(dateFilter);
+  filterRef.current = dateFilter;
+  /** Pause automatic soft refresh while People tab is hidden (Duo pattern). */
+  const peopleActive = useTabActive("people");
   const [candidates, setCandidates] = useState<OpenPlanCandidate[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -76,6 +95,8 @@ export function useOpenPlanCandidates(options?: {
   const [userId, setUserId] = useState<string | null | undefined>(undefined);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
 
+  const peopleActiveRef = useRef(peopleActive);
+  peopleActiveRef.current = peopleActive;
   const userIdRef = useRef(userId);
   userIdRef.current = userId;
   const limitRef = useRef(limit);
@@ -88,6 +109,7 @@ export function useOpenPlanCandidates(options?: {
   hasLoadedRef.current = hasLoaded;
   const nextCursorRef = useRef(nextCursor);
   nextCursorRef.current = nextCursor;
+  const seenFilterKeyRef = useRef<string | null>(null);
   const inflightRef = useRef<Promise<void> | null>(null);
   const listGenerationRef = useRef(0);
 
@@ -140,6 +162,7 @@ export function useOpenPlanCandidates(options?: {
           limit: limitRef.current,
           cursor: null,
           force,
+          filter: filterRef.current,
         });
         if (genAtStart !== listGenerationRef.current) return;
         setCandidates(uniqueByOpportunityId(page.candidates));
@@ -205,6 +228,7 @@ export function useOpenPlanCandidates(options?: {
         limit: limitRef.current,
         cursor: null,
         force: true,
+        filter: filterRef.current,
       });
       if (gen !== listGenerationRef.current) return;
       setCandidates(uniqueByOpportunityId(page.candidates));
@@ -273,8 +297,27 @@ export function useOpenPlanCandidates(options?: {
       nextCursorRef.current = null;
       return;
     }
+    // Keep deck memory while People is hidden; resume soft checks on return.
+    if (!peopleActive) return;
 
-    const cached = getCachedOpenPlanDeck(userId);
+    if (seenFilterKeyRef.current !== filterKey) {
+      const firstFilter = seenFilterKeyRef.current === null;
+      seenFilterKeyRef.current = filterKey;
+      if (!firstFilter) {
+        listGenerationRef.current += 1;
+        inflightRef.current = null;
+        nextCursorRef.current = null;
+        candidatesRef.current = [];
+        hasLoadedRef.current = false;
+        setCandidates([]);
+        setNextCursor(null);
+        setHasMore(false);
+        setHasLoaded(false);
+        setLoading(true);
+      }
+    }
+
+    const cached = getCachedOpenPlanDeck(userId, filterKey);
     if (cached && candidatesRef.current.length === 0) {
       candidatesRef.current = cached.candidates;
       hasLoadedRef.current = true;
@@ -294,18 +337,35 @@ export function useOpenPlanCandidates(options?: {
     }
 
     if (!cached) {
+      // Cold path: load immediately so first paint can settle with data.
       void revalidate(false);
       return;
     }
-    if (isOpenPlanDeckSoftStale(userId)) {
-      void revalidate(true);
+    // N1b: soft-stale refresh is noncritical — paint retained deck first.
+    let cancelDeferred: (() => void) | undefined;
+    if (isOpenPlanDeckSoftStale(userId, filterKey)) {
+      cancelDeferred = scheduleAfterPeopleFirstPaint(
+        () => {
+          if (!peopleActiveRef.current || !enabledRef.current) return;
+          if (!userIdRef.current) return;
+          void revalidate(true);
+        },
+        {
+          isStillCurrent: () =>
+            peopleActiveRef.current === true && enabledRef.current === true,
+        }
+      );
     }
-  }, [enabled, userId, revalidate]);
+    return () => {
+      cancelDeferred?.();
+    };
+  }, [enabled, userId, peopleActive, revalidate, filterKey]);
 
   useEffect(() => {
     if (!enabled) return;
     return subscribeOpenPlanCache(() => {
       if (!enabledRef.current) return;
+      if (!peopleActiveRef.current) return;
       if (!userIdRef.current) return;
       void revalidate(true);
     });
@@ -327,6 +387,7 @@ export function useOpenPlanCandidates(options?: {
       const page = await listOpenPlanCandidates({
         limit: limitRef.current,
         cursor: nextCursorRef.current,
+        filter: filterRef.current,
       });
       if (gen !== listGenerationRef.current) return;
       setCandidates((prev) => appendPage(prev, page.candidates));

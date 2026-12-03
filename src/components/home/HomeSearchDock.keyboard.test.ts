@@ -91,10 +91,10 @@ describe("Home search dock keyboard wiring", () => {
     expect(page).toContain("setHomeSearchTabChromeHidden(hide);");
   });
 
-  it("does not change useCreateKeyboardInset", () => {
+  it("does not specialize useCreateKeyboardInset for Home search", () => {
     const hook = read("src/hooks/useCreateKeyboardInset.ts");
     expect(hook).toContain("export function useCreateKeyboardInset");
-    expect(hook).toContain("if (vvInset > OPEN_THRESHOLD_PX) return vvInset;");
+    expect(hook).toContain("export function resolveKeyboardInsetPx");
     expect(hook).not.toContain("HomeSearch");
     expect(hook).not.toContain("SEARCH_DOCK_KEYBOARD_OPEN_GAP");
     const dock = read("src/components/home/HomeSearchDock.tsx");

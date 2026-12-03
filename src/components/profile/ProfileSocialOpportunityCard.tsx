@@ -16,7 +16,6 @@ import {
   useSyncExternalStore,
   type KeyboardEvent,
 } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { PiDotsThreeBold } from "react-icons/pi";
 import {
@@ -27,6 +26,10 @@ import { connectProfilePairUp } from "../../api/services/profileSocialOpportunit
 import type { ProfileSocialOpportunity } from "../../lib/people/types";
 import type { ProfileIdentityMediaSource } from "../../lib/profileIdentityMedia";
 import { navigateToPostDetailInApp } from "../../lib/navigateToPostDetailInApp";
+import {
+  readRouterLocationSnapshot,
+  retainedNavigate,
+} from "../../lib/retainedTabRoute";
 import { getPostScheduleLabel } from "../../lib/postScheduleLabel";
 import {
   getPostScheduleLabelClasses,
@@ -125,8 +128,7 @@ export default function ProfileSocialOpportunityCard({
   /** Other Profile owner. Comment recipient identity. Own Profile omits it. */
   profileIdentity?: ProfileIdentityMediaSource | null;
 }) {
-  const navigate = useNavigate();
-  const location = useLocation();
+  const navigate = retainedNavigate;
   const { ensureAuthed } = useAuthActionGate();
   const [reportDraft, setReportDraft] = useState<ReportDraft | null>(null);
   const [connectBusy, setConnectBusy] = useState(false);
@@ -134,6 +136,13 @@ export default function ProfileSocialOpportunityCard({
     string | null
   >(null);
   const completeFlightRef = useRef(false);
+  const commentRouteMountedRef = useRef(true);
+  useEffect(() => {
+    commentRouteMountedRef.current = true;
+    return () => {
+      commentRouteMountedRef.current = false;
+    };
+  }, []);
 
   const duoPayload = row.duo;
   const groupPayload = row.group;
@@ -284,13 +293,12 @@ export default function ProfileSocialOpportunityCard({
     }
     navigateToPostDetailInApp(
       navigate,
-      location,
+      readRouterLocationSnapshot(),
       row.source_type,
       row.source_post_id
     );
   }, [
     navigate,
-    location,
     row.source_post_id,
     row.source_type,
     viewerUserId,
@@ -571,6 +579,7 @@ export default function ProfileSocialOpportunityCard({
       rowCommented: null,
       identity,
       openComposer: openWritable,
+      isStillCurrent: () => commentRouteMountedRef.current,
     }).then((outcome) => {
       if (outcome === "unavailable") {
         toast.error(peopleUiCopy.commentComposerUnavailable);
@@ -652,6 +661,7 @@ export default function ProfileSocialOpportunityCard({
           body: null,
           viewerHasActivePairUp: null,
           confirmedBySend: false,
+          absenceConfirmed: false,
         },
         listCommented: null,
       });

@@ -1,5 +1,7 @@
-import { useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { avatarDisplayUrl } from "../../lib/avatarDisplayUrl";
+import { isGoogleOAuthProviderPhotoUrl } from "../../lib/people/discoverProfilePhotoSelection";
 import {
   dismissInAppNotification,
   type InAppNotificationPayload,
@@ -53,16 +55,18 @@ export default function InAppNotificationBanner({ notification }: Props) {
   }, [notification, navigate, location]);
 
   const showAvatarColumn = notification.showAvatar !== false;
-  const showAvatarImage =
-    showAvatarColumn && Boolean(notification.avatarUrl);
-  const showAvatarInitial =
-    showAvatarColumn &&
-    !notification.avatarUrl &&
-    Boolean(notification.avatarInitial);
-  const avatarInitial =
-    notification.avatarInitial?.trim().charAt(0).toUpperCase() ||
-    notification.title.trim().charAt(0).toUpperCase() ||
-    "!";
+  const rawAvatar = notification.avatarUrl?.trim() ?? "";
+  const avatarSrc =
+    rawAvatar && !isGoogleOAuthProviderPhotoUrl(rawAvatar)
+      ? avatarDisplayUrl(rawAvatar)
+      : undefined;
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [avatarSrc]);
+
+  const showAvatarImage = showAvatarColumn && Boolean(avatarSrc) && !imgFailed;
 
   return (
     <div
@@ -87,20 +91,19 @@ export default function InAppNotificationBanner({ notification }: Props) {
           showAvatarColumn ? "gap-2.5 px-3 py-2.5" : "gap-0 px-3.5 py-2.5"
         }`}
       >
-        {showAvatarImage && notification.avatarUrl ? (
+        {showAvatarImage && avatarSrc ? (
           <img
-            src={notification.avatarUrl}
+            src={avatarSrc}
             alt=""
             className="h-10 w-10 shrink-0 rounded-full object-cover ring-1 ring-[var(--border)]"
+            onError={() => setImgFailed(true)}
           />
-        ) : null}
-        {showAvatarInitial ? (
+        ) : showAvatarColumn ? (
           <span
             aria-hidden
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_oklab,var(--brand)_20%,var(--glass-bg))] text-[14px] font-semibold text-[var(--text)] ring-1 ring-[var(--border)]"
-          >
-            {avatarInitial}
-          </span>
+            data-in-app-banner-avatar-empty="true"
+            className="h-10 w-10 shrink-0 rounded-full bg-[var(--surface)] ring-1 ring-[var(--border)]"
+          />
         ) : null}
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[14px] font-semibold leading-tight text-[var(--text)]">

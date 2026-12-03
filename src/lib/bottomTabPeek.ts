@@ -27,8 +27,7 @@ export function getBottomTabOwlSlot(args: {
   if (args.createChooserOpen) return null;
   if (args.pathname.startsWith("/create")) return null;
   const i = args.activeIconIndex;
-  // People (1): Match Deck occupies this area. Owl stays on Home / Messages / Profile.
-  if (i === 1) return null;
-  if (i === 0 || i === 3 || i === 4) return i;
+  // Home (0), People (1), Messages (3), Profile (4). Create (2) never.
+  if (i === 0 || i === 1 || i === 3 || i === 4) return i;
   return null;
 }

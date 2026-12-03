@@ -36,6 +36,7 @@ export type PostPatch = {
     username: string | null;
     display_name: string | null;
     avatar_url: string | null;
+    echo_preset?: string | null;
   } | null;
   /** Admin / republish content sync — patches visible feed/detail cards without refetch. */
   caption?: string | null;

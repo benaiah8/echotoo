@@ -1,6 +1,7 @@
 /**
  * Canonical multi-media carousel frame (PV3.6).
- * Video-priority aspect ratio, else image-only median (clamped), else provisional 1:1.
+ * Video-priority aspect ratio (Phase 2: optional bounded taller bump from sync image
+ * metadata), else image-only median (clamped), else provisional 1:1.
  */
 
 import type { PublishedMediaItem, PublishedMediaFrameStyle } from "./types";
@@ -18,6 +19,15 @@ export const PUBLISHED_MULTI_ASPECT_MAX = 16 / 9;
 
 /** Reject 1×1 / tiny CDN placeholders before freezing multi ratio. */
 export const PUBLISHED_IMAGE_SAMPLE_MIN_PX = 32;
+
+/**
+ * Mixed video+image: only bump shared frame when a known image needs ≥10% more height
+ * than the video-only frame (H ∝ 1/ratio).
+ */
+export const PUBLISHED_MIXED_HEIGHT_SIGNIFICANCE = 1.1;
+
+/** Cap mixed frame height at +20% vs video-only (ratio floor = videoRatio / 1.2). */
+export const PUBLISHED_MIXED_HEIGHT_CAP = 1.2;
 
 export type PublishedImageAspectSample = {
   key: string;
@@ -58,6 +68,69 @@ export function findPrimaryPublishedVideoAspectRatio(
     return item.width / item.height;
   }
   return null;
+}
+
+/**
+ * Smallest width/height among images with sync metadata (tallest portrait).
+ * Ignores missing/invalid dims — no decode / natural-size path.
+ */
+export function findTallestPublishedImageAspectRatio(
+  items: readonly PublishedMediaItem[],
+): number | null {
+  let tallest: number | null = null;
+  for (const item of items) {
+    if (item.kind !== "image") continue;
+    const w = item.width;
+    const h = item.height;
+    if (
+      typeof w !== "number" ||
+      typeof h !== "number" ||
+      !isUsablePublishedImageNaturalSize(w, h)
+    ) {
+      continue;
+    }
+    const ratio = w / h;
+    if (!Number.isFinite(ratio) || ratio <= 0) continue;
+    if (tallest == null || ratio < tallest) tallest = ratio;
+  }
+  return tallest;
+}
+
+/**
+ * Video baseline with optional bounded taller frame from sync image metadata.
+ * `balancedRatio = max(tallestImageRatio, videoRatio / HEIGHT_CAP)` when significant.
+ * Never returns a ratio larger than `videoRatio` (never shorter than video frame).
+ */
+export function resolveMixedVideoImageBalancedAspectRatio(
+  videoRatio: number,
+  tallestImageRatio: number | null,
+): { aspectRatio: number; balanced: boolean } {
+  if (
+    !Number.isFinite(videoRatio) ||
+    !(videoRatio > 0) ||
+    tallestImageRatio == null ||
+    !Number.isFinite(tallestImageRatio) ||
+    !(tallestImageRatio > 0)
+  ) {
+    return { aspectRatio: videoRatio, balanced: false };
+  }
+  // Wider/equal image than video → no taller frame needed.
+  if (!(tallestImageRatio < videoRatio)) {
+    return { aspectRatio: videoRatio, balanced: false };
+  }
+  const heightGain = videoRatio / tallestImageRatio;
+  if (heightGain < PUBLISHED_MIXED_HEIGHT_SIGNIFICANCE) {
+    return { aspectRatio: videoRatio, balanced: false };
+  }
+  const floor = videoRatio / PUBLISHED_MIXED_HEIGHT_CAP;
+  const balanced = Math.max(tallestImageRatio, floor);
+  // Never shorter than video-priority baseline.
+  const aspectRatio = Math.min(videoRatio, balanced);
+  return {
+    aspectRatio:
+      aspectRatio > 0 && Number.isFinite(aspectRatio) ? aspectRatio : videoRatio,
+    balanced: aspectRatio < videoRatio - 1e-9,
+  };
 }
 
 export function medianNumber(values: readonly number[]): number | null {
@@ -126,7 +199,7 @@ export type ResolvePublishedMultiMediaFrameResult = {
   style: PublishedMediaFrameStyle;
   /** Ratio used for CSS aspect-ratio (always > 0 when multi). */
   aspectRatio: number;
-  source: "video" | "image-median" | "committed" | "provisional";
+  source: "video" | "video-balanced" | "image-median" | "committed" | "provisional";
   /** True when caller should freeze this ratio for the membership. */
   shouldCommit: boolean;
 };
@@ -162,15 +235,23 @@ export function resolvePublishedMultiMediaFrame(
 
   const videoRatio = findPrimaryPublishedVideoAspectRatio(items);
   if (videoRatio != null) {
+    const hasImage = items.some((item) => item.kind === "image");
+    const tallestImage = hasImage
+      ? findTallestPublishedImageAspectRatio(items)
+      : null;
+    const { aspectRatio, balanced } = resolveMixedVideoImageBalancedAspectRatio(
+      videoRatio,
+      tallestImage,
+    );
     return {
       style: {
         width: "100%",
-        aspectRatio: formatPublishedAspectRatioCss(videoRatio),
+        aspectRatio: formatPublishedAspectRatioCss(aspectRatio),
         height: "auto",
         minHeight: PUBLISHED_MULTI_MIN_HEIGHT,
       },
-      aspectRatio: videoRatio,
-      source: "video",
+      aspectRatio,
+      source: balanced ? "video-balanced" : "video",
       shouldCommit: true,
     };
   }

@@ -369,6 +369,7 @@ export default function InviteNotificationItem({
         <Avatar
           variant="default"
           url={notification.actor?.avatar_url || undefined}
+          echoPreset={notification.actor?.echo_preset}
           name={
             notification.actor?.display_name ||
             notification.actor?.username ||
@@ -382,6 +383,7 @@ export default function InviteNotificationItem({
       <Avatar
         variant="default"
         url={notification.actor?.avatar_url || undefined}
+        echoPreset={notification.actor?.echo_preset}
         name={
           notification.actor?.display_name ||
           notification.actor?.username ||
@@ -738,6 +740,7 @@ export default function InviteNotificationItem({
                         <Avatar
                           variant="default"
                           url={notification.actor.avatar_url || undefined}
+                          echoPreset={notification.actor.echo_preset}
                           name={
                             notification.actor.display_name ||
                             notification.actor.username ||
@@ -902,6 +905,7 @@ export default function InviteNotificationItem({
                 avatar_url: notification.actor.avatar_url,
                 display_name: notification.actor.display_name,
                 username: notification.actor.username,
+                echo_preset: notification.actor.echo_preset ?? null,
               }
             : null
         }

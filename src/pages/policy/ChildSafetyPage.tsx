@@ -1,9 +1,9 @@
 import PolicyPage from "./PolicyPage";
 import PolicyPageLayout from "../../components/policy/PolicyPageLayout";
 
-export default function ChildSafetyPage() {
+/** Pure policy document — shared by the live page and build-time prerender. */
+export function ChildSafetyPolicyDocument() {
   return (
-    <PolicyPageLayout>
       <PolicyPage
         title="Child Safety"
         intro="EchoToo is committed to protecting children and young people on our platform."
@@ -111,6 +111,13 @@ export default function ChildSafetyPage() {
         </p>
         {/* POLICY CONTENT END */}
       </PolicyPage>
+  );
+}
+
+export default function ChildSafetyPage() {
+  return (
+    <PolicyPageLayout>
+      <ChildSafetyPolicyDocument />
     </PolicyPageLayout>
   );
 }

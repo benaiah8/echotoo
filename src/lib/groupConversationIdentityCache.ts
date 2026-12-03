@@ -26,6 +26,11 @@ export type GroupMemberPreview = {
   displayName?: string | null;
   username?: string | null;
   joinedAt?: string | null;
+  /**
+   * Optional Echo companion (M9.3).
+   * Absent = unknown; null = explicit empty; string = selected preset.
+   */
+  echoPreset?: string | null;
 };
 
 export type GroupConversationIdentityEntry = {
@@ -119,16 +124,64 @@ function sanitizePreview(
     if (!raw || typeof raw !== "object") continue;
     const userId = typeof raw.userId === "string" ? raw.userId.trim() : "";
     if (!userId) continue;
-    out.push({
+    const row: GroupMemberPreview = {
       userId,
       avatarUrl: raw.avatarUrl ?? null,
       displayName: raw.displayName ?? null,
       username: raw.username ?? null,
       joinedAt: raw.joinedAt ?? null,
-    });
+    };
+    if (raw.echoPreset !== undefined) {
+      row.echoPreset = raw.echoPreset;
+    }
+    out.push(row);
     if (out.length >= MAX_PREVIEW) break;
   }
   return out.length > 0 ? out : undefined;
+}
+
+/**
+ * When a newer preview/members write omits echo/avatar for a known user,
+ * keep the previous values so partial updates do not wipe identity media.
+ */
+function mergePreviewPreservingIdentity(
+  next: GroupMemberPreview[] | undefined,
+  prev: GroupMemberPreview[] | undefined
+): GroupMemberPreview[] | undefined {
+  if (!next?.length) return next;
+  if (!prev?.length) return next;
+  const prevById = new Map(prev.map((p) => [p.userId, p]));
+  return next.map((n) => {
+    const p = prevById.get(n.userId);
+    if (!p) return n;
+    const merged: GroupMemberPreview = { ...n };
+    if (n.echoPreset === undefined && p.echoPreset !== undefined) {
+      merged.echoPreset = p.echoPreset;
+    }
+    const nextAvatar =
+      typeof n.avatarUrl === "string" ? n.avatarUrl.trim() : "";
+    const prevAvatar =
+      typeof p.avatarUrl === "string" ? p.avatarUrl.trim() : "";
+    // Fill avatar only when the incoming row has no usable URL.
+    if (!nextAvatar && prevAvatar) {
+      merged.avatarUrl = p.avatarUrl;
+    }
+    return merged;
+  });
+}
+
+function mergeMembersPreservingEcho(
+  next: ConversationMemberRow[],
+  prev: ConversationMemberRow[] | undefined
+): ConversationMemberRow[] {
+  if (!prev?.length) return next;
+  const prevById = new Map(prev.map((m) => [m.user_id, m]));
+  return next.map((m) => {
+    if (m.echo_preset !== undefined) return m;
+    const p = prevById.get(m.user_id);
+    if (!p || p.echo_preset === undefined) return m;
+    return { ...m, echo_preset: p.echo_preset };
+  });
 }
 
 function toPersistSlice(
@@ -321,13 +374,19 @@ export function deriveMemberPreviewFromMembers(
       return a.user_id.localeCompare(b.user_id);
     })
     .slice(0, MAX_PREVIEW)
-    .map((m) => ({
-      userId: m.user_id.trim(),
-      avatarUrl: m.avatar_url ?? null,
-      displayName: m.display_name ?? null,
-      username: m.username ?? null,
-      joinedAt: m.joined_at ?? null,
-    }));
+    .map((m) => {
+      const row: GroupMemberPreview = {
+        userId: m.user_id.trim(),
+        avatarUrl: m.avatar_url ?? null,
+        displayName: m.display_name ?? null,
+        username: m.username ?? null,
+        joinedAt: m.joined_at ?? null,
+      };
+      if (m.echo_preset !== undefined) {
+        row.echoPreset = m.echo_preset;
+      }
+      return row;
+    });
 }
 
 function primeAvatarsFromPreview(preview: GroupMemberPreview[] | undefined) {
@@ -404,19 +463,25 @@ export function upsertGroupConversationIdentity(
       members = undefined;
       membersUpdatedAt = undefined;
     } else {
-      members = patch.members;
+      members = mergeMembersPreservingEcho(patch.members, prev?.members);
       membersUpdatedAt = now;
-      memberPreview = deriveMemberPreviewFromMembers(patch.members);
+      memberPreview = mergePreviewPreservingIdentity(
+        deriveMemberPreviewFromMembers(members),
+        prev?.memberPreview
+      );
       previewUpdatedAt = now;
-      memberCount = patch.members.length;
-      primeAvatarsFromMembers(patch.members);
+      memberCount = members.length;
+      primeAvatarsFromMembers(members);
     }
   } else if (patch.memberPreview !== undefined) {
     if (shouldApplyInboxMemberPreview(prev, patch.previewUpdatedAt)) {
       memberPreview =
         patch.memberPreview === null
           ? undefined
-          : sanitizePreview(patch.memberPreview);
+          : mergePreviewPreservingIdentity(
+              sanitizePreview(patch.memberPreview),
+              prev?.memberPreview
+            );
       previewUpdatedAt =
         typeof patch.previewUpdatedAt === "number"
           ? patch.previewUpdatedAt
@@ -479,6 +544,8 @@ export function seedGroupIdentitiesFromInbox(
           username?: string | null;
           joined_at?: string | null;
           joinedAt?: string | null;
+          echo_preset?: string | null;
+          echoPreset?: string | null;
         }>
       | null;
     /** Optional stamp; defaults to seed time when preview is present. */
@@ -512,7 +579,7 @@ export function seedGroupIdentitiesFromInbox(
           ""
         ).trim();
         if (!userId) continue;
-        normalized.push({
+        const preview: GroupMemberPreview = {
           userId,
           avatarUrl:
             ("avatarUrl" in raw ? raw.avatarUrl : undefined) ??
@@ -527,7 +594,13 @@ export function seedGroupIdentitiesFromInbox(
             ("joinedAt" in raw ? raw.joinedAt : undefined) ??
             ("joined_at" in raw ? raw.joined_at : undefined) ??
             null,
-        });
+        };
+        if ("echoPreset" in raw && raw.echoPreset !== undefined) {
+          preview.echoPreset = raw.echoPreset;
+        } else if ("echo_preset" in raw && raw.echo_preset !== undefined) {
+          preview.echoPreset = raw.echo_preset;
+        }
+        normalized.push(preview);
         if (normalized.length >= 3) break;
       }
       patch.memberPreview = normalized;

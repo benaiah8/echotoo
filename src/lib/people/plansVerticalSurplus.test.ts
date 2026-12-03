@@ -10,7 +10,7 @@ import {
 } from "./peopleCandidateMediaPresentation";
 
 const SLIDE_SRC = readFileSync(
-  resolve(__dirname, "../../components/people/PeopleOpenPlanCandidateSlide.tsx"),
+  resolve(__dirname, "../../components/people/PeopleOpenPlanFeedCard.tsx"),
   "utf8"
 );
 const NOTE_SRC = readFileSync(
@@ -122,7 +122,7 @@ describe("Plans content-block vertical surplus", () => {
   });
 
   it("extraTop surplus CSS vars remain for Mine/canonical full-width slides", () => {
-    expect(SLIDE_SRC).toContain("PeopleCanonicalCandidatePresentation");
+    expect(SLIDE_SRC).toContain('data-people-open-plan-feed-card="true"');
     expect(SLIDE_SRC).not.toContain("data-people-plans-surplus-pad-top");
     expect(CAROUSEL_SRC).toContain("peopleMinePortraitCssVars");
     expect(CAROUSEL_SRC).toContain("slideDiscoverMetrics.padBottom");
@@ -130,7 +130,7 @@ describe("Plans content-block vertical surplus", () => {
   });
 
   it("Plans live note is floating via canonical; inline maxHeight path remains for other modes", () => {
-    expect(SLIDE_SRC).toContain("PeopleCanonicalCandidatePresentation");
+    expect(SLIDE_SRC).not.toContain("PeopleCanonicalCandidatePresentation");
     expect(NOTE_SRC).toContain('expansionMode = "inline"');
     expect(NOTE_SRC).toMatch(
       /maxHeight: inlineExpanded[\s\S]*people-mine-surplus-pad-bottom[\s\S]*people-mine-unused-host/

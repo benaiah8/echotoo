@@ -9,6 +9,7 @@ import {
   upsertPostRating,
 } from "../../api/services/postRatings";
 import useAuthActionGate from "../../hooks/useAuthActionGate";
+import { usePublishedVideoObscuringOverlay } from "../../lib/publishedMedia";
 
 type Props = {
   open: boolean;
@@ -37,16 +38,32 @@ function roundedViewerStars(v: number | null | undefined): number {
   return Math.max(1, Math.min(5, Math.round(v)));
 }
 
+const STAR_AMBER_FILL =
+  "text-amber-500 app-dark:text-amber-300";
+const STAR_AMBER_MUTED =
+  "text-amber-500/55 app-dark:text-amber-300/50";
+const STAR_AMBER_OUTLINE =
+  "text-amber-500/70 app-dark:text-amber-300/65";
+
+/**
+ * Five-star picker. Filled = pending selection; muted outline beyond pending
+ * but within saved = previous saved level still visible until confirm.
+ */
 function StarRow({
   selectedRating,
+  savedRating,
   onSelectStar,
   disabled,
 }: {
   selectedRating: number;
+  savedRating: number;
   onSelectStar?: (stars: number) => void;
   disabled?: boolean;
 }) {
-  const filled = selectedRating;
+  const pendingDirty =
+    selectedRating > 0 &&
+    savedRating > 0 &&
+    selectedRating !== savedRating;
 
   return (
     <div
@@ -56,7 +73,37 @@ function StarRow({
     >
       {Array.from({ length: 5 }, (_, i) => {
         const n = i + 1;
-        const isFilled = filled > 0 && n <= filled;
+        const inPending = selectedRating > 0 && n <= selectedRating;
+        const inSavedBeyondPending =
+          pendingDirty && n > selectedRating && n <= savedRating;
+        const isSavedConfirmed =
+          !pendingDirty &&
+          savedRating > 0 &&
+          selectedRating === savedRating &&
+          n <= selectedRating;
+
+        let iconClass = STAR_AMBER_OUTLINE;
+        let btnOpacity =
+          "opacity-[0.78] hover:opacity-100 app-dark:opacity-[0.82]";
+        let Icon = PiStar;
+
+        if (inPending) {
+          Icon = PiStarFill;
+          if (isSavedConfirmed) {
+            iconClass = STAR_AMBER_MUTED;
+            btnOpacity = "opacity-100";
+          } else {
+            iconClass = STAR_AMBER_FILL;
+            btnOpacity = "opacity-100";
+          }
+        } else if (inSavedBeyondPending) {
+          Icon = PiStar;
+          iconClass = STAR_AMBER_MUTED;
+          btnOpacity = "opacity-[0.72] hover:opacity-90";
+        } else if (selectedRating > 0) {
+          btnOpacity = "opacity-[0.34] hover:opacity-80 app-dark:opacity-[0.4]";
+        }
+
         return (
           <button
             key={n}
@@ -68,30 +115,24 @@ function StarRow({
               onSelectStar?.(n);
             }}
             className={[
-              "rounded-lg p-1 transition-[opacity,transform,background-color,color] active:scale-[0.95]",
+              "rounded-lg p-1.5 transition-[opacity,transform,background-color,color] active:scale-[0.95]",
               "hover:bg-black/[0.05] app-dark:hover:bg-white/[0.1]",
-              disabled ? "cursor-not-allowed opacity-60" : "",
-              isFilled
-                ? "opacity-100"
-                : filled > 0
-                  ? "opacity-[0.38] hover:opacity-85"
-                  : "opacity-[0.82] hover:opacity-100 app-dark:opacity-[0.88]",
+              disabled ? "cursor-not-allowed opacity-60" : btnOpacity,
             ].join(" ")}
             aria-label={`Rate ${n} star${n > 1 ? "s" : ""}`}
-            aria-pressed={isFilled}
+            aria-pressed={inPending}
             disabled={disabled}
+            data-star-state={
+              inPending
+                ? isSavedConfirmed
+                  ? "saved"
+                  : "pending"
+                : inSavedBeyondPending
+                  ? "saved-beyond"
+                  : "empty"
+            }
           >
-            {isFilled ? (
-              <PiStarFill
-                className="h-7 w-7 text-amber-500/95 app-dark:text-amber-300/95"
-                aria-hidden
-              />
-            ) : (
-              <PiStar
-                className="h-7 w-7 text-amber-500/95 app-dark:text-amber-300/95"
-                aria-hidden
-              />
-            )}
+            <Icon className={`h-7 w-7 ${iconClass}`} aria-hidden />
           </button>
         );
       })}
@@ -108,6 +149,7 @@ export default function PostRatingModal({
   viewerRating,
 }: Props) {
   const { ensureAuthed } = useAuthActionGate();
+  usePublishedVideoObscuringOverlay(open, "post-rating-modal");
   const [currentAverage, setCurrentAverage] = useState<number | null>(
     typeof ratingAverage === "number" ? ratingAverage : null
   );
@@ -152,6 +194,16 @@ export default function PostRatingModal({
     if (selectedRating < 1) return false;
     if (savedRounded > 0 && selectedRating === savedRounded) return false;
     return true;
+  }, [savedRounded, selectedRating, submitting]);
+
+  const selectionHint = useMemo(() => {
+    if (submitting) return "Saving…";
+    if (selectedRating < 1) return "Choose a rating";
+    if (savedRounded > 0 && selectedRating === savedRounded) {
+      return "Your rating";
+    }
+    if (savedRounded > 0) return "Tap Update to save";
+    return "Tap Rate to save";
   }, [savedRounded, selectedRating, submitting]);
 
   const handleSelectStar = (stars: number) => {
@@ -215,29 +267,50 @@ export default function PostRatingModal({
 
         <StarRow
           selectedRating={selectedRating}
+          savedRating={savedRounded}
           onSelectStar={handleSelectStar}
           disabled={submitting}
         />
 
-        <div className="mt-4 flex justify-center">
+        <p
+          className="mt-2 text-center text-[11px] font-medium tracking-tight text-[var(--text)]/50 app-dark:text-white/45"
+          data-rating-selection-hint
+          aria-live="polite"
+        >
+          {selectionHint}
+        </p>
+
+        <div className="mt-3.5 flex justify-center">
           <button
             type="button"
             onClick={() => void handleSubmit()}
             disabled={!canSubmit}
+            aria-disabled={!canSubmit}
             className={[
-              "min-w-[7.5rem] rounded-full px-5 py-2 text-sm font-semibold transition-opacity",
-              "bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-90",
-              "disabled:cursor-not-allowed disabled:opacity-40",
+              "min-w-[7.5rem] rounded-full px-5 py-2 text-sm font-semibold",
+              "transition-[opacity,background-color,color,border-color,box-shadow]",
+              submitting || canSubmit
+                ? [
+                    "border border-transparent",
+                    "bg-[var(--brand)] text-[var(--brand-ink)]",
+                    submitting ? "opacity-80" : "hover:opacity-90",
+                    "shadow-[0_1px_2px_rgba(0,0,0,0.12)]",
+                    submitting ? "cursor-wait" : "",
+                  ].join(" ")
+                : [
+                    "cursor-not-allowed",
+                    "border border-[var(--border)]/55",
+                    "bg-[color-mix(in_oklab,var(--surface)_42%,transparent)]",
+                    "text-[var(--text)]/42",
+                    "app-dark:border-white/14 app-dark:bg-white/[0.06] app-dark:text-white/38",
+                  ].join(" "),
             ].join(" ")}
           >
             {submitting ? "Saving…" : submitLabel}
           </button>
         </div>
 
-        <p className="mt-3 text-center text-[11px] text-[var(--text)]/45 app-dark:text-white/40">
-          Tap outside to close
-        </p>
-        <div className="mt-1 flex justify-center">
+        <div className="mt-3 flex justify-center">
           <button
             type="button"
             onClick={onClose}

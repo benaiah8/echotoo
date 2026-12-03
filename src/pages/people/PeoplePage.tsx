@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { subscribeAndroidHardwareBack } from "../../lib/androidPostDetailModalBack";
 import { resetPeoplePhotoPromptSession } from "../../lib/peoplePhotoPromptSession";
 import { shouldSuppressUnderlyingBackForPhotoPrompt } from "../../lib/pairUpPhotoPromptStore";
@@ -7,8 +7,17 @@ import {
   resetMineCandidateProfileBackGuard,
   shouldSuppressUnderlyingBackForMineCandidateProfile,
 } from "../../lib/people/mineCandidateProfileOverlayBackGuard";
+import {
+  resetGroupUpRequestNoteComposerBackGuard,
+  shouldSuppressUnderlyingBackForGroupUpRequestNoteComposer,
+} from "../../lib/people/groupUpRequestNoteComposerBackGuard";
+import {
+  resetOpenPlanRequestNoteComposerBackGuard,
+  shouldSuppressUnderlyingBackForOpenPlanRequestNoteComposer,
+} from "../../lib/people/openPlanRequestNoteComposerBackGuard";
 import { syncAppSafeAreaBottom } from "../../lib/appSafeAreaBottom";
 import { PAIR_UP_DECK_KIND_DISCOVER } from "../../lib/pairUpCache";
+import { useCombinedDiscoverCandidates } from "../../hooks/useCombinedDiscoverCandidates";
 import { useOpenPlanCandidates } from "../../hooks/useOpenPlanCandidates";
 import { useGroupUpCandidates } from "../../hooks/useGroupUpCandidates";
 import { usePairUpCandidates } from "../../hooks/usePairUpCandidates";
@@ -16,35 +25,139 @@ import {
   useClosePeople,
   useTabActive,
 } from "../../router/PersistentTabContainer.new";
+import { tabTransitionNoteRetainedRender } from "../../lib/tabTransitionDebug";
 import MatchDeckOverlay from "./MatchDeckOverlay";
 import { trackPeopleVisit } from "../../lib/usageAnalytics";
 import {
   peopleDebugBumpRender,
 } from "../../lib/people/peopleDeckDebug";
+import { PEOPLE_COMBINED_DISCOVER_RPC_ENABLED } from "../../lib/featureFlags";
+import {
+  dismissPeopleFilterSheetIfOpen,
+  peopleAppliedFilterKey,
+  PEOPLE_DATE_NONE,
+  peopleListFilterFromSearch,
+  peoplePlansListFilter,
+  type PeopleDateChoice,
+} from "../../lib/people/peopleSearchFilter";
+import type { PeopleListFilter } from "../../lib/people/peopleListFilter";
+import {
+  clearPeopleFeedScroll,
+  PEOPLE_DISCOVER_COMBINED_SCROLL_KEY,
+  PEOPLE_DISCOVER_EVENTS_SCROLL_KEY,
+  PEOPLE_OPEN_PLANS_SCROLL_KEY,
+} from "../../lib/people/peopleFeedScrollMemory";
 
 /**
  * Persistent People tab — vertical feed + global BottomTab.
  * Discover mounts warm by default; Plans/Groups stay lazy until first open.
  */
 function PeoplePage() {
+  tabTransitionNoteRetainedRender("people");
   peopleDebugBumpRender("peoplePage");
 
   const isPeopleVisible = useTabActive("people");
   const { closePeople } = useClosePeople();
-  /** Discover is the default category — keep its hook warm from first paint. */
-  const [discoverOpened, setDiscoverOpened] = useState(true);
+  /**
+   * Standalone Events/Today pair-up deck. When Combined RPC is on, stay cold
+   * until Events/Today is selected (Combined owns the default feed).
+   */
+  const [discoverOpened, setDiscoverOpened] = useState(
+    () => !PEOPLE_COMBINED_DISCOVER_RPC_ENABLED
+  );
   const [openPlansOpened, setOpenPlansOpened] = useState(false);
   const [groupUpsOpened, setGroupUpsOpened] = useState(false);
-  const myPlans = usePairUpCandidates();
+  const [searchQuery, setSearchQuery] = useState("");
+  const [dateChoice, setDateChoice] = useState<PeopleDateChoice>(PEOPLE_DATE_NONE);
+  const [listTarget, setListTarget] = useState({
+    mode: "p2p" as "p2p" | "groups",
+    scope: "discover",
+    groupsTab: "new" as "new" | "yours",
+  });
+  const namedFilter = useMemo(
+    () => peopleListFilterFromSearch({ query: searchQuery, date: dateChoice }),
+    [dateChoice, searchQuery]
+  );
+  const plansFilter = useMemo(
+    () => peoplePlansListFilter({ query: searchQuery, date: dateChoice }),
+    [dateChoice, searchQuery]
+  );
+  const [appliedFilters, setAppliedFilters] = useState<{
+    discover: PeopleListFilter | null;
+    duo: PeopleListFilter | null;
+    plans: PeopleListFilter | null;
+    groups: PeopleListFilter | null;
+  }>({ discover: null, duo: null, plans: null, groups: null });
+
+  useEffect(() => {
+    setAppliedFilters((prev) => {
+      if (listTarget.mode === "groups") {
+        if (listTarget.groupsTab !== "new") return prev;
+        if (peopleAppliedFilterKey(prev.groups) === peopleAppliedFilterKey(namedFilter)) {
+          return prev;
+        }
+        return { ...prev, groups: namedFilter };
+      }
+      if (listTarget.scope === "my_plans") {
+        if (peopleAppliedFilterKey(prev.duo) === peopleAppliedFilterKey(namedFilter)) {
+          return prev;
+        }
+        return { ...prev, duo: namedFilter };
+      }
+      if (listTarget.scope === "open_plans") {
+        if (peopleAppliedFilterKey(prev.plans) === peopleAppliedFilterKey(plansFilter)) {
+          return prev;
+        }
+        return { ...prev, plans: plansFilter };
+      }
+      if (peopleAppliedFilterKey(prev.discover) === peopleAppliedFilterKey(namedFilter)) {
+        return prev;
+      }
+      return { ...prev, discover: namedFilter };
+    });
+  }, [listTarget, namedFilter, plansFilter]);
+
+  const discoverFilterKey = peopleAppliedFilterKey(appliedFilters.discover);
+  const plansFilterKey = peopleAppliedFilterKey(appliedFilters.plans);
+  const seenDiscoverFilter = useRef<string | null>(null);
+  const seenPlansFilter = useRef<string | null>(null);
+  useEffect(() => {
+    if (seenDiscoverFilter.current === null) {
+      seenDiscoverFilter.current = discoverFilterKey;
+      return;
+    }
+    if (seenDiscoverFilter.current === discoverFilterKey) return;
+    seenDiscoverFilter.current = discoverFilterKey;
+    clearPeopleFeedScroll(PEOPLE_DISCOVER_EVENTS_SCROLL_KEY);
+    clearPeopleFeedScroll(PEOPLE_DISCOVER_COMBINED_SCROLL_KEY);
+  }, [discoverFilterKey]);
+  useEffect(() => {
+    if (seenPlansFilter.current === null) {
+      seenPlansFilter.current = plansFilterKey;
+      return;
+    }
+    if (seenPlansFilter.current === plansFilterKey) return;
+    seenPlansFilter.current = plansFilterKey;
+    clearPeopleFeedScroll(PEOPLE_OPEN_PLANS_SCROLL_KEY);
+  }, [plansFilterKey]);
+
+  const myPlans = usePairUpCandidates({ filter: appliedFilters.duo });
   const discover = usePairUpCandidates({
     kind: PAIR_UP_DECK_KIND_DISCOVER,
     enabled: discoverOpened,
+    filter: appliedFilters.discover,
+  });
+  const combinedDiscover = useCombinedDiscoverCandidates({
+    enabled: PEOPLE_COMBINED_DISCOVER_RPC_ENABLED,
+    filter: appliedFilters.discover,
   });
   const openPlans = useOpenPlanCandidates({
     enabled: openPlansOpened,
+    filter: appliedFilters.plans,
   });
   const groupUps = useGroupUpCandidates({
     enabled: groupUpsOpened,
+    filter: appliedFilters.groups,
   });
 
   const onRequestDiscoverMount = useCallback(() => {
@@ -68,6 +181,8 @@ function PeoplePage() {
     if (!isPeopleVisible) {
       resetPeoplePhotoPromptSession();
       resetMineCandidateProfileBackGuard();
+      resetGroupUpRequestNoteComposerBackGuard();
+      resetOpenPlanRequestNoteComposerBackGuard();
       return;
     }
     syncAppSafeAreaBottom();
@@ -79,6 +194,9 @@ function PeoplePage() {
       if (shouldSuppressUnderlyingBackForPhotoPrompt()) return;
       if (shouldSuppressUnderlyingBackForMediaGalleryLightbox()) return;
       if (shouldSuppressUnderlyingBackForMineCandidateProfile()) return;
+      if (shouldSuppressUnderlyingBackForGroupUpRequestNoteComposer()) return;
+      if (shouldSuppressUnderlyingBackForOpenPlanRequestNoteComposer()) return;
+      if (dismissPeopleFilterSheetIfOpen()) return;
       /* Leave People tab — BottomTab remains the primary nav affordance. */
       closePeople();
     });
@@ -106,12 +224,23 @@ function PeoplePage() {
         <MatchDeckOverlay
           myPlans={myPlans}
           discover={discoverOpened ? discover : null}
+          combinedDiscover={
+            PEOPLE_COMBINED_DISCOVER_RPC_ENABLED ? combinedDiscover : null
+          }
           openPlans={openPlansOpened ? openPlans : null}
           groupUps={groupUpsOpened ? groupUps : null}
           onRequestDiscoverMount={onRequestDiscoverMount}
           onRequestOpenPlansMount={onRequestOpenPlansMount}
           onRequestGroupUpsMount={onRequestGroupUpsMount}
           onClose={closePeople}
+          searchQuery={searchQuery}
+          dateChoice={dateChoice}
+          onSearchQueryChange={setSearchQuery}
+          onDateChoiceChange={setDateChoice}
+          eventsScrollResetKey={discoverFilterKey}
+          plansScrollResetKey={plansFilterKey}
+          groupsScrollResetKey={peopleAppliedFilterKey(appliedFilters.groups)}
+          onPeopleListTargetChange={setListTarget}
         />
       </div>
       <style>{`
@@ -129,4 +258,4 @@ function PeoplePage() {
   );
 }
 
-export default PeoplePage;
+export default memo(PeoplePage);

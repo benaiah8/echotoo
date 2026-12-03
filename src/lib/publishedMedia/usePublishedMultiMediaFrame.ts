@@ -144,8 +144,8 @@ export function usePublishedMultiMediaFrame(
       };
     }
     if (policy === "stable-list") {
-      // Ignore late image samples for list geometry — only video dims in items
-      // (synchronous) or provisional 1:1, then freeze.
+      // Ignore late natural-size samples. Frame uses sync item metadata only
+      // (video dims + optional Phase 1 image width/height on items), then freeze.
       return resolvePublishedMultiMediaFrame({
         items,
         imageAspectSamples: [],

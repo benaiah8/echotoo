@@ -1,10 +1,10 @@
 import { PiChatCircleDots, PiShareFat } from "react-icons/pi";
-import SaveButton from "./SaveButton";
+import LikeButton from "./LikeButton";
 import PostRatingChip from "./PostRatingChip";
 import PostRatingModal from "./PostRatingModal";
 import SocialActionCluster from "../social/SocialActionCluster";
 import ShareToMessagesDrawer from "../messages/ShareToMessagesDrawer";
-import { useNavigate, useLocation } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { Paths } from "../../router/Paths";
 import { useState, useEffect, useRef } from "react";
 import { getCommentCount } from "../../api/services/comments";
@@ -12,11 +12,32 @@ import { type BatchLoadResult } from "../../types/legacy";
 import { type FeedItem } from "../../api/queries/getPublicFeed";
 import { storyCreatorFromPost } from "../../lib/shareStoryCreator";
 import useAuthActionGate from "../../hooks/useAuthActionGate";
+import { ENABLE_POST_LIKES } from "../../lib/featureFlags";
+import { formatFeedEngageCount } from "../../lib/formatFeedEngageCount";
+import { readBrowserLocationSnapshot } from "../../lib/postDetailNavigationState";
 import {
   canOfferGroupUp,
   canOfferOpenPlan,
   canOfferPairUp,
 } from "../../lib/pairUpEligibility";
+
+/**
+ * Engagement icon art — modest bump from 20px.
+ * ≥360: 22px · ≤359: 20px. Fixed per viewport; never per-post / count-driven.
+ */
+const FEED_ENGAGE_ICON_PX = 22;
+
+const feedEngageSvgClass =
+  "shrink-0 [&_svg]:h-[22px] [&_svg]:w-[22px] max-[359px]:[&_svg]:h-5 max-[359px]:[&_svg]:w-5";
+
+/** Tight icon→count spacing; keep min-h-9 hit targets. */
+const feedEngageControlClass = [
+  "flex min-h-9 shrink-0 items-center gap-0.5 self-center",
+  feedEngageSvgClass,
+].join(" ");
+
+const feedEngageCountClass =
+  "text-xs font-medium tabular-nums leading-none text-[var(--text)]/80";
 
 interface PostActionsProps {
   postId: string;
@@ -37,9 +58,14 @@ interface PostActionsProps {
   batchedData?: BatchLoadResult | null;
 }
 
+/**
+ * Home Feed engagement row.
+ * Order: Like → Comment → Rating? → Share | Duo → Group
+ * Save lives under the avatar in Post.tsx.
+ */
 export default function PostActions({
   postId,
-  authorId,
+  authorId: _authorId,
   className = "",
   postType,
   caption,
@@ -49,9 +75,9 @@ export default function PostActions({
   post,
   batchedData,
 }: PostActionsProps) {
+  void _authorId;
   void _onInvite;
   const navigate = useNavigate();
-  const location = useLocation();
   const initialCanonicalComments =
     post && typeof post.comment_count === "number" ? post.comment_count : 0;
   const [commentCount, setCommentCount] = useState<number>(
@@ -116,7 +142,8 @@ export default function PostActions({
   const storyCreator = storyCreatorFromPost(post, postAuthor);
 
   const ratingEnabled = post?.rating_enabled === true;
-  const displaySaveCount = post?.effective_save_count ?? post?.save_count ?? 0;
+  const displayLikeCount =
+    post?.effective_like_count ?? post?.like_count ?? 0;
   const displayRatingAverage =
     post?.effective_rating_average ?? post?.rating_average ?? null;
   const displayRatingCount =
@@ -170,7 +197,8 @@ export default function PostActions({
       ].replace(":id", postId)}`,
       {
         state: {
-          backgroundLocation: location,
+          // Click-time snapshot — avoids location-subscription re-renders on tab changes.
+          backgroundLocation: readBrowserLocationSnapshot(),
           initialPost: post ?? undefined,
           scrollToComments: true,
         },
@@ -185,71 +213,107 @@ export default function PostActions({
 
   const showSocial = pairUpEligible || openPlanEligible || groupUpEligible;
 
+  const shareCount = post?.share_count ?? 0;
+
   return (
     <div
-      className={`flex min-w-0 flex-col gap-2 max-[320px]:gap-1.5 ${className}`}
+      className={`min-w-0 ${className}`}
       data-post-actions-layout
+      data-post-actions-row="single"
     >
-      <div className="flex min-w-0 items-center justify-between gap-2 max-[360px]:gap-1.5">
-        {/* Compact engagement cluster — fixed gap, not full-row distribute */}
-        <div className="flex min-h-9 min-w-0 shrink items-center gap-2 max-[360px]:gap-1.5 sm:gap-2.5">
-          <SaveButton
-            postId={postId}
-            size={20}
-            className="min-h-9 shrink-0 self-center"
-            countGap="tight"
-            isSaved={post?.is_saved ?? batchedData?.saveStatuses?.get(postId)}
-            saveCount={displaySaveCount}
-            showCount={true}
-            post={post}
-            explainerPostType={postType}
-          />
+      {/*
+        Two columns: engage (minmax 0,1fr) + social (auto).
+        Engage packs left (Like→Share); leftover space sits before Duo/Group.
+        Leading may clip under extreme counts; Share stays shrink-0 outside clip.
+      */}
+      <div
+        className={[
+          "grid min-w-0 items-center",
+          showSocial
+            ? "grid-cols-[minmax(0,1fr)_auto] gap-x-1.5 max-[360px]:gap-x-1"
+            : "grid-cols-1",
+        ].join(" ")}
+        data-post-actions-regions
+      >
+        <div
+          className="flex min-h-9 min-w-0 items-center justify-start gap-2 max-[360px]:gap-1 sm:gap-2.5"
+          data-post-actions-engage
+        >
+          <div
+            className="flex min-h-9 min-w-0 shrink items-center justify-start gap-2 overflow-x-clip max-[360px]:gap-1 sm:gap-2.5"
+            data-post-actions-engage-leading
+          >
+            {ENABLE_POST_LIKES ? (
+              <LikeButton
+                postId={postId}
+                size={FEED_ENGAGE_ICON_PX}
+                className={`min-h-9 !gap-0.5 shrink-0 self-center ${feedEngageSvgClass}`}
+                isLiked={
+                  post?.is_liked ?? batchedData?.likeStatuses?.get(postId)
+                }
+                likeCount={displayLikeCount}
+                showCount={true}
+                compactCount
+                post={post}
+              />
+            ) : null}
+            <button
+              ref={commentButtonRef}
+              type="button"
+              className={feedEngageControlClass}
+              aria-label="Comment"
+              onClick={handleCommentClick}
+            >
+              <PiChatCircleDots
+                size={FEED_ENGAGE_ICON_PX}
+                className="shrink-0"
+              />
+              {commentCount > 0 ? (
+                <span className={feedEngageCountClass}>
+                  {formatFeedEngageCount(commentCount)}
+                </span>
+              ) : null}
+            </button>
+            {ratingEnabled ? (
+              <div
+                className={`flex min-h-9 shrink-0 items-center self-center ${feedEngageSvgClass}`}
+              >
+                <PostRatingChip
+                  variant="compact"
+                  className="!min-h-0 !gap-0.5 px-0.5 [&_svg]:!h-[22px] [&_svg]:!w-[22px] max-[359px]:[&_svg]:!h-5 max-[359px]:[&_svg]:!w-5 [&_span]:text-xs [&_span]:tabular-nums"
+                  ratingEnabled={post?.rating_enabled}
+                  ratingAverage={displayRatingAverage}
+                  ratingCount={displayRatingCount}
+                  viewerRating={post?.viewer_rating ?? null}
+                  onClick={() => {
+                    if (!ensureAuthed()) return;
+                    setShowRatingModal(true);
+                  }}
+                />
+              </div>
+            ) : null}
+          </div>
           <button
             type="button"
-            className="flex min-h-9 shrink-0 items-center gap-1 self-center"
+            className={feedEngageControlClass}
             aria-label="Share"
+            data-post-actions-share
             onClick={handleShareClick}
           >
-            <PiShareFat size={20} />
-            {(post?.share_count ?? 0) > 0 && (
-              <span className="text-xs font-medium leading-none">
-                {post?.share_count ?? 0}
+            <PiShareFat size={FEED_ENGAGE_ICON_PX} className="shrink-0" />
+            {shareCount > 0 ? (
+              <span className={feedEngageCountClass}>
+                {formatFeedEngageCount(shareCount)}
               </span>
-            )}
-          </button>
-          {ratingEnabled ? (
-            <div className="flex min-h-9 shrink-0 items-center self-center">
-              <PostRatingChip
-                variant="compact"
-                ratingEnabled={post?.rating_enabled}
-                ratingAverage={displayRatingAverage}
-                ratingCount={displayRatingCount}
-                viewerRating={post?.viewer_rating ?? null}
-                onClick={() => {
-                  if (!ensureAuthed()) return;
-                  setShowRatingModal(true);
-                }}
-              />
-            </div>
-          ) : null}
-          <button
-            ref={commentButtonRef}
-            type="button"
-            className="flex min-h-9 shrink-0 items-center gap-1 self-center"
-            aria-label="Comment"
-            onClick={handleCommentClick}
-          >
-            <PiChatCircleDots size={20} />
-            {commentCount > 0 && (
-              <span className="text-xs font-medium leading-none">
-                {commentCount}
-              </span>
-            )}
+            ) : null}
           </button>
         </div>
 
         {showSocial ? (
-          <div className="hidden min-[360px]:flex min-h-9 min-w-0 shrink-0 items-center justify-end overflow-visible">
+          <div
+            className="flex min-h-9 shrink-0 items-center justify-end justify-self-end overflow-visible"
+            data-post-actions-social
+          >
             <SocialActionCluster
               postId={postId}
               postType={postType}
@@ -261,19 +325,6 @@ export default function PostActions({
           </div>
         ) : null}
       </div>
-
-      {showSocial ? (
-        <div className="flex min-h-9 min-w-0 items-center justify-end overflow-visible min-[360px]:hidden">
-          <SocialActionCluster
-            postId={postId}
-            postType={postType}
-            post={post}
-            sourceCaption={groupUpSourceCaption}
-            sourceSchedule={groupUpSourceSchedule}
-            variant="feed"
-          />
-        </div>
-      ) : null}
 
       <ShareToMessagesDrawer
         open={showShareDrawer}

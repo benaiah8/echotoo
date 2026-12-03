@@ -1,12 +1,14 @@
 /**
  * Phase 2 / M1D — bounded in-memory newest-window cache for DM threads.
  * Memory only; keyed by viewer + conversation. Server remains source of truth.
+ * M4.3: patch-by-id for edited text bodies (no append / reorder).
  */
 
 import type {
   MessageListCursor,
   MessageRow,
 } from "../api/services/messaging";
+import { applyMessageEditToList } from "./dmMessageMerge";
 
 export type DmMessagesCacheEntry = {
   messages: MessageRow[];
@@ -114,6 +116,38 @@ export function appendDmMessageCache(
     olderCursor: existing.olderCursor,
     updatedAt: Date.now(),
   });
+}
+
+/**
+ * M4.3 — Replace body/edited_at for one message id in the cached window.
+ * Cache miss or unknown id → no-op (never append). Preserves pagination cursors.
+ */
+export function patchDmMessageCache(
+  viewerUserId: string,
+  conversationId: string,
+  edited: MessageRow
+): boolean {
+  const key = cacheKey(viewerUserId, conversationId);
+  if (!key) return false;
+  const existing = store.get(key);
+  if (!existing) return false;
+  if (edited.conversation_id && edited.conversation_id !== conversationId) {
+    return false;
+  }
+
+  const { messages, patched } = applyMessageEditToList(
+    existing.messages,
+    edited
+  );
+  if (!patched) return false;
+
+  touchOrder(key, {
+    messages,
+    hasMoreOlder: existing.hasMoreOlder,
+    olderCursor: existing.olderCursor,
+    updatedAt: Date.now(),
+  });
+  return true;
 }
 
 /** Drop one thread after viewer-local DM delete (or leave). */

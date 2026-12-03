@@ -85,7 +85,9 @@ describe("Events + Posts public taxonomy (display copy)", () => {
 
   it("manifest uses Events + Posts; routes and runtime experience stay", () => {
     const manifest = read("public/manifest.json");
-    expect(manifest).toContain("events and posts");
+    expect(manifest).toContain(
+      "discover local events, find someone to go with, and make real-world plans"
+    );
     expect(manifest).not.toContain("experiences and hangouts");
 
     const paths = read("src/router/Paths.ts");

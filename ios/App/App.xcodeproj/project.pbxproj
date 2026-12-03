@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		2FAD9763203C412B000D30F8 /* config.xml in Resources */ = {isa = PBXBuildFile; fileRef = 2FAD9762203C412B000D30F8 /* config.xml */; };
 		4D22ABE92AF431CB00220026 /* CapApp-SPM in Frameworks */ = {isa = PBXBuildFile; productRef = 4D22ABE82AF431CB00220026 /* CapApp-SPM */; };
+		E7A11B012DB1000100A10001 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = E7A11B022DB1000100A10002 /* GoogleSignIn */; };
 		50379B232058CBB4000EE86E /* capacitor.config.json in Resources */ = {isa = PBXBuildFile; fileRef = 50379B222058CBB4000EE86E /* capacitor.config.json */; };
 		504EC3081FED79650016851F /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504EC3071FED79650016851F /* AppDelegate.swift */; };
 		504EC30D1FED79650016851F /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 504EC30B1FED79650016851F /* Main.storyboard */; };
@@ -28,6 +29,8 @@
 		A10100011FE000010000000A /* EchoVideoUploadRetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10100011FE000020000000A /* EchoVideoUploadRetry.swift */; };
 		A10100011FE000010000000B /* EchoVideoUploadTusMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10100011FE000020000000B /* EchoVideoUploadTusMetadata.swift */; };
 		A10100011FE000010000000C /* EchoVideoUploadErrorCodes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10100011FE000020000000C /* EchoVideoUploadErrorCodes.swift */; };
+		E7P10A012DB2000100B20001 /* EchoPhotoNormalizePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7P10A022DB2000100B20001 /* EchoPhotoNormalizePlugin.swift */; };
+		E7P10A012DB2000100B20002 /* EchoPhotoNormalizeEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7P10A022DB2000100B20002 /* EchoPhotoNormalizeEngine.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -55,6 +58,8 @@
 		A10100011FE000020000000A /* EchoVideoUploadRetry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EchoVideoUploadRetry.swift; sourceTree = "<group>"; };
 		A10100011FE000020000000B /* EchoVideoUploadTusMetadata.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EchoVideoUploadTusMetadata.swift; sourceTree = "<group>"; };
 		A10100011FE000020000000C /* EchoVideoUploadErrorCodes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EchoVideoUploadErrorCodes.swift; sourceTree = "<group>"; };
+		E7P10A022DB2000100B20001 /* EchoPhotoNormalizePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EchoPhotoNormalizePlugin.swift; sourceTree = "<group>"; };
+		E7P10A022DB2000100B20002 /* EchoPhotoNormalizeEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EchoPhotoNormalizeEngine.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -63,6 +68,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				4D22ABE92AF431CB00220026 /* CapApp-SPM in Frameworks */,
+				E7A11B012DB1000100A10001 /* GoogleSignIn in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -110,6 +116,7 @@
 			children = (
 				A10100011FE0000300000002 /* EchoVideoPrepare */,
 				A10100011FE0000300000003 /* EchoVideoUpload */,
+				E7P10A032DB2000100B20001 /* EchoPhotoNormalize */,
 			);
 			path = plugins;
 			sourceTree = "<group>";
@@ -139,6 +146,15 @@
 			path = EchoVideoUpload;
 			sourceTree = "<group>";
 		};
+		E7P10A032DB2000100B20001 /* EchoPhotoNormalize */ = {
+			isa = PBXGroup;
+			children = (
+				E7P10A022DB2000100B20001 /* EchoPhotoNormalizePlugin.swift */,
+				E7P10A022DB2000100B20002 /* EchoPhotoNormalizeEngine.swift */,
+			);
+			path = EchoPhotoNormalize;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -157,6 +173,7 @@
 			name = App;
 			packageProductDependencies = (
 				4D22ABE82AF431CB00220026 /* CapApp-SPM */,
+				E7A11B022DB1000100A10002 /* GoogleSignIn */,
 			);
 			productName = App;
 			productReference = 504EC3041FED79650016851F /* App.app */;
@@ -194,6 +211,7 @@
 			mainGroup = 504EC2FB1FED79650016851F;
 			packageReferences = (
 				D4C12C0A2AAA248700AAC8A2 /* XCLocalSwiftPackageReference "CapApp-SPM" */,
+				E7A11B032DB1000100A10003 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */,
 			);
 			productRefGroup = 504EC3051FED79650016851F /* Products */;
 			projectDirPath = "";
@@ -239,6 +257,8 @@
 				A10100011FE000010000000A /* EchoVideoUploadRetry.swift in Sources */,
 				A10100011FE000010000000B /* EchoVideoUploadTusMetadata.swift in Sources */,
 				A10100011FE000010000000C /* EchoVideoUploadErrorCodes.swift in Sources */,
+				E7P10A012DB2000100B20001 /* EchoPhotoNormalizePlugin.swift in Sources */,
+				E7P10A012DB2000100B20002 /* EchoPhotoNormalizeEngine.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -452,6 +472,17 @@
 		};
 /* End XCConfigurationList section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		E7A11B032DB1000100A10003 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/google/GoogleSignIn-iOS.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 9.0.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCLocalSwiftPackageReference section */
 		D4C12C0A2AAA248700AAC8A2 /* XCLocalSwiftPackageReference "CapApp-SPM" */ = {
 			isa = XCLocalSwiftPackageReference;
@@ -464,6 +495,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = D4C12C0A2AAA248700AAC8A2 /* XCLocalSwiftPackageReference "CapApp-SPM" */;
 			productName = "CapApp-SPM";
+		};
+		E7A11B022DB1000100A10002 /* GoogleSignIn */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = E7A11B032DB1000100A10003 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */;
+			productName = GoogleSignIn;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

@@ -54,6 +54,13 @@ describe("GroupUpRequestersOverlay presentation", () => {
     expect(src).toContain("data-pending-count-badge");
     expect(src).toContain("pendingBadge");
     expect(src).toContain('pendingCount > 99 ? "99+"');
+    expect(src).toContain("pendingCount > 0");
+    expect(src).toContain(
+      "Math.floor(hasLoaded ? requests.length : opening.pendingCount)"
+    );
+    expect(src).not.toContain(
+      "Math.max(opening.pendingCount, requests.length)"
+    );
     expect(src).toContain("formatSocialOccursSchedule");
     expect(src).toContain("opening.occursAt");
     expect(src).toContain("opening.occursTimeExplicit !== false");
@@ -72,6 +79,61 @@ describe("GroupUpRequestersOverlay presentation", () => {
     expect(src).not.toContain("uppercase tracking-wide");
     expect(src).not.toContain('" request"');
     expect(src).not.toContain('" requests"');
+  });
+
+  it("uses opening count while loading and live list length after load; hides zero badge", () => {
+    const src = readOverlay();
+    expect(src).toContain("hasLoaded ? requests.length : opening.pendingCount");
+    expect(src).toContain("{pendingCount > 0 ? (");
+    expect(src).toContain("data-pending-count-badge");
+    expect(src).toContain("groupUpRequestersEmpty");
+    // Empty initial fetch still shows empty copy — no auto-close on load.
+    const emptyBranch = src.slice(
+      src.indexOf("requests.length === 0 ? ("),
+      src.indexOf('data-group-up-requester-list="true"')
+    );
+    expect(emptyBranch).toContain("groupUpRequestersEmpty");
+    expect(emptyBranch).not.toContain("closeGroupUpRequestersOverlay()");
+  });
+
+  it("closes the overlay only after successful Accept/Decline of the final request", () => {
+    const src = readOverlay();
+    expect(src).toContain("remainingAfterRemove");
+    expect(src).toContain("closeOverlayIfFinalRequestResolved");
+    expect(src).toContain("if (remaining > 0) return");
+
+    const acceptFn = src.slice(
+      src.indexOf("const handleAccept"),
+      src.indexOf("const handleDecline")
+    );
+    expect(acceptFn).toContain("result.accepted === true");
+    expect(acceptFn.indexOf("const remaining = remainingAfterRemove(requestId)")).toBeLessThan(
+      acceptFn.indexOf("removeRequest(requestId)")
+    );
+    expect(acceptFn).toContain("closeOverlayIfFinalRequestResolved(remaining)");
+    // Failed accept paths must not call final-close helper.
+    const unavailableIdx = acceptFn.indexOf('result.reason === "group_unavailable"');
+    const unavailableBlock = acceptFn.slice(unavailableIdx, acceptFn.indexOf("toast.error(peopleUiCopy.groupUpIncomingAcceptError)"));
+    expect(unavailableBlock).not.toContain("closeOverlayIfFinalRequestResolved");
+    expect(acceptFn).toContain("groupUpIncomingAcceptError");
+    const errorToastIdx = acceptFn.lastIndexOf("groupUpIncomingAcceptError");
+    expect(
+      acceptFn.slice(errorToastIdx).includes("closeOverlayIfFinalRequestResolved")
+    ).toBe(false);
+
+    const declineFn = src.slice(src.indexOf("const handleDecline"));
+    expect(declineFn).toContain("result.declined === true");
+    expect(declineFn).toContain("closeOverlayIfFinalRequestResolved(remaining)");
+    expect(declineFn).toContain("groupUpIncomingDeclineError");
+    const declineFail = declineFn.slice(
+      declineFn.indexOf("groupUpIncomingDeclineError")
+    );
+    expect(declineFail.includes("closeOverlayIfFinalRequestResolved")).toBe(false);
+
+    // Remaining requests keep overlay open (helper early-returns when remaining > 0).
+    expect(src).toContain("closeOverlayIfFinalRequestResolved(remaining)");
+    expect(src).toContain("aria-label=\"Close\"");
+    expect(src).toContain("onClose={() => {");
   });
 
   it("removes View post and the header divider from this drawer", () => {

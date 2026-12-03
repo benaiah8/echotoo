@@ -46,6 +46,20 @@ describe("Home filter bar UI structure", () => {
     expect(topBar).toContain('data-tour-target="home-filters"');
   });
 
+  it("F1: filter end-cap uses pointer-up first-tap with click dedupe", () => {
+    expect(topBar).toContain("onFilterTriggerPointerUp");
+    expect(topBar).toContain("onFilterTriggerClick");
+    expect(topBar).toContain("shouldIgnoreClickAfterHomeFilterPointer");
+  });
+
+  it("T2: compact chips and Clear use completed-tap with independent clocks", () => {
+    expect(topBar).toContain("onChipBarPointerUp");
+    expect(topBar).toContain("homeFilterChipControlId");
+    expect(topBar).toContain("HOME_FILTER_CLEAR_CONTROL_ID");
+    expect(topBar).toContain("lastChipBarCommitAtRef");
+    expect(topBar).toContain("[touch-action:pan-x]");
+  });
+
   it("opens full-screen filters overlay (calendar expanded inside overlay)", () => {
     expect(topBar).toContain("filtersOverlayOpen");
     expect(topBar).toContain("HomeFiltersOverlay");
@@ -82,9 +96,16 @@ describe("Home filter bar UI structure", () => {
     expect(topBar).toContain("overflow-y-hidden");
   });
 
-  it("masks chip edges under end caps with theme glass surface", () => {
+  it("clips the capsule and scrolls chips without rectangular mask fades", () => {
+    expect(topBar).toContain("overflow-hidden rounded-full");
     expect(topBar).toContain("bg-[var(--glass-bg)]");
-    expect(topBar).toContain("mask-image:linear-gradient");
     expect(topBar).toContain("z-[2]");
+    expect(topBar).toContain("overflow-x-auto");
+    expect(topBar).toContain("[touch-action:pan-x]");
+    expect(topBar).not.toContain("mask-image:linear-gradient");
+    expect(topBar).not.toContain("-webkit-mask-image:linear-gradient");
+    expect(topBar).not.toContain("shadow-[0_2px_12px_rgba(0,0,0,0.35)]");
+    expect(topBar).toContain("absolute top-0.5 right-0.5 h-1.5 w-1.5");
+    expect(topBar).not.toContain("absolute -top-px -right-px");
   });
 });

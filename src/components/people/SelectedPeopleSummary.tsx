@@ -11,6 +11,8 @@ export type SelectedPersonSummary = {
   id: string;
   displayName: string;
   avatarUrl?: string | null;
+  /** Stored Echo already on the person. Not assigned when absent. */
+  echoPreset?: string | null;
 };
 
 type Props = {
@@ -103,6 +105,7 @@ export default function SelectedPeopleSummary({
               >
                 <Avatar
                   url={p.avatarUrl}
+                  echoPreset={p.echoPreset}
                   name={identityLabel(p)}
                   userId={p.id}
                   size={AVATAR_PX}
@@ -155,6 +158,7 @@ export default function SelectedPeopleSummary({
                     <div className="flex max-w-[8rem] items-center gap-0.5 rounded-full border border-[var(--border)]/50 bg-[color-mix(in_oklab,var(--surface)_55%,transparent)] py-0.5 pl-0.5 pr-0.5">
                       <Avatar
                         url={p.avatarUrl}
+                        echoPreset={p.echoPreset}
                         name={label}
                         userId={p.id}
                         size={CHIP_AVATAR_PX}

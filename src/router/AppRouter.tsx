@@ -1,4 +1,5 @@
 // src/router/AppRouter.tsx
+import { lazy, Suspense, type ComponentType, type LazyExoticComponent } from "react";
 import {
   Routes,
   Route,
@@ -8,9 +9,20 @@ import {
 } from "react-router-dom";
 import { Paths, isMessagesConversationPath, isCreateFlowPath } from "./Paths";
 import { RequireAuthRoute } from "./RequireAuthRoute";
+import { RequireReviewerRoute } from "./RequireReviewerRoute";
+import { ADMIN_MANAGEMENT_ENABLED } from "../lib/featureFlags";
 // [PHASE 2 TESTING] Temporarily using new version for testing
 // OLD: import { PersistentTabContainer } from "./PersistentTabContainer";
 import { PersistentTabContainer } from "./PersistentTabContainer.new";
+import LandingPage from "../pages/LandingPage";
+import {
+  appHomePath,
+  isAppHomePath,
+  isInteractiveAppTabPath,
+  isNativeAppShell,
+  isWebLandingPath,
+  WEB_APP_HOME_PATH,
+} from "../lib/webAppRouting";
 
 // Non-tab pages (overlays, flows, utilities)
 import CreatePage from "../pages/CreatePage";
@@ -25,16 +37,78 @@ import DirectMessagePage from "../pages/messages/DirectMessagePage";
 import OpenDmPage from "../pages/dev/OpenDmPage";
 import MinePortraitStackPreview from "../pages/dev/MinePortraitStackPreview";
 import OpenPlanRequestersListPreview from "../pages/dev/OpenPlanRequestersListPreview";
-import ReportsReviewPage from "../pages/reviews/ReportsReviewPage";
-import AppUpdatesPage from "../pages/internal/AppUpdatesPage";
-import CompanyAnnouncementsPage from "../pages/internal/CompanyAnnouncementsPage";
-import CrashReportsPage from "../pages/internal/CrashReportsPage";
-import UsageAnalyticsPage from "../pages/internal/UsageAnalyticsPage";
-import InternalLandingPage from "../pages/internal/InternalLandingPage";
 import AuthCallback from "../pages/AuthCallback";
 import PostDetailModal from "../components/PostDetailModal";
 import CreateFlowLayout from "../components/create/CreateFlowLayout";
 import { isPostDetailRoutePath } from "../lib/inviteOverlayHistory";
+
+/**
+ * Web builds keep internal tools. Android and iOS release builds set
+ * ECHOTOO_BUILD_TARGET and compile this to false, dropping the page modules.
+ */
+const InternalLandingPage = __ECHOTOO_INTERNAL_TOOLS__
+  ? lazy(() => import("../pages/internal/InternalLandingPage"))
+  : null;
+const ReportsReviewPage = __ECHOTOO_INTERNAL_TOOLS__
+  ? lazy(() => import("../pages/reviews/ReportsReviewPage"))
+  : null;
+const AppUpdatesPage = __ECHOTOO_INTERNAL_TOOLS__
+  ? lazy(() => import("../pages/internal/AppUpdatesPage"))
+  : null;
+const CompanyAnnouncementsPage = __ECHOTOO_INTERNAL_TOOLS__
+  ? lazy(() => import("../pages/internal/CompanyAnnouncementsPage"))
+  : null;
+const CrashReportsPage = __ECHOTOO_INTERNAL_TOOLS__
+  ? lazy(() => import("../pages/internal/CrashReportsPage"))
+  : null;
+const UsageAnalyticsPage = __ECHOTOO_INTERNAL_TOOLS__
+  ? lazy(() => import("../pages/internal/UsageAnalyticsPage"))
+  : null;
+const AdministratorsPage =
+  __ECHOTOO_INTERNAL_TOOLS__ && ADMIN_MANAGEMENT_ENABLED
+    ? lazy(() => import("../pages/internal/AdministratorsPage"))
+    : null;
+
+function AdminManagementDisabledRoute() {
+  return (
+    <RequireAuthRoute>
+      <RequireReviewerRoute>
+        <p
+          className="px-4 py-8 text-center text-sm text-[var(--text)]/70"
+          role="status"
+        >
+          Admin management is turned off.
+        </p>
+      </RequireReviewerRoute>
+    </RequireAuthRoute>
+  );
+}
+
+/** Element only. <Routes> accepts <Route> children, not a component that returns one. */
+function InternalToolPage({
+  page: Page,
+}: {
+  page: LazyExoticComponent<ComponentType>;
+}) {
+  return (
+    <RequireAuthRoute>
+      <RequireReviewerRoute>
+        <Suspense
+          fallback={
+            <p
+              className="px-4 py-8 text-center text-sm text-[var(--text)]/70"
+              role="status"
+            >
+              Checking access…
+            </p>
+          }
+        >
+          <Page />
+        </Suspense>
+      </RequireReviewerRoute>
+    </RequireAuthRoute>
+  );
+}
 
 /**
  * Legacy `/create/preview` → Finalize (replace) so Preview never mounts or publishes.
@@ -56,13 +130,15 @@ function RedirectCreatePreviewToFinalize() {
 }
 
 /** Cold/direct post detail opens: home tab stays mounted behind PostDetailModal. */
-const DEFAULT_POST_DETAIL_BACKGROUND: Location = {
-  pathname: "/",
-  search: "",
-  hash: "",
-  key: "default",
-  state: null,
-};
+function defaultPostDetailBackground(): Location {
+  return {
+    pathname: appHomePath(),
+    search: "",
+    hash: "",
+    key: "default",
+    state: null,
+  };
+}
 
 /** Cold/direct conversation opens: Messages inbox tab stays mounted underneath. */
 const DEFAULT_MESSAGES_BACKGROUND: Location = {
@@ -82,35 +158,17 @@ import DeleteAccountPage from "../pages/policy/DeleteAccountPage";
 import ReportingPage from "../pages/policy/ReportingPage";
 import SupportPage from "../pages/policy/SupportPage";
 import SafetyPage from "../pages/policy/SafetyPage";
+import LinksPage from "../pages/LinksPage";
+import SupportEchoTooPage from "../pages/SupportEchoTooPage";
 
 /**
  * App Router - Tab Architecture
  *
- * Architecture:
- * 1. PersistentTabContainer: Conditionally rendered on tab routes only
- * 2. Routes: Handles ALL pages, returns null for tab routes when PersistentTabContainer is active
- *
- * Core tab pages (/, /u/me, /notifications, /u/:username) are handled by
- * PersistentTabContainer when on a tab route. Non-tab routes render normally.
- *
- * Benefits:
- * - 31x faster tab navigation (16ms vs 500ms)
- * - 70% fewer API calls (no re-fetching on return)
- * - Preserved scroll position and component state
- * - Native app-like experience
- * - No double rendering on non-tab routes
+ * Phase 2A: web `/` is LandingPage (no tabs); web Home is `/app`.
+ * Native keeps `/` as Home. Shared helpers: webAppRouting.ts.
  */
 function isTabPath(pathname: string): boolean {
-  return (
-    pathname === "/" ||
-    pathname === "/people" ||
-    pathname === "/messages" ||
-    pathname === "/notifications" ||
-    pathname === "/profile" ||
-    pathname === "/u/me" ||
-    pathname === "/me" ||
-    (pathname.startsWith("/u/") && !pathname.includes("/create"))
-  );
+  return isInteractiveAppTabPath(pathname);
 }
 
 type AppRouterProps = {
@@ -137,13 +195,14 @@ export default function AppRouter({ contentReady = true }: AppRouterProps) {
   const effectiveBackground =
     backgroundLocation ??
     (isDetailRoute
-      ? DEFAULT_POST_DETAIL_BACKGROUND
+      ? defaultPostDetailBackground()
       : isConversationRoute
         ? DEFAULT_MESSAGES_BACKGROUND
         : undefined);
 
   const mainRoutesLocation = effectiveBackground ?? location;
   const isTabRoute = isTabPath(location.pathname);
+  const showLanding = isWebLandingPath(location.pathname);
   const isCreateRoute = isCreateFlowPath(location.pathname);
   const isMainTabPath = isTabPath(mainRoutesLocation.pathname);
 
@@ -169,11 +228,13 @@ export default function AppRouter({ contentReady = true }: AppRouterProps) {
         Create must NOT use effectiveBackground: that would rewrite mainRoutesLocation
         and unmount the /create/* Routes tree.
       */}
-      {contentReady && (isTabRoute || !!effectiveBackground || isCreateRoute) && (
+      {contentReady &&
+        !showLanding &&
+        (isTabRoute || !!effectiveBackground || isCreateRoute) && (
         <PersistentTabContainer
           backgroundPath={
             effectiveBackground?.pathname ??
-            (isCreateRoute ? Paths.home : undefined)
+            (isCreateRoute ? appHomePath() : undefined)
           }
           tabsCovered={isCreateRoute}
           mountHomeTab={contentReady}
@@ -182,12 +243,34 @@ export default function AppRouter({ contentReady = true }: AppRouterProps) {
 
       {/* Main routes: use background location when modal is open so background stays rendered */}
       <Routes location={mainRoutesLocation}>
-        {/* Tab routes - return null when PersistentTabContainer is active */}
+        {/* Web: `/` landing. Native: Home tab (null when PersistentTabContainer owns it). */}
         <Route
           path={Paths.home}
-          element={isMainTabPath ? null : <Navigate to="/" replace />}
+          element={
+            isNativeAppShell()
+              ? isMainTabPath
+                ? null
+                : <Navigate to={appHomePath()} replace />
+              : <LandingPage />
+          }
         />
-        <Route path={Paths.games} element={<Navigate to="/" replace />} />
+        {/* Web Home Feed entry; native redirects to `/`. */}
+        <Route
+          path={Paths.webApp}
+          element={
+            isNativeAppShell() ? (
+              <Navigate to={Paths.home} replace />
+            ) : isMainTabPath || isAppHomePath(mainRoutesLocation.pathname) ? (
+              null
+            ) : (
+              <Navigate to={WEB_APP_HOME_PATH} replace />
+            )
+          }
+        />
+        <Route
+          path={Paths.games}
+          element={<Navigate to={appHomePath()} replace />}
+        />
         <Route
           path={Paths.notification}
           element={
@@ -272,54 +355,55 @@ export default function AppRouter({ contentReady = true }: AppRouterProps) {
             />
           </>
         ) : null}
-        <Route
-          path={Paths.internal}
-          element={
-            <RequireAuthRoute>
-              <InternalLandingPage />
-            </RequireAuthRoute>
-          }
-        />
-        <Route
-          path={Paths.internalReports}
-          element={
-            <RequireAuthRoute>
-              <ReportsReviewPage />
-            </RequireAuthRoute>
-          }
-        />
-        <Route
-          path={Paths.internalAppUpdates}
-          element={
-            <RequireAuthRoute>
-              <AppUpdatesPage />
-            </RequireAuthRoute>
-          }
-        />
-        <Route
-          path={Paths.internalCompanyAnnouncements}
-          element={
-            <RequireAuthRoute>
-              <CompanyAnnouncementsPage />
-            </RequireAuthRoute>
-          }
-        />
-        <Route
-          path={Paths.internalCrashReports}
-          element={
-            <RequireAuthRoute>
-              <CrashReportsPage />
-            </RequireAuthRoute>
-          }
-        />
-        <Route
-          path={Paths.internalUsage}
-          element={
-            <RequireAuthRoute>
-              <UsageAnalyticsPage />
-            </RequireAuthRoute>
-          }
-        />
+        {InternalLandingPage ? (
+          <Route
+            path={Paths.internal}
+            element={<InternalToolPage page={InternalLandingPage} />}
+          />
+        ) : null}
+        {ReportsReviewPage ? (
+          <Route
+            path={Paths.internalReports}
+            element={<InternalToolPage page={ReportsReviewPage} />}
+          />
+        ) : null}
+        {AppUpdatesPage ? (
+          <Route
+            path={Paths.internalAppUpdates}
+            element={<InternalToolPage page={AppUpdatesPage} />}
+          />
+        ) : null}
+        {CompanyAnnouncementsPage ? (
+          <Route
+            path={Paths.internalCompanyAnnouncements}
+            element={<InternalToolPage page={CompanyAnnouncementsPage} />}
+          />
+        ) : null}
+        {CrashReportsPage ? (
+          <Route
+            path={Paths.internalCrashReports}
+            element={<InternalToolPage page={CrashReportsPage} />}
+          />
+        ) : null}
+        {UsageAnalyticsPage ? (
+          <Route
+            path={Paths.internalUsage}
+            element={<InternalToolPage page={UsageAnalyticsPage} />}
+          />
+        ) : null}
+        {__ECHOTOO_INTERNAL_TOOLS__ ? (
+          AdministratorsPage ? (
+            <Route
+              path={Paths.internalAdministrators}
+              element={<InternalToolPage page={AdministratorsPage} />}
+            />
+          ) : (
+            <Route
+              path={Paths.internalAdministrators}
+              element={<AdminManagementDisabledRoute />}
+            />
+          )
+        ) : null}
 
         {/* Policy & legal pages */}
         <Route path={Paths.privacy} element={<PrivacyPage />} />
@@ -337,6 +421,8 @@ export default function AppRouter({ contentReady = true }: AppRouterProps) {
         <Route path={Paths.reporting} element={<ReportingPage />} />
         <Route path={Paths.support} element={<SupportPage />} />
         <Route path={Paths.safety} element={<SafetyPage />} />
+        <Route path={Paths.links} element={<LinksPage />} />
+        <Route path={Paths.supportEchoToo} element={<SupportEchoTooPage />} />
 
         {/* Fallback */}
         <Route path="*" element={<Navigate to={Paths.home} replace />} />

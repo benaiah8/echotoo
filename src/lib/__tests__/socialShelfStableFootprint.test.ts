@@ -14,11 +14,14 @@ describe("social shelf stable footprints", () => {
     );
   });
 
-  it("Group face min-width is compact (word-only; count adds width when present)", () => {
+  it("Group face min-width is icon on feed and labeled on detail", () => {
     const duo = socialDuoFaceStableWidthClassName("feed");
-    const group = socialGroupFaceStableWidthClassName("feed");
-    expect(group).toContain("min-w-");
-    expect(group).toBe("min-w-[3.25rem]");
+    expect(socialGroupFaceStableWidthClassName("feed", "icon")).toBe(
+      "min-w-[1.75rem]",
+    );
+    expect(socialGroupFaceStableWidthClassName("feed", "labeled")).toBe(
+      "min-w-[3.25rem]",
+    );
     expect(duo).toBe("min-w-[2.75rem]");
   });
 

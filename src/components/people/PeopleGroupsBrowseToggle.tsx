@@ -3,7 +3,9 @@
  * Visual tokens match HomeTopBar compact filter chips (Today / Events / Posts).
  * Presentation only — parent owns browseTab and toggle.
  */
+import { PEOPLE_FEED_TOP_NAV_H_PX } from "../../lib/people/peopleFeedLayout";
 import { peopleUiCopy } from "../../pages/people/peopleUiCopy";
+import PeopleDateClearButton from "./PeopleDateClearButton";
 
 export type PeopleGroupsBrowseTab = "new" | "yours";
 
@@ -79,11 +81,13 @@ export type PeopleGroupsBrowseToggleProps = {
   browseTab: PeopleGroupsBrowseTab;
   /** Existing Groups New ↔ Yours toggle (called only when selecting the other tab). */
   onToggle: () => void;
+  onClearDate?: () => void;
 };
 
 export default function PeopleGroupsBrowseToggle({
   browseTab,
   onToggle,
+  onClearDate,
 }: PeopleGroupsBrowseToggleProps) {
   const select = (tab: PeopleGroupsBrowseTab) => {
     if (tab === browseTab) return;
@@ -94,7 +98,7 @@ export default function PeopleGroupsBrowseToggle({
     <div
       className="pointer-events-none absolute inset-x-0 z-[32] flex justify-center px-[var(--people-feed-gutter,var(--gutter))]"
       style={{
-        top: `calc(var(--safe-area-top-layout, 0px) + var(--people-feed-top-nav-safe-gap, 10px) + var(--people-feed-top-nav-h, 40px) + 4px)`,
+        top: `calc(var(--safe-area-top-layout, 0px) + var(--people-feed-top-nav-safe-gap, 10px) + var(--people-feed-top-nav-h, ${PEOPLE_FEED_TOP_NAV_H_PX}px) + 4px)`,
       }}
       data-people-groups-browse-toggle="true"
       data-people-groups-browse-toggle-align="center"
@@ -154,6 +158,7 @@ export default function PeopleGroupsBrowseToggle({
             {peopleUiCopy.groupUpBrowseTabYours}
           </span>
         </button>
+        {onClearDate ? <PeopleDateClearButton onClick={onClearDate} /> : null}
       </div>
     </div>
   );

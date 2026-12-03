@@ -2,6 +2,9 @@
  * Decode / resize / encode pipeline shared by create-post and (on native) avatar uploads.
  */
 
+import { isNativeApp } from "./storage/utils/capacitorDetection";
+import { convertHeicWithNativePlugin } from "./nativeHeicFile";
+
 const LOG = "[PostImagePipeline]";
 
 /** Tunable output for {@link normalizeImageForUploadWithPolicy}. */
@@ -52,6 +55,24 @@ function extensionOf(name: string): string {
   return name.slice(i).toLowerCase();
 }
 
+const HEIC_EXTENSIONS = new Set([".heic", ".heif"]);
+const HEIC_MIME_TYPES = new Set([
+  "image/heic",
+  "image/heif",
+  "image/heic-sequence",
+  "image/heif-sequence",
+]);
+
+/** HEIC/HEIF by MIME or extension. Other images, including JPEG, are not included. */
+export function isHeicOrHeifImageFile(file: File): boolean {
+  const type = (file.type || "").split(";")[0]?.trim().toLowerCase() ?? "";
+  if (HEIC_MIME_TYPES.has(type)) return true;
+  return HEIC_EXTENSIONS.has(extensionOf(file.name || ""));
+}
+
+/** Mapped by {@link mapMediaUploadError} to the existing processing toast. */
+const HEIC_UNSAFE_DECODE_ERROR = "Could not process HEIC image";
+
 /**
  * Conservative acceptance for create-post picks: real images, including empty MIME + known ext.
  */
@@ -101,6 +122,9 @@ export type NormalizedPostImage = {
   contentType: string;
   /** Without leading dot, for storage path */
   extension: string;
+  /** Final encoded pixel size (after long-edge resize). Present after normalize. */
+  width?: number;
+  height?: number;
 };
 
 /**
@@ -111,11 +135,15 @@ async function decodeToBitmapResized(
   policy: ImageNormalizePolicy
 ): Promise<ImageBitmap> {
   const { maxEdgePx } = policy;
+  let source = file;
+  if (isHeicOrHeifImageFile(file) && isNativeApp()) {
+    source = await convertHeicWithNativePlugin(file, maxEdgePx);
+  }
 
   if (typeof createImageBitmap === "function") {
     try {
       // Single-axis resize preserves aspect ratio (both width+height would distort).
-      const bmp = await createImageBitmap(file, {
+      const bmp = await createImageBitmap(source, {
         resizeWidth: maxEdgePx,
         resizeQuality: "high",
       });
@@ -125,6 +153,10 @@ async function decodeToBitmapResized(
       });
       return bmp;
     } catch (e) {
+      if (isHeicOrHeifImageFile(source)) {
+        console.warn(LOG, "createImageBitmap resized failed for HEIC/HEIF", e);
+        throw new Error(HEIC_UNSAFE_DECODE_ERROR);
+      }
       console.warn(
         LOG,
         "createImageBitmap resized failed, trying full decode",
@@ -133,7 +165,7 @@ async function decodeToBitmapResized(
     }
 
     try {
-      const bmp = await createImageBitmap(file);
+      const bmp = await createImageBitmap(source);
       console.log(
         LOG,
         "decode via createImageBitmap (full, will scale in canvas)"
@@ -144,7 +176,11 @@ async function decodeToBitmapResized(
     }
   }
 
-  return decodeViaImgElement(file);
+  if (isHeicOrHeifImageFile(source)) {
+    throw new Error(HEIC_UNSAFE_DECODE_ERROR);
+  }
+
+  return decodeViaImgElement(source);
 }
 
 async function decodeViaImgElement(file: File): Promise<ImageBitmap> {
@@ -212,7 +248,13 @@ async function canvasToBlob(
 async function encodeBitmap(
   bitmap: ImageBitmap,
   policy: ImageNormalizePolicy
-): Promise<{ blob: Blob; mime: string; extension: string }> {
+): Promise<{
+  blob: Blob;
+  mime: string;
+  extension: string;
+  width: number;
+  height: number;
+}> {
   const { maxEdgePx, webpQuality, jpegQuality } = policy;
   const { w, h } = scaleDimensions(bitmap.width, bitmap.height, maxEdgePx);
 
@@ -302,22 +344,95 @@ async function encodeBitmap(
 
   let blob = await tryWebpOffscreen();
   if (blob && blob.size > 0) {
-    return { blob, mime: "image/webp", extension: "webp" };
+    return { blob, mime: "image/webp", extension: "webp", width: w, height: h };
   }
   blob = await tryWebpHtml();
   if (blob && blob.size > 0) {
-    return { blob, mime: "image/webp", extension: "webp" };
+    return { blob, mime: "image/webp", extension: "webp", width: w, height: h };
   }
   blob = await tryJpegOffscreen();
   if (blob && blob.size > 0) {
-    return { blob, mime: "image/jpeg", extension: "jpeg" };
+    return { blob, mime: "image/jpeg", extension: "jpeg", width: w, height: h };
   }
   blob = await tryJpegHtml();
   if (blob && blob.size > 0) {
-    return { blob, mime: "image/jpeg", extension: "jpeg" };
+    return { blob, mime: "image/jpeg", extension: "jpeg", width: w, height: h };
   }
 
   throw new Error("Could not encode image (WebP and JPEG both failed)");
+}
+
+/**
+ * HEIC/HEIF only: bounded decode, then a JPEG file for croppers and previews.
+ * Other images are returned unchanged. A failed resize is not retried at full resolution.
+ */
+export async function normalizeHeicOrHeifToBoundedJpeg(
+  file: File,
+  policy: ImageNormalizePolicy,
+): Promise<File> {
+  if (!isHeicOrHeifImageFile(file)) return file;
+  if (isNativeApp()) {
+    return convertHeicWithNativePlugin(file, policy.maxEdgePx);
+  }
+
+  let bitmap: ImageBitmap | null = null;
+  try {
+    bitmap = await decodeToBitmapResized(file, policy);
+    const blob = await encodeBoundedJpeg(bitmap, policy);
+    const stem = (file.name || "photo").replace(/\.[^.]+$/, "") || "photo";
+    return new File([blob], `${stem}.jpg`, { type: "image/jpeg" });
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.message === HEIC_UNSAFE_DECODE_ERROR
+    ) {
+      throw error;
+    }
+    throw new Error(HEIC_UNSAFE_DECODE_ERROR);
+  } finally {
+    try {
+      bitmap?.close();
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+async function encodeBoundedJpeg(
+  bitmap: ImageBitmap,
+  policy: ImageNormalizePolicy,
+): Promise<Blob> {
+  const { w, h } = scaleDimensions(bitmap.width, bitmap.height, policy.maxEdgePx);
+  const draw = (canvas: CanvasLike) => {
+    const ctx = canvas.getContext("2d") as
+      | CanvasRenderingContext2D
+      | OffscreenCanvasRenderingContext2D
+      | null;
+    if (!ctx || !("drawImage" in ctx)) throw new Error("No 2d context");
+    ctx.drawImage(bitmap, 0, 0, w, h);
+  };
+
+  if (isOffscreenCanvasAvailable()) {
+    try {
+      const canvas = new OffscreenCanvas(w, h);
+      draw(canvas);
+      const blob = await canvasToBlob(canvas, "image/jpeg", policy.jpegQuality);
+      if (blob && blob.size > 0) return blob;
+    } catch (error) {
+      console.warn(LOG, "HEIC JPEG OffscreenCanvas encode failed", error);
+    }
+  }
+
+  if (typeof document !== "undefined") {
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    draw(canvas);
+    const blob = await canvasToBlob(canvas, "image/jpeg", policy.jpegQuality);
+    if (blob && blob.size > 0) return blob;
+  }
+
+  throw new Error(HEIC_UNSAFE_DECODE_ERROR);
 }
 
 /**
@@ -334,11 +449,16 @@ export async function normalizeImageForUploadWithPolicy(
   let bitmap: ImageBitmap | null = null;
   try {
     bitmap = await decodeToBitmapResized(file, policy);
-    const { blob, mime, extension } = await encodeBitmap(bitmap, policy);
+    const { blob, mime, extension, width, height } = await encodeBitmap(
+      bitmap,
+      policy,
+    );
     return {
       blob,
       contentType: mime,
       extension,
+      width,
+      height,
     };
   } finally {
     try {

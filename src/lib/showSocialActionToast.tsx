@@ -8,6 +8,7 @@
 import toast from "react-hot-toast";
 import type { ReactElement, ReactNode } from "react";
 import SocialActionToast, {
+  type SocialActionToastDisclosure,
   type SocialActionToastDismissAction,
   type SocialActionToastPrimaryAction,
 } from "../components/social/SocialActionToast";
@@ -40,10 +41,14 @@ export type ShowSocialActionToastArgs = {
   title: ReactNode;
   titleCompact?: ReactNode;
   primaryAction?: SocialActionToastPrimaryAction;
+  /** Duo panel only — Add note (does not change default/compact layout). */
+  secondaryAction?: SocialActionToastPrimaryAction;
   dismissAction?: SocialActionToastDismissAction;
+  /** Duo panel how-it-works disclosure. */
+  disclosure?: SocialActionToastDisclosure;
   durationMs?: number;
-  /** Compact hug-content pill (Source Groups Request sent). */
-  variant?: "default" | "compact";
+  /** Compact hug-content pill (Source Groups). Duo = rectangular Event join. */
+  variant?: "default" | "compact" | "duo";
   /**
    * Extra lift above the shared social-action toaster bottom
    * (e.g. People dock clearance). Safe-area stays on the Toaster host.
@@ -176,7 +181,9 @@ export function showSocialActionToast(args: ShowSocialActionToastArgs): string {
     title,
     titleCompact,
     primaryAction,
+    secondaryAction,
     dismissAction,
+    disclosure,
     durationMs = SOCIAL_ACTION_TOAST_DURATION_MS,
     variant = "default",
     offsetBottomPx,
@@ -203,11 +210,16 @@ export function showSocialActionToast(args: ShowSocialActionToastArgs): string {
           titleCompact={titleCompact}
           visible={t.visible}
           variant={variant}
+          disclosure={disclosure}
           onDismiss={() => {
             dismissSocialActionToast(t.id);
           }}
           onSwipeExitStart={() => {
             cancelSocialActionAutoDismiss(t.id);
+          }}
+          onDisclosureOpenChange={(open) => {
+            if (open) pauseSocialActionDismissTimer(t.id);
+            else resumeSocialActionDismissTimer(t.id);
           }}
           onGestureActiveChange={(active) => {
             if (active) pauseSocialActionDismissTimer(t.id);
@@ -220,6 +232,17 @@ export function showSocialActionToast(args: ShowSocialActionToastArgs): string {
                   onClick: () => {
                     dismissSocialActionToast(t.id);
                     primaryAction.onClick();
+                  },
+                }
+              : undefined
+          }
+          secondaryAction={
+            secondaryAction
+              ? {
+                  ...secondaryAction,
+                  onClick: () => {
+                    dismissSocialActionToast(t.id);
+                    secondaryAction.onClick();
                   },
                 }
               : undefined

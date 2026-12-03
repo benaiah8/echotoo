@@ -6,7 +6,8 @@
 import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { dbg, summarizeAuthUrl } from "../lib/authDebug";
-import { isNativeApp } from "../lib/storage/utils/capacitorDetection";
+import { logGoogleAuth } from "../lib/googleAuthCaptureDiag";
+import { isIOS, isNativeApp } from "../lib/storage/utils/capacitorDetection";
 
 const OAUTH_CALLBACK_SCHEME = "com.echotoo.app://auth/callback";
 
@@ -26,6 +27,18 @@ export default function CapacitorOAuthListener() {
         schemeMatch,
         ...summarizeAuthUrl(url),
       });
+      if (isIOS()) {
+        const callbackKind = schemeMatch
+          ? "echotoo_oauth"
+          : url.startsWith("com.googleusercontent.apps.")
+            ? "google_native"
+            : "other";
+        logGoogleAuth("callback_received", {
+          platform: "ios",
+          callback_kind: callbackKind,
+          scheme_match: schemeMatch,
+        });
+      }
       if (!schemeMatch) {
         dbg("oauth:appUrlOpen_scheme_mismatch", {
           ...summarizeAuthUrl(url),

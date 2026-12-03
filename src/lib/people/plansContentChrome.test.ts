@@ -8,7 +8,7 @@ import {
 } from "./peopleCandidateMediaPresentation";
 
 const SLIDE_SRC = readFileSync(
-  resolve(__dirname, "../../components/people/PeopleOpenPlanCandidateSlide.tsx"),
+  resolve(__dirname, "../../components/people/PeopleOpenPlanFeedCard.tsx"),
   "utf8"
 );
 const SHARED_SRC = readFileSync(
@@ -29,9 +29,9 @@ const DOCK_SRC = readFileSync(
 );
 
 describe("Plans content chrome → canonical (superseded stack removed)", () => {
-  it("Plans slide is a thin adapter onto PeopleCanonicalCandidatePresentation", () => {
-    expect(SLIDE_SRC).toContain("PeopleCanonicalCandidatePresentation");
-    expect(SLIDE_SRC).toContain("identityVisible={false}");
+  it("Plans card is the live feed card, not the old portrait adapter", () => {
+    expect(SLIDE_SRC).toContain('data-people-open-plan-feed-card="true"');
+    expect(SLIDE_SRC).not.toContain("PeopleCanonicalCandidatePresentation");
     expect(SLIDE_SRC).not.toContain("data-people-plans-chrome");
     expect(SLIDE_SRC).not.toContain("PEOPLE_PLANS_CHROME_H_PX");
   });
@@ -41,7 +41,7 @@ describe("Plans content chrome → canonical (superseded stack removed)", () => 
     expect(PEOPLE_MINE_NOTE_RESERVE_H_PX).toBeGreaterThanOrEqual(70);
     expect(SHARED_SRC).toContain('expansionMode = "inline"');
     expect(SHARED_SRC).toContain('expansionMode === "floating"');
-    expect(SLIDE_SRC).toContain("candidate.description");
+    expect(SLIDE_SRC).toContain("note: string | null");
     expect(BODY_SRC).toContain("PeopleOpenPlanFeedCard");
   });
 
@@ -56,12 +56,12 @@ describe("Plans content chrome → canonical (superseded stack removed)", () => 
   });
 
   it("no host identity / profile / Connect in Plans adapter", () => {
-    expect(SLIDE_SRC).toContain("avatarUrl={null}");
-    expect(SLIDE_SRC).toContain("identityVisible={false}");
-    expect(SLIDE_SRC).toContain("onOpenProfile={undefined}");
+    expect(SLIDE_SRC).toContain('data-people-open-plan-anonymous="true"');
+    expect(SLIDE_SRC).not.toContain("onOpenProfile");
+    expect(SLIDE_SRC).not.toContain("onSeePost");
     expect(SLIDE_SRC).not.toContain("Connect");
-    expect(BODY_SRC).toContain("display_name: null");
-    expect(BODY_SRC).toContain("username: null");
+    expect(BODY_SRC).toContain("openPlanComposerIdentitySource");
+    expect(BODY_SRC).toContain("display_name: row.display_name");
   });
 
   it("I'm down / Withdraw request path untouched in body", () => {

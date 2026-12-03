@@ -1,6 +1,7 @@
 import UIKit
 import Capacitor
 import FirebaseCore
+import GoogleSignIn
 import UserNotifications
 
 private extension Notification.Name {
@@ -88,8 +89,19 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     }
 
     func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
-        // Called when the app was launched with a url. Feel free to add additional processing here,
-        // but if you want the App API to support tracking app url opens, make sure to keep this call
+        // Native Google Sign-In must see its callback before Capacitor. Only consume the URL
+        // when GIDSignIn handles it. EchoToo OAuth (com.echotoo.app) and every other scheme
+        // still go through ApplicationDelegateProxy. Do not log the URL.
+        let googleScheme = url.scheme?.hasPrefix("com.googleusercontent.apps.") == true
+        if GIDSignIn.sharedInstance.handle(url) {
+            if googleScheme {
+                NSLog("GOOGLE_AUTH native_callback handled=1")
+            }
+            return true
+        }
+        if googleScheme {
+            NSLog("GOOGLE_AUTH native_callback handled=0")
+        }
         return ApplicationDelegateProxy.shared.application(app, open: url, options: options)
     }
 

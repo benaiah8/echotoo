@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
 import { useSelector } from "react-redux";
 import type { RootState } from "../../app/store";
 import { useCreateChooser } from "../../context/CreateChooserContext";
 import { useOverlayBackgroundScrollLock } from "../../hooks/useOverlayBackgroundScrollLock";
 import { subscribeAndroidHardwareBack } from "../../lib/androidPostDetailModalBack";
-import { isPostDetailRoutePath } from "../../lib/inviteOverlayHistory";
+import { usePostDetailRouteOpen } from "../../lib/retainedTabRoute";
 import {
   applySocialPillVisualCue,
   clearSocialPillVisualCue,
@@ -166,7 +165,7 @@ export default function HomeTour({
   onCloseTourFilters,
   onPrepareTourStart,
 }: HomeTourProps) {
-  const location = useLocation();
+  const postDetailRouteOpen = usePostDetailRouteOpen();
   const userId = useSelector((s: RootState) => s.auth?.user?.id ?? null);
   const authModalOpen = useSelector(
     (s: RootState) => Boolean(s.modal?.authModal)
@@ -215,7 +214,7 @@ export default function HomeTour({
     !welcomeModalOpen &&
     !authModalOpen &&
     !createChooserOpen &&
-    !isPostDetailRoutePath(location.pathname);
+    !postDetailRouteOpen;
 
   const activateTour = useCallback(() => {
     // One-shot Home top + chrome reveal BEFORE scroll lock settles.
@@ -365,7 +364,7 @@ export default function HomeTour({
       welcomeModalOpen ||
       authModalOpen ||
       createChooserOpen ||
-      isPostDetailRoutePath(location.pathname)
+      postDetailRouteOpen
     ) {
       abortTourWithoutCompleting();
     }
@@ -376,7 +375,7 @@ export default function HomeTour({
     welcomeModalOpen,
     authModalOpen,
     createChooserOpen,
-    location.pathname,
+    postDetailRouteOpen,
     abortTourWithoutCompleting,
   ]);
 

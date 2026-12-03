@@ -136,7 +136,11 @@ describe("ProfileTopBar own action sheet scroll-edge source", () => {
     );
     expect(hero).toContain("onRequestEditProfile?.()");
     expect(hero).toContain("onRequestLogout?.()");
-    expect(hero).toContain("onRequestDeleteAccount?.()");
+    expect(hero).toContain("navigate(Paths.deleteAccount)");
+    expect(hero).toContain("Account deletion info");
+    // Top-level Delete account removed; deletion stays in Edit Profile → Danger Zone.
+    expect(hero).not.toContain(">Delete account<");
+    expect(hero).not.toContain("onRequestDeleteAccount?.()");
     expect(hero).toContain("onRequestBlockList?.()");
     expect(hero).toContain("navigate(Paths.privacy)");
     expect(hero).toContain("navigate(Paths.terms)");

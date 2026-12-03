@@ -3,7 +3,8 @@
  * In-flow at the bottom of CreateFinalizeComposerShell (not document-fixed).
  * Footer keyboard/safe-area padding is owned by the Finalize page footer wrapper.
  *
- * Controls: Undo | Redo | Tags | Settings in one compact measured group.
+ * Controls: Undo | Redo | Settings in one compact measured group.
+ * Tag editing is publish-time Add Discovery Tags only (no footer hash pill).
  * Optional page-owned trailing slot (e.g. empty-composer exit) sits outside the
  * measured pill — does not affect ResizeObserver / CSS var ownership.
  * Structural chrome (pillRef / CSS vars / composer-chrome) must stay intact.
@@ -13,10 +14,8 @@ import {
   PiArrowClockwiseBold,
   PiArrowCounterClockwiseBold,
   PiGear,
-  PiHash,
 } from "react-icons/pi";
 
-import { CREATE_FLOW_ADVISORY_FIELD_HIGHLIGHT_CLASS } from "../../lib/createFlowAdvisoryHighlight";
 import { FINALIZE_COMPOSER_COLUMN_CLASS } from "../../lib/createFlowChrome";
 import { APP_SAFE_BOTTOM_SYNC_EVENT } from "../../lib/appSafeAreaBottom";
 
@@ -41,8 +40,6 @@ const GROUP_PILL_CLASS = [
 
 const CHIP_ACTIVE =
   "bg-[var(--bottom-tab-active-bg)] shadow-[var(--glass-active-shadow)] text-[var(--text)]";
-const CHIP_SUBTLE =
-  "bg-[color-mix(in_oklab,var(--text)_14%,transparent)] text-[var(--text)]";
 const CHIP_IDLE =
   "bg-[color-mix(in_oklab,var(--text)_8%,transparent)] text-[var(--text)]/88";
 
@@ -63,12 +60,8 @@ function readKeyboardInsetPx(): number {
 }
 
 export type CreateFinalizeMetadataRowProps = {
-  hasTags?: boolean;
-  onTagsClick?: () => void;
-  tagsSheetOpen?: boolean;
   onSettingsClick?: () => void;
   settingsSheetOpen?: boolean;
-  highlightTagsPill?: boolean;
   canUndo?: boolean;
   canRedo?: boolean;
   onUndo?: () => void;
@@ -78,12 +71,8 @@ export type CreateFinalizeMetadataRowProps = {
 };
 
 export default function CreateFinalizeMetadataRow({
-  hasTags = false,
-  onTagsClick,
-  tagsSheetOpen = false,
   onSettingsClick,
   settingsSheetOpen = false,
-  highlightTagsPill = false,
   canUndo = false,
   canRedo = false,
   onUndo,
@@ -152,14 +141,6 @@ export default function CreateFinalizeMetadataRow({
     };
   }, [publishToolbarChrome]);
 
-  const tagsClass = [
-    ICON_PILL_BASE,
-    tagsSheetOpen ? CHIP_ACTIVE : hasTags ? CHIP_SUBTLE : CHIP_IDLE,
-    highlightTagsPill ? CREATE_FLOW_ADVISORY_FIELD_HIGHLIGHT_CLASS : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
-
   const settingsClass = [
     ICON_PILL_BASE,
     settingsSheetOpen ? CHIP_ACTIVE : CHIP_IDLE,
@@ -212,21 +193,6 @@ export default function CreateFinalizeMetadataRow({
               }}
             >
               <PiArrowClockwiseBold aria-hidden />
-            </button>
-
-            <button
-              type="button"
-              aria-pressed={tagsSheetOpen}
-              aria-label="Tags"
-              title="Tags"
-              className={tagsClass}
-              onClick={() => {
-                blurThen(() => {
-                  onTagsClick?.();
-                });
-              }}
-            >
-              <PiHash aria-hidden />
             </button>
 
             <button

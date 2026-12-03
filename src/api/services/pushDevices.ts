@@ -37,6 +37,46 @@ export async function upsertPushDevice(
   return { error: null };
 }
 
+/** Confirmed heads-up channel. Written only for the token that was just checked. */
+export const ANDROID_ALERT_CHANNEL_V2 = "echo_alerts_v2";
+
+/**
+ * Mark the signed-in Android row v2 only when its stored token is this device's token.
+ * Does not change the token. A different user, platform, or token matches zero rows.
+ * Call only after echo_alerts_v2 has been listed on this device.
+ */
+export async function recordAndroidAlertChannelV2ForToken(
+  token: string,
+  userId: string
+): Promise<{ recorded: boolean; error: Error | null }> {
+  const trimmedToken = token.trim();
+  const trimmedUserId = userId.trim();
+  if (!trimmedToken || !trimmedUserId) {
+    return { recorded: false, error: null };
+  }
+
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  const sessionUserId = session?.user?.id ?? "";
+  if (sessionUserId !== trimmedUserId) {
+    return { recorded: false, error: null };
+  }
+
+  const { data, error } = await supabase
+    .from("push_devices")
+    .update({ android_alert_channel: ANDROID_ALERT_CHANNEL_V2 })
+    .eq("user_id", trimmedUserId)
+    .eq("platform", "android")
+    .eq("token", trimmedToken)
+    .select("user_id");
+
+  if (error) {
+    return { recorded: false, error: new Error(error.message) };
+  }
+  return { recorded: (data?.length ?? 0) > 0, error: null };
+}
+
 /**
  * Remove all push device rows for the signed-in user (e.g. on logout).
  */

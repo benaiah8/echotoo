@@ -5,9 +5,11 @@ import { Capacitor } from "@capacitor/core";
 import { supabase } from "../lib/supabaseClient";
 import { isNativeApp } from "../lib/storage/utils/capacitorDetection";
 import {
+  recordAndroidAlertChannelV2ForToken,
   upsertPushDevice,
   type PushDevicePlatform,
 } from "../api/services/pushDevices";
+import { ensureAndroidPushAlertChannel } from "../lib/androidPushAlertChannel";
 
 function nativePlatform(): PushDevicePlatform | null {
   const p = Capacitor.getPlatform();
@@ -56,7 +58,27 @@ export default function PushRegistrationMount() {
             );
             return;
           }
-          const { error } = await upsertPushDevice(value, platform);
+          const v2Ready =
+            platform === "android"
+              ? await ensureAndroidPushAlertChannel()
+              : false;
+          const {
+            data: { session },
+          } = await supabase.auth.getSession();
+          const sessionUserId = session?.user?.id ?? "";
+          const { error } = await upsertPushDevice(
+            value,
+            platform,
+            sessionUserId || undefined
+          );
+          if (!error && v2Ready && sessionUserId) {
+            const {
+              data: { session: after },
+            } = await supabase.auth.getSession();
+            if ((after?.user?.id ?? "") === sessionUserId) {
+              await recordAndroidAlertChannelV2ForToken(value, sessionUserId);
+            }
+          }
           if (error) {
             console.error(
               "[PushRegistrationMount] Failed to save push token:",

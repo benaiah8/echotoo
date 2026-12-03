@@ -35,7 +35,7 @@ const OPEN_PLANS_BODY = readFileSync(
   "utf8"
 );
 const PLANS_SLIDE = readFileSync(
-  resolve(__dirname, "../../components/people/PeopleOpenPlanCandidateSlide.tsx"),
+  resolve(__dirname, "../../components/people/PeopleOpenPlanFeedCard.tsx"),
   "utf8"
 );
 const GROUPS_BODY = readFileSync(
@@ -68,7 +68,8 @@ describe("PeopleCanonicalCandidatePresentation — Mine + Discover", () => {
     expect(OVERLAY_SRC).toContain("PeopleFeedList");
     expect(OVERLAY_SRC).toContain("PeopleDuoCandidateSlide");
     expect(OVERLAY_SRC).toContain("isCanonicalPairUpScope");
-    expect(PLANS_SLIDE).toContain("PeopleCanonicalCandidatePresentation");
+    expect(PLANS_SLIDE).toContain('data-people-open-plan-feed-card="true"');
+    expect(PLANS_SLIDE).not.toContain("PeopleCanonicalCandidatePresentation");
   });
 
   it("Mine and Discover produce identical geometry at the same host", () => {
@@ -106,7 +107,7 @@ describe("PeopleCanonicalCandidatePresentation — Mine + Discover", () => {
     expect(OVERLAY_SRC).toContain("bg-transparent");
     expect(OVERLAY_SRC).toContain("PeopleFeedList");
     expect(OVERLAY_SRC).toContain("PeopleFeedTopNav");
-    expect(OVERLAY_SRC).toContain("topChromePad={peopleFeedContentTopPad()}");
+    expect(OVERLAY_SRC).toContain("topChromePad={discoverSegmentTopPad}");
     expect(OVERLAY_SRC).toContain("paddingBottom: 0");
     expect(
       readFileSync(
@@ -148,12 +149,12 @@ describe("PeopleCanonicalCandidatePresentation — Mine + Discover", () => {
     expect(m.frameW).toBe(peopleMineTargetFrameW(390, 844));
   });
 
-  it("Plans still uses OpenPlanDeckBody + PeopleOpenPlanCandidateSlide", () => {
+  it("Plans still uses OpenPlanDeckBody + PeopleOpenPlanFeedCard", () => {
     expect(OPEN_PLANS_BODY).toContain("PeopleOpenPlanFeedCard");
     expect(OPEN_PLANS_BODY).not.toContain("PeopleFeedRow");
     expect(OPEN_PLANS_BODY).toContain("requestOpenPlan");
-    expect(PLANS_SLIDE).toContain("PeopleCanonicalCandidatePresentation");
-    expect(PLANS_SLIDE).toContain("identityVisible={false}");
+    expect(PLANS_SLIDE).toContain('data-people-open-plan-anonymous="true"');
+    expect(PLANS_SLIDE).not.toContain("onSeePost");
   });
 
   it("Groups unchanged", () => {

@@ -455,8 +455,37 @@ describe("Open Plan request note composer", () => {
     expect(src).not.toContain("sendPeopleContextComment");
     expect(src).not.toContain("openPeopleCommentComposer");
     expect(deck).toContain("composerContextFromRow");
-    expect(deck).toContain("display_name: null");
+    expect(deck).toContain("composerIdentityFor");
+    expect(deck).toContain("openPlanComposerIdentitySource");
     expect(deck).toContain("getPostScheduleLabel");
+  });
+
+  it("matches Discover preventScroll focus for textarea and label taps", () => {
+    const src = readFileSync(
+      resolve(__dirname, "../components/people/OpenPlanRequestNoteComposer.tsx"),
+      "utf8"
+    );
+    const discover = readFileSync(
+      resolve(
+        __dirname,
+        "../components/people/PeopleCommentComposerOverlay.tsx"
+      ),
+      "utf8"
+    );
+    expect(src).toContain("focus({ preventScroll: true })");
+    expect(src).toContain("handleTextareaPointerDown");
+    expect(src).toContain("handleLabelPointerDown");
+    expect(src).toContain("document.activeElement === el");
+    expect(src).toContain("e.preventDefault()");
+    expect(src).toContain('htmlFor="open-plan-request-note-input"');
+    expect(src).toContain("onPointerDown={handleLabelPointerDown}");
+    expect(src).toContain("onPointerDown={handleTextareaPointerDown}");
+    expect(src).toContain("closeBlocked = busy || exitHold");
+    expect(src).toContain("if (closeBlocked) return");
+    expect(src).toContain("OPEN_PLAN_REQUEST_NOTE_MAX");
+    expect(src).toContain("liftWithKeyboard");
+    expect(discover).toContain("focus({ preventScroll: true })");
+    expect(discover).toContain("handleTextareaPointerDown");
   });
 
   it("submits one trimmed note and keeps the draft after a failure", async () => {

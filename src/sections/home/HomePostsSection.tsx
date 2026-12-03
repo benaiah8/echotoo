@@ -36,6 +36,11 @@ import {
   type HomeDateFilterChip,
   type HomeFilterAction,
 } from "../../lib/homeVerticalFilters";
+import {
+  PUBLISHED_LIST_VIDEO_HOST,
+  useReleasePublishedListVideoOnHostHide,
+} from "../../lib/publishedMedia";
+import { HomeFeedHostVisibleProvider } from "../../lib/homeFeedHostVisible";
 // createOffsetAwareLoader removed - no longer needed with server-side filtering
 
 /** TEMP â€” paste target post UUID; remove after RSVP feed diagnosis */
@@ -66,6 +71,8 @@ interface Props {
     offset: number,
     limit: number,
   ) => Promise<FeedItem[] | OffsetAwareLoadResult<FeedItem>>; // Load function for ProgressiveFeed (supports both formats)
+  /** P0: abort hung feed RPC for offset/limit (ProgressiveFeed timeout / hide). */
+  cancelInFlightLoadItems?: (offset: number, limit: number) => void;
   initialItems?: FeedItem[]; // Initial items for ProgressiveFeed
   getCachedItems?: () => FeedItem[] | null; // Cache getter
   setCachedItems?: (items: FeedItem[]) => void; // Cache setter
@@ -80,6 +87,8 @@ interface Props {
     occursFrom?: string | null;
     occursTo?: string | null;
     friendsFilter?: boolean;
+    /** Phase 3B — remount ProgressiveFeed when interest prefs change. */
+    interestKey?: string;
   };
   // [FIX: Phase 1.2 - Horizontal Rail] Props for injected rails filtering
   railLoadItems?: (offset: number, limit: number) => Promise<FeedItem[]>;
@@ -99,6 +108,8 @@ interface Props {
   skipOffsetZeroHeadReplace?: boolean;
   /** Phase 2B.2B: continuous true-default-All cycling */
   continuousCycling?: boolean;
+  /** P3B: mount prune without requiring cycle wrap (defaults inside ProgressiveFeed). */
+  enableMountedPrune?: boolean;
   onCycleWrap?: (
     limit: number
   ) => Promise<
@@ -150,6 +161,7 @@ export default function HomePostsSection({
   batchedData,
   useProgressiveFeed = false,
   loadItems,
+  cancelInFlightLoadItems,
   initialItems,
   getCachedItems,
   setCachedItems,
@@ -165,6 +177,7 @@ export default function HomePostsSection({
   backgroundRevalidateOnMount = false,
   skipOffsetZeroHeadReplace = false,
   continuousCycling = false,
+  enableMountedPrune,
   onCycleWrap,
   listReplaceRevision = 0,
   listReplaceItems,
@@ -185,6 +198,12 @@ export default function HomePostsSection({
   searchQuery = "",
   onSearchPostsEmptyActiveChange,
 }: Props) {
+  // Phase A.1: register Home host while visible; unregister releases ownership.
+  useReleasePublishedListVideoOnHostHide(
+    PUBLISHED_LIST_VIDEO_HOST.home,
+    isVisible,
+  );
+
   const containerRef = useRef<HTMLDivElement>(null);
   const renderedItemsCountRef = useRef(0);
   const prefetchedRef = useRef(false);
@@ -269,7 +288,11 @@ export default function HomePostsSection({
 
   const railLoadItems = railLoadItemsProp ?? fallbackRailLoadItems;
 
-  // Render function with rail injection
+  // Render function with rail injection.
+  // Phase 3B.3B: omit isVisible from deps so ProgressiveFeed presentation memo
+  // stays stable across Home tab hide/show. Rails read HomeFeedHostVisibleProvider.
+  // Playback hide safety is Phase A.1 host register/unregister + A.2 eligibility
+  // (not a frozen slideshowHostVisible prop on memoized Posts).
   const renderItemWithRail = useCallback(
     (item: FeedItem, index: number) => {
       renderedItemsCountRef.current = index + 1;
@@ -306,9 +329,9 @@ export default function HomePostsSection({
             selectedDates={item.selected_dates}
             post={item}
             matchedScheduleDayKey={matchedScheduleDayKeyFor(item)}
-            slideshowHostVisible={isVisible}
             isOwner={authUserId != null && authUserId === item.author_id}
             publishedListOrigin="feed"
+            listVideoHostId={PUBLISHED_LIST_VIDEO_HOST.home}
           />
           {shouldInjectRail && (
             <React.Fragment key={`rail-${item.id}`}>
@@ -326,6 +349,8 @@ export default function HomePostsSection({
                   batchedData={batchedData}
                   // [FIX: Phase 1.2 - Horizontal Rail] Use rail-specific cache functions for filters
                   useProgressiveLoading={true}
+                  isVisible={isVisible}
+                  tabId={tabId}
                   loadItems={railLoadItems}
                   initialItems={[]}
                   getCachedItems={
@@ -354,7 +379,7 @@ export default function HomePostsSection({
       railSetCachedItemsProp,
       getCachedItems,
       setCachedItems,
-      isVisible,
+      tabId,
       authUserId,
       suppressBrowseRails,
       explicitContentFilters,
@@ -375,7 +400,9 @@ export default function HomePostsSection({
         feedOptions?.occursFrom || ""
       }..${feedOptions?.occursTo || ""}-${
         feedOptions?.currentUserId || "guest"
-      }-${feedOptions?.friendsFilter ? "friends" : ""}`,
+      }-${feedOptions?.friendsFilter ? "friends" : ""}-${
+        feedOptions?.interestKey || ""
+      }`,
     [
       viewMode,
       selectedTags,
@@ -387,6 +414,7 @@ export default function HomePostsSection({
       feedOptions?.occursTo,
       feedOptions?.currentUserId,
       feedOptions?.friendsFilter,
+      feedOptions?.interestKey,
     ],
   );
 
@@ -540,6 +568,7 @@ export default function HomePostsSection({
         slideshowHostVisible={isVisible}
         isOwner={authUserId != null && authUserId === item.author_id}
         publishedListOrigin="feed"
+        listVideoHostId={PUBLISHED_LIST_VIDEO_HOST.home}
       />
     ),
     [isVisible, authUserId, matchedScheduleDayKeyFor],
@@ -602,38 +631,42 @@ export default function HomePostsSection({
           </div>
         ) : null}
 
-        <ProgressiveFeed
-          key={feedKey} // Reset when filters change
-          loadItems={loadItems} // PostgreSQL already filters by type
-          errorPresentation="home"
-          homeRecoveryEpoch={homeRecoveryEpoch}
-          renderItem={renderItemWithRail}
-          initialItems={initialItems}
-          getCachedItems={getCachedItems} // Already filters by type in HomePage
-          setCachedItems={setCachedItems}
-          isVisible={isVisible}
-          tabId={tabId}
-          softRefreshEpoch={softRefreshEpoch}
-          backgroundRevalidateOnMount={backgroundRevalidateOnMount}
-          skipOffsetZeroHeadReplace={skipOffsetZeroHeadReplace}
-          continuousCycling={continuousCycling}
-          onCycleWrap={onCycleWrap}
-          listReplaceRevision={listReplaceRevision}
-          listReplaceItems={listReplaceItems}
-          listReplaceBackendOffset={listReplaceBackendOffset}
-          listReplaceCount={listReplaceCount}
-          listReplaceCountIsAuthoritative={listReplaceCountIsAuthoritative}
-          enableVirtualScrolling={false} // Disable for now, can enable later
-          bufferSize="adaptive"
-          enableLazyLoading={true}
-          enableScrollStopDetection={true}
-          loading={loading}
-          loadingComponent={<PostSkeleton />}
-          emptyMessage={verticalEmptyMessage}
-          emptySurface={filterEmptySurface}
-          exhaustedSurface={filterExhaustedSurface}
-          pageSize={HOME_FEED_FIRST_PAGE} // Matches Home vertical dataCache.generateFeedKey first-page limit
-        />
+        <HomeFeedHostVisibleProvider visible={isVisible}>
+          <ProgressiveFeed
+            key={feedKey} // Reset when filters change
+            loadItems={loadItems} // PostgreSQL already filters by type
+            cancelInFlightLoadItems={cancelInFlightLoadItems}
+            errorPresentation="home"
+            homeRecoveryEpoch={homeRecoveryEpoch}
+            renderItem={renderItemWithRail}
+            initialItems={initialItems}
+            getCachedItems={getCachedItems} // Already filters by type in HomePage
+            setCachedItems={setCachedItems}
+            isVisible={isVisible}
+            tabId={tabId}
+            softRefreshEpoch={softRefreshEpoch}
+            backgroundRevalidateOnMount={backgroundRevalidateOnMount}
+            skipOffsetZeroHeadReplace={skipOffsetZeroHeadReplace}
+            continuousCycling={continuousCycling}
+            enableMountedPrune={enableMountedPrune}
+            onCycleWrap={onCycleWrap}
+            listReplaceRevision={listReplaceRevision}
+            listReplaceItems={listReplaceItems}
+            listReplaceBackendOffset={listReplaceBackendOffset}
+            listReplaceCount={listReplaceCount}
+            listReplaceCountIsAuthoritative={listReplaceCountIsAuthoritative}
+            enableVirtualScrolling={false} // Disable for now, can enable later
+            bufferSize="adaptive"
+            enableLazyLoading={true}
+            enableScrollStopDetection={true}
+            loading={loading}
+            loadingComponent={<PostSkeleton />}
+            emptyMessage={verticalEmptyMessage}
+            emptySurface={filterEmptySurface}
+            exhaustedSurface={filterExhaustedSurface}
+            pageSize={HOME_FEED_FIRST_PAGE} // Matches Home vertical dataCache.generateFeedKey first-page limit
+          />
+        </HomeFeedHostVisibleProvider>
 
         {/* Show fallback posts when tag filters are active */}
         {showTagFallback && selectedTags.length > 0 && (
@@ -664,6 +697,7 @@ export default function HomePostsSection({
                 slideshowHostVisible={isVisible}
                 isOwner={authUserId != null && authUserId === p.author_id}
                 publishedListOrigin="feed"
+        listVideoHostId={PUBLISHED_LIST_VIDEO_HOST.home}
               />
             ))}
           </>
@@ -728,6 +762,7 @@ export default function HomePostsSection({
             slideshowHostVisible={isVisible}
             isOwner={authUserId != null && authUserId === p.author_id}
             publishedListOrigin="feed"
+        listVideoHostId={PUBLISHED_LIST_VIDEO_HOST.home}
           />
 
           {/* Inject horizontal rail every 8 posts - Legacy mode (not used when useProgressiveFeed=true) */}
@@ -810,6 +845,7 @@ export default function HomePostsSection({
                 slideshowHostVisible={isVisible}
                 isOwner={authUserId != null && authUserId === p.author_id}
                 publishedListOrigin="feed"
+        listVideoHostId={PUBLISHED_LIST_VIDEO_HOST.home}
               />
             </React.Fragment>
           ))}

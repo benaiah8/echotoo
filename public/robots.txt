@@ -1,0 +1,20 @@
+# EchoToo — https://www.echotoo.com
+User-agent: *
+Allow: /
+
+# Interactive app shell and private surfaces (not marketing pages)
+Disallow: /app
+Disallow: /auth/
+Disallow: /messages
+Disallow: /create
+Disallow: /notifications
+Disallow: /people
+Disallow: /profile
+Disallow: /games
+Disallow: /me
+Disallow: /u/
+Disallow: /internal
+Disallow: /dev/
+Disallow: /feed-test
+
+Sitemap: https://www.echotoo.com/sitemap.xml

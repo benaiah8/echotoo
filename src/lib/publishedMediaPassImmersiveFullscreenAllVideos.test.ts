@@ -129,7 +129,9 @@ describe("published immersive fullscreen — all video counts", () => {
     const carousel = read("src/components/detail/PublishedMediaCarousel.tsx");
     expect(carousel).not.toContain("sessionHostActive");
     expect(carousel).not.toContain("persistPublishedVideoSession");
-    expect(carousel).toContain("isActive={i === index && !fullscreenOpen}");
+    expect(carousel).toMatch(
+      /isActive=\{\s*i === index && !fullscreenOpen && !obscuredByOverlay\s*\}/,
+    );
 
     const player = read("src/components/detail/PublishedVideoPlayer.tsx");
     expect(player).not.toContain("sessionPresentation");

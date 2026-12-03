@@ -7,7 +7,7 @@ import React, {
   useCallback,
   useMemo,
 } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import { Paths } from "../router/Paths";
 import { supabase } from "../lib/supabaseClient";
@@ -17,6 +17,7 @@ import Avatar from "./ui/Avatar";
 import PostMenu from "./ui/PostMenu";
 import InviteDrawer from "./ui/InviteDrawer";
 import PostActions from "./ui/PostActions";
+import SaveButton from "./ui/SaveButton";
 import { PostFeedHeaderMeta } from "./ui/PostFeedSurfaceMeta";
 import { getPostForEdit } from "../api/services/posts";
 import {
@@ -55,10 +56,13 @@ import { requestManager } from "../lib/requestManager";
 import { RootState } from "../app/store";
 import { setAuthModal } from "../reducers/modalReducer";
 import ReportModal from "./ui/ReportModal";
+import PostInterestPreferencesHost from "./post/PostInterestPreferencesHost";
 import {
   buildPostReportDraftFromFeedItem,
   type ReportDraft,
 } from "../types/report";
+import { isHomeInterestPrefsBackendEnabled } from "../lib/homeInterestPrefsGate";
+import { normalizePostInterestTags } from "../lib/postInterestPreferences";
 import {
   getPublishedMediaCache,
   publishedMediaViewerKey,
@@ -73,7 +77,10 @@ import {
   type PublishedVideoListHandoffOrigin,
 } from "../lib/publishedMedia";
 import type { PublishedVideoPlaybackSnapshot } from "../lib/publishedMedia";
-import type { PostDetailNavigateState } from "../lib/postDetailNavigationState";
+import {
+  readBrowserLocationSnapshot,
+  type PostDetailNavigateState,
+} from "../lib/postDetailNavigationState";
 
 /** In-memory set of postIds we've attempted fallback for (avoids loops + repeat requests) */
 const fallbackAttemptedPostIds = new Set<string>();
@@ -249,6 +256,11 @@ type PostProps = {
    * Home/Profile must pass this so overlay `/experience/:id` cannot flip the surface.
    */
   publishedListOrigin?: "feed" | "profile";
+  /**
+   * Phase A.1: stable list-host id for coordinator ownership (not visibility).
+   * Does not change when the tab hides — Post.memo need not compare it for hide/show.
+   */
+  listVideoHostId?: string | null;
 
   authorId: string; // profile id (for FollowButton)
   author: {
@@ -256,6 +268,8 @@ type PostProps = {
     username: string | null;
     display_name: string | null;
     avatar_url: string | null;
+    /** Already loaded with the profile. Absent on feed rows that do not carry it. */
+    echo_preset?: string | null;
   } | null;
 };
 
@@ -276,9 +290,11 @@ function Post({
   selectedDates = null, // Default to null for backward compatibility
   post, // [OPTIMIZATION: Phase 1 - PostgreSQL] Full FeedItem with PostgreSQL data
   batchedData, // [OPTIMIZATION: Phase 1 - Batch] Fallback for backward compatibility
+  tags: tagsProp = null,
   slideshowHostVisible = true,
   matchedScheduleDayKey = null,
   publishedListOrigin,
+  listVideoHostId = null,
 }: PostProps) {
   const navigate = useNavigate();
 
@@ -365,6 +381,9 @@ function Post({
                   username: author.username,
                   display_name: author.display_name,
                   avatar_url: author.avatar_url,
+                  ...(author.echo_preset !== undefined
+                    ? { echo_preset: author.echo_preset }
+                    : {}),
                   bio: null,
                   xp: null,
                   instagram_url: null,
@@ -523,6 +542,19 @@ function Post({
   const dispatch = useDispatch();
   const authState = useSelector((state: RootState) => state.auth);
   const [reportDraft, setReportDraft] = useState<ReportDraft | null>(null);
+  const [interestPrefsOpen, setInterestPrefsOpen] = useState(false);
+
+  const resolvedPostInterestTags = useMemo(
+    () => normalizePostInterestTags(post?.tags ?? tagsProp),
+    [post?.tags, tagsProp]
+  );
+
+  const showInterestPreferences =
+    isHomeInterestPrefsBackendEnabled() &&
+    !!authState?.user &&
+    status !== "draft" &&
+    !isDraft &&
+    resolvedPostInterestTags.length > 0;
 
   const handleRequestPostReport = useCallback(() => {
     const authLoading = authState?.loading ?? true;
@@ -538,16 +570,23 @@ function Post({
     setReportDraft(buildPostReportDraftFromFeedItem(post));
   }, [authState?.loading, authState?.user, dispatch, post]);
 
+  const handleRequestInterestPreferences = useCallback(() => {
+    if (!showInterestPreferences) return;
+    setInterestPrefsOpen(true);
+  }, [showInterestPreferences]);
+
   // [OPTIMIZATION: Phase 6.2 - React] Memoize navigation handler
   // Why: Prevents function recreation on every render, stable reference for React.memo
-  const location = useLocation();
+  // Do not subscribe to router location here — retained list Posts must not re-render
+  // on tab pathname changes. Explicit publishedListOrigin covers Home/Profile; pathname
+  // is a one-shot fallback via window (no Router subscription).
   const publishedListOriginRef = useRef<PublishedVideoListHandoffOrigin | null>(
     null,
   );
   publishedListOriginRef.current = latchPublishedListHandoffOrigin(
     publishedListOriginRef.current,
     publishedListOrigin,
-    location.pathname,
+    typeof window !== "undefined" ? window.location.pathname : "",
   );
   const publishedListMode = publishedListOriginRef.current;
   const registerListPlaybackCapture = useCallback(
@@ -701,7 +740,8 @@ function Post({
           ? Paths.hangoutDetail.replace(":id", postId)
           : Paths.experienceDetail.replace(":id", postId);
       const state: PostDetailNavigateState = {
-        backgroundLocation: location,
+        // Read at click time so background route is current without a location subscription.
+        backgroundLocation: readBrowserLocationSnapshot(),
         initialPost: post ?? undefined,
         ...(initialMediaKey ? { initialMediaKey } : {}),
         ...(scrollToLocation ? { scrollToLocation: true } : {}),
@@ -721,7 +761,6 @@ function Post({
       status,
       isDraft,
       navigate,
-      location,
       post,
       publishedMediaItems,
       publishedIsPoorerPartialLegacy,
@@ -994,7 +1033,6 @@ function Post({
     Boolean(images && images.length > 0) ||
     imagesLoading ||
     showImageSkeleton;
-
   // [OPTIMIZATION: Phase 6.2 - React] Memoize invite handler
   // Why: Prevents function recreation on every render, stable reference
   const handleInvite = useCallback(() => {
@@ -1040,12 +1078,12 @@ function Post({
     <>
       {/* Legacy image-only shell: no published manifest yet; waits for has_images / activity URLs before MediaCarousel. Not used for published video/mixed. */}
       {!hasPublishedManifest && (imagesLoading || showImageSkeleton) && (
-        <div className="mt-3 overflow-hidden rounded-2xl border border-[var(--border)]">
+        <div className="mt-3.5 overflow-hidden rounded-2xl border border-[var(--border)]">
           <div className="aspect-square w-full animate-pulse bg-[var(--text)]/5" />
         </div>
       )}
       {hasPublishedManifest && publishedMediaItems ? (
-        <div className="mt-3">
+        <div className="mt-3.5">
           <PublishedMediaSurface
             mode={publishedListMode}
             items={publishedMediaItems}
@@ -1053,6 +1091,7 @@ function Post({
             viewerUserId={viewerUserId}
             maxHeight="40vh"
             hostVisible={slideshowHostVisible}
+            listVideoHostId={listVideoHostId}
             onOpenDetail={(mediaKeyOrOpts) => goToDetails(mediaKeyOrOpts)}
             registerFeedPlaybackCapture={registerListPlaybackCapture}
           />
@@ -1063,12 +1102,13 @@ function Post({
         !showImageSkeleton &&
         images &&
         images.length > 0 && (
-          <div className="mt-3" role="button" onClick={() => goToDetails()}>
+          <div className="mt-3.5" role="button" onClick={() => goToDetails()}>
             <MediaCarousel
               images={images}
               maxHeight="40vh"
               autoplay={images.length > 1}
               hostVisible={slideshowHostVisible}
+              listVideoHostId={listVideoHostId}
               framePolicy="stable-list"
               expectedMediaCount={
                 typeof (post as { image_count?: unknown })?.image_count ===
@@ -1083,7 +1123,7 @@ function Post({
   );
 
   const actionsBlock = (
-    <div className="mt-2 text-[var(--text)]/85">
+    <div className="mt-2.5 text-[var(--text)]/85">
       <PostActions
         postId={postId}
         authorId={isAnonymous ? undefined : authorId}
@@ -1137,8 +1177,11 @@ function Post({
       }`}
     >
       <div className="flex gap-3">
-        {/* LEFT: avatar column — shrink-0 avoids flex min-width clipping the circle */}
-        <div className="shrink-0 pt-1">
+        {/* LEFT: avatar + Save — gap-0 pulls Save ~4px closer than gap-1; hit targets stay adjacent, not overlapping */}
+        <div
+          className="flex w-10 shrink-0 flex-col items-center gap-0 pt-1"
+          data-post-avatar-column
+        >
           <div
             role="button"
             onClick={isAnonymous ? undefined : goToProfile}
@@ -1155,6 +1198,7 @@ function Post({
           >
             <Avatar
               url={isAnonymous ? undefined : author?.avatar_url || undefined}
+              echoPreset={isAnonymous ? undefined : author?.echo_preset}
               name={displayName}
               size={40}
               variant={isAnonymous ? "anon" : "default"}
@@ -1162,6 +1206,15 @@ function Post({
               userId={isAnonymous ? null : author?.id || null} // [OPTIMIZATION: Phase 3.2] Pass userId for cache lookup
             />
           </div>
+          <SaveButton
+            postId={postId}
+            size={20}
+            className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center self-center"
+            showCount={false}
+            isSaved={post?.is_saved ?? batchedData?.saveStatuses?.get(postId)}
+            post={post}
+            explainerPostType={type}
+          />
         </div>
 
         {/* RIGHT: content column — everything on one vertical rail */}
@@ -1177,7 +1230,7 @@ function Post({
             />
           </div>
           {isLocalComposeDraft && (
-            <p className="mt-1 text-[10px] leading-snug text-[var(--text)]/50">
+            <p className="mt-1.5 text-[10px] leading-snug text-[var(--text)]/50">
               On this device only — not uploaded until you publish.
             </p>
           )}
@@ -1192,6 +1245,8 @@ function Post({
               onDelete={onDelete}
               isDraft={isDraftPost}
               onRequestReport={handleRequestPostReport}
+              showInterestPreferences={showInterestPreferences}
+              onRequestInterestPreferences={handleRequestInterestPreferences}
               postType={postType}
               postCaption={caption}
               socialDiscoveryBoostedAt={
@@ -1203,7 +1258,7 @@ function Post({
           {feedKeyDetailValues.length > 0 ? (
             <PostV4KeyDetailsFeed
               values={feedKeyDetailValues}
-              className="mt-1"
+              className="mt-1.5"
             />
           ) : null}
           {mediaBlock}
@@ -1211,7 +1266,7 @@ function Post({
             <PostCardCaption
               text={displayedCaption}
               hasMedia={hasCardMedia}
-              className="mt-3"
+              className="mt-3.5"
               onOpen={() => goToDetails()}
             />
           ) : null}
@@ -1235,6 +1290,12 @@ function Post({
         open={reportDraft !== null}
         draft={reportDraft}
         onClose={() => setReportDraft(null)}
+      />
+
+      <PostInterestPreferencesHost
+        open={interestPrefsOpen}
+        postTags={resolvedPostInterestTags}
+        onClose={() => setInterestPrefsOpen(false)}
       />
     </article>
   );
@@ -1283,6 +1344,7 @@ export default React.memo(Post, (prevProps, nextProps) => {
     prevProps.author?.username === nextProps.author?.username &&
     prevProps.author?.display_name === nextProps.author?.display_name &&
     prevProps.author?.avatar_url === nextProps.author?.avatar_url &&
+    prevProps.author?.echo_preset === nextProps.author?.echo_preset &&
     prevProps.createdAt === nextProps.createdAt &&
     prevProps.type === nextProps.type &&
     prevProps.isOwner === nextProps.isOwner &&
@@ -1327,8 +1389,11 @@ export default React.memo(Post, (prevProps, nextProps) => {
     prevProps.post?.viewer_rating === nextProps.post?.viewer_rating &&
     prevProps.matchedScheduleDayKey === nextProps.matchedScheduleDayKey &&
     prevProps.publishedListOrigin === nextProps.publishedListOrigin &&
+    prevProps.listVideoHostId === nextProps.listVideoHostId &&
     JSON.stringify(prevProps.selectedDates) ===
-      JSON.stringify(nextProps.selectedDates);
+      JSON.stringify(nextProps.selectedDates) &&
+    JSON.stringify(prevProps.post?.tags ?? prevProps.tags ?? null) ===
+      JSON.stringify(nextProps.post?.tags ?? nextProps.tags ?? null);
 
   if (
     DEBUG_RSVP_POST_ID &&

@@ -28,7 +28,18 @@ describe("peopleFeedTopNavStyling", () => {
   const layout = read("lib/people/peopleFeedLayout.ts");
 
   it("uses a wider responsive capsule (360–380 class) clamped for 320px", () => {
-    expect(nav).toContain("w-fit");
+    expect(nav).toContain('searchOpen ? "w-full" : "w-fit"');
+    expect(nav).not.toContain("grid-cols-");
+    expect(nav).toContain("flex h-12 min-w-0 max-w-full items-center justify-center");
+    expect(nav).toContain('data-people-header-destinations="true"');
+    expect(nav).toContain("px-2 max-[360px]:gap-0 max-[360px]:px-1");
+    expect(nav).toContain("absolute bottom-0 right-1.5");
+    const destAt = nav.indexOf('data-people-header-destinations="true"');
+    const dateAt = nav.indexOf("<PeopleDateClearButton");
+    const searchAt = nav.indexOf('data-people-search-button="true"');
+    expect(destAt).toBeGreaterThan(searchAt);
+    expect(dateAt).toBeGreaterThan(destAt);
+    expect(nav).toContain('data-people-search-input="true"');
     expect(nav).toContain('data-people-feed-top-nav-compact="true"');
     expect(nav).toContain("justify-center");
     expect(nav).toContain(
@@ -44,16 +55,28 @@ describe("peopleFeedTopNavStyling", () => {
     expect(nav).toContain("max-[360px]:gap-0.5");
   });
 
-  it("keeps equal capsule padding and four icon+label segments at ~13px", () => {
-    expect(nav).toContain("p-[2px]");
-    expect(nav).toContain("h-9");
-    expect(nav).toContain("h-8 min-h-[32px]");
-    expect(nav).toContain("text-[13px]");
+  it("keeps equal capsule padding and three icon+label segments at ~13px", () => {
+    expect(nav).toContain("rounded-full p-1");
+    expect(nav).not.toContain("border border-transparent");
+    expect(nav).toContain("p-1");
+    expect(nav).toContain("h-12");
+    expect(nav).toContain("h-10 w-10");
+    expect(nav).toContain("h-7 min-h-[28px]");
+    expect(nav).toContain("transition-colors motion-reduce:transition-none");
+    expect(nav).not.toContain("font-bold text-[var(--text)]/80");
+    const categoryPress = nav.indexOf(
+      "touch-manipulation transition-colors motion-reduce:transition-none"
+    );
+    expect(categoryPress).toBeGreaterThan(-1);
+    expect(nav.slice(categoryPress, categoryPress + 180)).not.toContain(
+      "active:scale-[0.97]"
+    );
+    expect(nav).toContain("text-[12px]");
     expect(nav).toContain("PiCompassBold");
     expect(nav).toContain("PiUsersBold");
-    expect(nav).toContain("PiCalendarBlankBold");
     expect(nav).toContain("PiUsersThreeBold");
-    expect(nav).toContain("h-3.5 w-3.5");
+    expect(nav).not.toContain("PiCalendarBlankBold");
+    expect(nav).toContain("h-3 w-3");
     expect(nav).toContain("data-people-feed-dest-icon");
     expect(peopleUiCopy.scopeDiscover).toBe("Discover");
     expect(peopleUiCopy.shellDuo).toBe("Duo");
@@ -100,36 +123,32 @@ describe("peopleFeedTopNavStyling", () => {
       "components/people/PeoplePlansGroupsFeedSkeleton.tsx"
     );
     const groups = read("components/people/PeopleGroupUpFeedCard.tsx");
-    expect(discover).toContain(
-      "border-t border-[var(--border)] first:border-t-0"
-    );
-    expect(plans).toContain(
-      "border-t border-[var(--border)] first:border-t-0"
-    );
-    expect(discoverSkel).toContain(
-      "border-t border-[var(--border)] first:border-t-0"
-    );
-    expect(plansSkel).toContain(
-      "border-t border-[var(--border)] first:border-t-0"
-    );
+    expect(discover).toContain("PeopleDiscoverFeedRowDivider");
+    expect(plans).toContain("PeopleDiscoverFeedRowDivider");
+    expect(discoverSkel).toContain("PeopleDiscoverFeedRowDivider");
+    expect(plansSkel).toContain("PeopleDiscoverFeedRowDivider");
+    expect(discover).not.toContain("first:border-t-0");
+    expect(plans).not.toContain("first:border-t-0");
+    expect(discoverSkel).not.toContain("first:border-t-0");
+    expect(plansSkel).not.toContain("first:border-t-0");
     expect(groups).toContain("PEOPLE_GROUP_UP_CARD_GAP_CLASS");
     expect(groups).not.toContain("first:border-t-0");
   });
 
   it("freezes safe-area / top-pad / Duo inset constants", () => {
-    expect(PEOPLE_FEED_TOP_NAV_H_PX).toBe(40);
+    expect(PEOPLE_FEED_TOP_NAV_H_PX).toBe(48);
     expect(PEOPLE_FEED_TOP_NAV_SAFE_GAP_PX).toBe(10);
     expect(PEOPLE_FEED_TOP_NAV_TO_LIST_GAP_PX).toBe(10);
     expect(peopleFeedTopNavOffset()).toBe(
       "calc(var(--safe-area-top-layout, 0px) + 10px)"
     );
     expect(peopleFeedContentTopPad()).toBe(
-      "calc(var(--safe-area-top-layout, 0px) + 10px + 40px + 10px)"
+      "calc(var(--safe-area-top-layout, 0px) + 10px + 48px + 10px)"
     );
     expect(peopleDuoModernScrollTopInset()).toBe(
-      "calc(var(--safe-area-top-layout, 0px) + 10px + 40px)"
+      "calc(var(--safe-area-top-layout, 0px) + 10px + 48px)"
     );
-    expect(layout).toContain("PEOPLE_FEED_TOP_NAV_H_PX = 40");
+    expect(layout).toContain("PEOPLE_FEED_TOP_NAV_H_PX = 48");
     expect(nav).toContain("peopleFeedTopNavOffset()");
   });
 
@@ -143,7 +162,7 @@ describe("peopleFeedTopNavStyling", () => {
     expect(nav).toContain("frostedScrollThrough");
     expect(nav).toContain("onSelectDuo");
     expect(nav).toContain("onSelectDiscover");
-    expect(nav).toContain("onSelectPlans");
+    expect(nav).not.toContain("onSelectPlans");
     expect(nav).toContain("onSelectGroups");
     expect(tab).not.toContain("PeopleFeedTopNav");
   });

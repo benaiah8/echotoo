@@ -3,7 +3,11 @@
  */
 
 import { uploadNormalizedPostImage } from "../../api/services/mediaUpload";
-import type { DraftMediaOrderItem } from "../createDraftMediaOrder";
+import {
+  rememberImageMediaDimensions,
+  withOptionalImageDimensions,
+  type DraftMediaOrderItem,
+} from "../createDraftMediaOrder";
 import { isNativeApp } from "../storage/utils/capacitorDetection";
 import {
   draftImageReusableRemotePath,
@@ -289,7 +293,17 @@ export async function uploadSurvivingDraftImagesForPublish(options: {
               : "image/webp");
 
         const remote = await uploadNormalizedPostImage(
-          { blob, contentType, extension },
+          {
+            blob,
+            contentType,
+            extension,
+            ...(typeof img.width === "number" &&
+            img.width > 0 &&
+            typeof img.height === "number" &&
+            img.height > 0
+              ? { width: img.width, height: img.height }
+              : {}),
+          },
           { userId: options.userId },
         );
 
@@ -450,7 +464,16 @@ export function mapMediaOrderImagesToRemotePaths(
     if (!remote) {
       throw new Error("UNRESOLVED_LOCAL_DRAFT_IMAGE");
     }
-    return { kind: "image", clientId: item.clientId, url: remote };
+    const next: Extract<DraftMediaOrderItem, { kind: "image" }> =
+      withOptionalImageDimensions(
+        { kind: "image" as const, clientId: item.clientId, url: remote },
+        item.width,
+        item.height,
+      );
+    if (next.width != null && next.height != null) {
+      rememberImageMediaDimensions(remote, next.width, next.height);
+    }
+    return next;
   });
 }
 

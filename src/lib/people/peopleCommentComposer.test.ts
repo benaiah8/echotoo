@@ -11,15 +11,11 @@ import {
   sendPeopleContextComment,
 } from "./peopleCommentComposerSend";
 
-const getOrCreateDirectConversation = vi.fn();
-const sendSharedPostMessage = vi.fn();
+const sendDuoComment = vi.fn();
 
 vi.mock("../../api/services/messaging", () => ({
   createClientMessageId: () => "client-msg-test-id",
-  getOrCreateDirectConversation: (...args: unknown[]) =>
-    getOrCreateDirectConversation(...args),
-  sendSharedPostMessage: (...args: unknown[]) =>
-    sendSharedPostMessage(...args),
+  sendDuoComment: (...args: unknown[]) => sendDuoComment(...args),
   isDmStrangerLimitError: () => false,
 }));
 
@@ -117,19 +113,33 @@ describe("peopleCommentComposerPlaceholder", () => {
   });
 });
 
+function duoMessage(body = "Hello there") {
+  return {
+    id: "m1",
+    conversation_id: "conv-1",
+    sender_user_id: "viewer-1",
+    body,
+    client_message_id: "sticky-1",
+    created_at: "2026-11-26T00:00:00.000Z",
+    message_kind: "shared_post",
+    reference_type: "post",
+    reference_id: "post-1",
+    reference_snapshot: { v: 1, post_type: "hangout", origin: "duo" },
+  };
+}
+
 describe("sendPeopleContextComment", () => {
   beforeEach(() => {
-    getOrCreateDirectConversation.mockReset();
-    sendSharedPostMessage.mockReset();
+    sendDuoComment.mockReset();
   });
 
-  it("sends shared_post with note after conversation resolve", async () => {
-    getOrCreateDirectConversation.mockResolvedValue({
-      data: { conversation_id: "conv-1" },
-      error: null,
-    });
-    sendSharedPostMessage.mockResolvedValue({
-      data: { message: { id: "m1" }, created: true },
+  it("sends a public or private Duo comment through send_duo_comment", async () => {
+    sendDuoComment.mockResolvedValue({
+      data: {
+        message: duoMessage(),
+        created: true,
+        conversationCreated: true,
+      },
       error: null,
     });
 
@@ -144,23 +154,21 @@ describe("sendPeopleContextComment", () => {
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.conversationId).toBe("conv-1");
+      expect(result.created).toBe(true);
+      expect(result.conversationCreated).toBe(true);
+      expect(result.body).toBe("Hello there");
     }
-    expect(sendSharedPostMessage).toHaveBeenCalledWith(
-      "conv-1",
+    expect(sendDuoComment).toHaveBeenCalledWith(
+      "user-1",
       "post-1",
       "Hello there",
-      "sticky-1",
-      true
+      "sticky-1"
     );
-    expect(sendSharedPostMessage).toHaveBeenCalledTimes(1);
+    expect(sendDuoComment).toHaveBeenCalledTimes(1);
   });
 
   it("maps a duplicate Duo comment without sending again", async () => {
-    getOrCreateDirectConversation.mockResolvedValue({
-      data: { conversation_id: "conv-1" },
-      error: null,
-    });
-    sendSharedPostMessage.mockResolvedValue({
+    sendDuoComment.mockResolvedValue({
       data: null,
       error: { message: "DUO_COMMENT_ALREADY_SENT" },
     });
@@ -179,22 +187,11 @@ describe("sendPeopleContextComment", () => {
         "You've already commented on this opportunity."
       );
     }
-    expect(sendSharedPostMessage).toHaveBeenCalledTimes(1);
-    expect(sendSharedPostMessage).toHaveBeenCalledWith(
-      "conv-1",
-      "post-1",
-      "Hello there",
-      "sticky-1",
-      true
-    );
+    expect(sendDuoComment).toHaveBeenCalledTimes(1);
   });
 
   it("does not fall back to an ordinary share when the opportunity is unavailable", async () => {
-    getOrCreateDirectConversation.mockResolvedValue({
-      data: { conversation_id: "conv-1" },
-      error: null,
-    });
-    sendSharedPostMessage.mockResolvedValue({
+    sendDuoComment.mockResolvedValue({
       data: null,
       error: { message: "DUO_COMMENT_NOT_AVAILABLE" },
     });
@@ -213,22 +210,65 @@ describe("sendPeopleContextComment", () => {
         "This opportunity isn't available to comment on."
       );
     }
-    expect(sendSharedPostMessage).toHaveBeenCalledTimes(1);
-    expect(sendSharedPostMessage.mock.calls[0]?.[4]).toBe(true);
+    expect(sendDuoComment).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps ordinary messaging denied when the RPC refuses access", async () => {
+    sendDuoComment.mockResolvedValue({
+      data: null,
+      error: { message: "DM_DIRECT_ACCESS_DENIED" },
+    });
+
+    const result = await sendPeopleContextComment({
+      recipientUserId: "user-1",
+      sourcePostId: "post-1",
+      note: "Hello there",
+      clientMessageId: "sticky-1",
+      recipientLabel: "Alex",
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.userMessage).toBe("Messaging is unavailable.");
+    }
+    expect(sendDuoComment).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports a missing RPC without calling the ordinary share path", async () => {
+    sendDuoComment.mockResolvedValue({
+      data: null,
+      error: {
+        message: "Could not find the function public.send_duo_comment",
+      },
+    });
+
+    const result = await sendPeopleContextComment({
+      recipientUserId: "user-1",
+      sourcePostId: "post-1",
+      note: "Hello there",
+      clientMessageId: "sticky-1",
+      recipientLabel: "Alex",
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.userMessage).toBe("Couldn't share to Alex");
+    }
+    expect(sendDuoComment).toHaveBeenCalledTimes(1);
   });
 
   it("retries with the same client message id", async () => {
-    getOrCreateDirectConversation.mockResolvedValue({
-      data: { conversation_id: "conv-1" },
-      error: null,
-    });
-    sendSharedPostMessage
+    sendDuoComment
       .mockResolvedValueOnce({
         data: null,
         error: { message: "network" },
       })
       .mockResolvedValueOnce({
-        data: { message: { id: "m1" }, created: false },
+        data: {
+          message: duoMessage(),
+          created: false,
+          conversationCreated: false,
+        },
         error: null,
       });
 
@@ -244,22 +284,23 @@ describe("sendPeopleContextComment", () => {
 
     expect(first.ok).toBe(false);
     expect(second.ok).toBe(true);
-    if (second.ok) expect(second.created).toBe(false);
-    expect(sendSharedPostMessage).toHaveBeenNthCalledWith(
+    if (second.ok) {
+      expect(second.created).toBe(false);
+      expect(second.conversationCreated).toBe(false);
+    }
+    expect(sendDuoComment).toHaveBeenNthCalledWith(
       1,
-      "conv-1",
+      "user-1",
       "post-1",
       "Hello there",
-      "sticky-1",
-      true
+      "sticky-1"
     );
-    expect(sendSharedPostMessage).toHaveBeenNthCalledWith(
+    expect(sendDuoComment).toHaveBeenNthCalledWith(
       2,
-      "conv-1",
+      "user-1",
       "post-1",
       "Hello there",
-      "sticky-1",
-      true
+      "sticky-1"
     );
   });
 
@@ -272,6 +313,6 @@ describe("sendPeopleContextComment", () => {
       recipientLabel: "Alex",
     });
     expect(result.ok).toBe(false);
-    expect(getOrCreateDirectConversation).not.toHaveBeenCalled();
+    expect(sendDuoComment).not.toHaveBeenCalled();
   });
 });

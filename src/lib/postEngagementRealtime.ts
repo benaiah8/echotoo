@@ -5,17 +5,37 @@
 
 import type { RealtimePostgresChangesPayload } from "@supabase/supabase-js";
 import { supabase } from "./supabaseClient";
+import { authorizeConversationMembersRealtime, watchConversationMembersRealtime } from "./conversationMembersRealtimeAuth";
+import {
+  createEngagementRecoveryState,
+  reduceEngagementRecovery,
+  type EngagementRecoveryState,
+} from "./postEngagementRealtimeRecovery";
 import { emitPostChanged, type PostPatch } from "./postEvents";
 import { fetchPostEngagementSnapshot } from "../api/queries/fetchPostEngagementSnapshot";
 import { invalidatePostDetailCache } from "../api/queries/getPostById";
 import { isDraftPostId } from "./drafts";
+import {
+  beginSnapshotFetch,
+  canEmitSnapshot,
+  clearSnapshotGenState,
+  createSnapshotGenState,
+  markSnapshotEmitted,
+} from "./postEngagementSnapshotOrdering";
 
 const CHANNEL_NAME = "post-engagement-sync";
 const DEBOUNCE_MS = 350;
+/** Posts this session already patched. Recovery refetches these, not the feed. */
+const RECONCILE_POST_CAP = 12;
 
-let channel: ReturnType<typeof supabase.channel> | null = null;
 let activeViewerId: string | null = null;
+let stopWatch: (() => void) | null = null;
+let stopVisibility: (() => void) | null = null;
+let recovery: EngagementRecoveryState = createEngagementRecoveryState();
+const recentPostIds: string[] = [];
 const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
+/** Per-post fetch gens + last successfully emitted gen (cleared on stop). */
+const snapshotGenState = createSnapshotGenState();
 
 function resolvePostId(
   payload: RealtimePostgresChangesPayload<Record<string, unknown>>
@@ -41,8 +61,16 @@ function shouldHandlePostsUpdate(
   return keys.some((k) => n[k] !== o[k]);
 }
 
+function rememberPost(postId: string) {
+  const existing = recentPostIds.indexOf(postId);
+  if (existing >= 0) recentPostIds.splice(existing, 1);
+  recentPostIds.push(postId);
+  if (recentPostIds.length > RECONCILE_POST_CAP) recentPostIds.shift();
+}
+
 function scheduleEngagementRefresh(postId: string) {
   if (isDraftPostId(postId)) return;
+  rememberPost(postId);
   const existing = debounceTimers.get(postId);
   if (existing) clearTimeout(existing);
   debounceTimers.set(
@@ -58,8 +86,13 @@ async function flushEngagementSnapshot(postId: string) {
   const viewerId = activeViewerId;
   if (!viewerId) return;
 
+  // Assign a fetch gen. Emit if this gen is newer than last *successful* emit —
+  // a failed newer fetch must not discard a still-useful older success.
+  const gen = beginSnapshotFetch(snapshotGenState, postId);
+
   const snap = await fetchPostEngagementSnapshot(postId, viewerId);
-  if (!snap) return;
+  if (activeViewerId !== viewerId) return;
+  if (!snap || !canEmitSnapshot(snapshotGenState, postId, gen, true)) return;
 
   const patch: PostPatch = {
     likeCount: snap.likeCount,
@@ -81,6 +114,7 @@ async function flushEngagementSnapshot(postId: string) {
 
   invalidatePostDetailCache(postId);
   emitPostChanged(postId, patch);
+  markSnapshotEmitted(snapshotGenState, postId, gen);
 }
 
 function attachListeners(ch: ReturnType<typeof supabase.channel>) {
@@ -169,29 +203,78 @@ function attachListeners(ch: ReturnType<typeof supabase.channel>) {
     );
 }
 
+function applyRecovery(
+  viewerUserId: string,
+  event: Parameters<typeof reduceEngagementRecovery>[1],
+  requestReplace?: () => void
+) {
+  const decision = reduceEngagementRecovery(recovery, event);
+  recovery = decision.state;
+  if (decision.setAuth) {
+    void authorizeConversationMembersRealtime(
+      viewerUserId,
+      () => activeViewerId === viewerUserId
+    );
+  }
+  if (decision.replace) requestReplace?.();
+  if (decision.reconcile) void reconcileKnownPosts(viewerUserId);
+}
+
+async function reconcileKnownPosts(viewerUserId: string) {
+  const ids = recentPostIds.slice();
+  try {
+    for (const postId of ids) {
+      if (activeViewerId !== viewerUserId) return;
+      await flushEngagementSnapshot(postId);
+    }
+  } finally {
+    if (activeViewerId === viewerUserId) {
+      applyRecovery(viewerUserId, { type: "reconcile-finished" });
+    }
+  }
+}
+
 /**
  * Start listening for engagement changes. Idempotent for the same viewer id.
  * Call after session is established.
  */
 export function startPostEngagementRealtime(viewerUserId: string): void {
   if (!viewerUserId) return;
-  if (channel && activeViewerId === viewerUserId) return;
+  if (stopWatch && activeViewerId === viewerUserId) return;
 
   stopPostEngagementRealtime();
   activeViewerId = viewerUserId;
+  recovery = createEngagementRecoveryState();
 
-  const ch = supabase.channel(CHANNEL_NAME);
-  attachListeners(ch);
-  ch.subscribe((status) => {
-    if (import.meta.env.DEV && status === "SUBSCRIBED") {
-      console.debug("[postEngagementRealtime] subscribed");
-    }
-    if (status === "CHANNEL_ERROR") {
-      console.warn("[postEngagementRealtime] channel error");
-    }
+  if (typeof document !== "undefined") {
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") return;
+      applyRecovery(viewerUserId, { type: "foreground" });
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    stopVisibility = () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }
+
+  stopWatch = watchConversationMembersRealtime({
+    expectedUserId: viewerUserId,
+    isCurrent: () => activeViewerId === viewerUserId,
+    subscribe: (hooks) => {
+      const ch = supabase.channel(CHANNEL_NAME);
+      attachListeners(ch);
+      ch.subscribe((status) => {
+        if (import.meta.env.DEV && status === "SUBSCRIBED") {
+          console.debug("[postEngagementRealtime] subscribed");
+        }
+        if (status === "CHANNEL_ERROR") {
+          console.warn("[postEngagementRealtime] channel error");
+        }
+        applyRecovery(viewerUserId, { type: "status", status }, hooks?.requestReplace);
+      });
+      return ch;
+    },
   });
-
-  channel = ch;
 }
 
 /**
@@ -200,9 +283,12 @@ export function startPostEngagementRealtime(viewerUserId: string): void {
 export function stopPostEngagementRealtime(): void {
   debounceTimers.forEach((t) => clearTimeout(t));
   debounceTimers.clear();
-  if (channel) {
-    void supabase.removeChannel(channel);
-    channel = null;
-  }
+  clearSnapshotGenState(snapshotGenState);
+  recentPostIds.splice(0, recentPostIds.length);
+  recovery = createEngagementRecoveryState();
+  stopVisibility?.();
+  stopVisibility = null;
+  stopWatch?.();
+  stopWatch = null;
   activeViewerId = null;
 }

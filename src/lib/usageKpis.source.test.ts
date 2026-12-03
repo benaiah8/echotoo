@@ -141,8 +141,10 @@ describe("usage admin access", () => {
 
     expect(paths).toContain('internalUsage: "/internal/usage"');
     expect(router).toContain("path={Paths.internalUsage}");
-    expect(router).toMatch(
-      /path=\{Paths\.internalUsage\}[\s\S]*<RequireAuthRoute>[\s\S]*<UsageAnalyticsPage \/>/
+    expect(router).toContain("page={UsageAnalyticsPage}");
+    expect(router).toContain("<RequireReviewerRoute>");
+    expect(router).toContain(
+      'lazy(() => import("../pages/internal/UsageAnalyticsPage"))'
     );
     expect(landing).toContain("navigate(Paths.internalUsage)");
     expect(landing).toContain("Usage");

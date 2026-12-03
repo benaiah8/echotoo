@@ -7,54 +7,32 @@
 import { PiX } from "react-icons/pi";
 import { glassPeoplePanelClass } from "../../lib/glassActionSheetStyles";
 import { avatarDisplayUrl } from "../../lib/avatarDisplayUrl";
+import { isGoogleOAuthProviderPhotoUrl } from "../../lib/people/discoverProfilePhotoSelection";
 import {
   resolveProfileIdentityMedia,
-  profileIdentityInitial,
   type ProfileIdentityMediaSource,
 } from "../../lib/profileIdentityMedia";
 import { resolvePeopleFeedEchoPreset } from "../../lib/people/peopleFeedLayout";
 import type { PostScheduleLabelKind } from "../../lib/postScheduleLabel";
+import { peopleSchedulePillClass } from "../../lib/postScheduleLabelStyles";
 import { peopleUiCopy } from "../../pages/people/peopleUiCopy";
+import PeopleSeePostControl from "./PeopleSeePostControl";
 
-/** Same accent buckets as PeopleDuoOpportunityInfoCard date pills. */
+/** Same compact pill chrome as PeopleDuoOpportunityInfoCard date pills. */
 const DATE_PILL_BASE =
   "inline-flex h-5 max-w-full items-center truncate rounded-md px-1.5 text-[10px] font-semibold leading-none tracking-tight";
-
-const DATE_KIND_CLASSES: Record<PostScheduleLabelKind, string> = {
-  today:
-    "bg-green-100 text-green-900 border-green-800/35 app-dark:bg-green-500/20 app-dark:text-green-600 app-dark:border-green-500/30",
-  tomorrow:
-    "bg-sky-100 text-sky-950 border-sky-800/35 app-dark:bg-[var(--blue-bg)] app-dark:text-[var(--blue-text)] app-dark:border-[var(--blue-border)]",
-  next_weekday:
-    "bg-violet-100 text-violet-950 border-violet-800/35 app-dark:bg-violet-400/15 app-dark:text-violet-300 app-dark:border-violet-400/35",
-  in_days:
-    "bg-white/92 text-[var(--text)] border-black/12 app-dark:bg-[var(--text)]/8 app-dark:text-[var(--text)]/65 app-dark:border-[var(--border)]",
-  passed:
-    "bg-gray-100 text-gray-800 border-gray-500/40 italic app-dark:bg-gray-500/10 app-dark:text-[var(--text)]/40 app-dark:border-gray-500/25",
-  posted_ago:
-    "border-transparent bg-transparent text-[var(--text)]/55 font-normal",
-};
 
 export function peopleComposerSchedulePillClass(
   kind: PostScheduleLabelKind | null | undefined
 ): string {
-  if (!kind) {
-    return [
-      DATE_PILL_BASE,
-      "border border-black/12 bg-white/92 text-[var(--text)]",
-      "app-dark:border-[var(--brand-glass-border)] app-dark:bg-[var(--brand-glass-bg)]",
-    ].join(" ");
-  }
-  return `${DATE_PILL_BASE} border ${DATE_KIND_CLASSES[kind]}`;
+  return peopleSchedulePillClass(kind, DATE_PILL_BASE);
 }
 
 function ComposerContextAvatar({
   identitySource,
-  displayName,
   feedNeutralEchoSeed = null,
 }: {
   identitySource: ProfileIdentityMediaSource;
-  displayName: string;
   feedNeutralEchoSeed?: string | null;
 }) {
   const resolved = resolveProfileIdentityMedia(identitySource);
@@ -70,25 +48,31 @@ function ComposerContextAvatar({
       feedNeutralEchoSeed
     ) ?? resolved.echoPreset;
 
+  const realPhotos = resolved.photos.filter(
+    (path) => !isGoogleOAuthProviderPhotoUrl(path),
+  );
+  const legacyPhoto =
+    resolved.kind === "legacy-photo" &&
+    resolved.primaryPhoto &&
+    !isGoogleOAuthProviderPhotoUrl(resolved.primaryPhoto)
+      ? resolved.primaryPhoto
+      : null;
+
   let src: string | null = null;
-  if (resolved.kind === "photos" && resolved.photos[0]) {
-    src = avatarDisplayUrl(resolved.photos[0]) ?? null;
-  } else if (resolved.kind === "legacy-photo" && resolved.primaryPhoto) {
-    src = avatarDisplayUrl(resolved.primaryPhoto) ?? null;
+  if (resolved.kind === "photos" && realPhotos[0]) {
+    src = avatarDisplayUrl(realPhotos[0]) ?? null;
+  } else if (legacyPhoto) {
+    src = avatarDisplayUrl(legacyPhoto) ?? null;
   } else if (echoPreset) {
     src = avatarDisplayUrl(echoPreset) ?? null;
   }
-
-  const initial = profileIdentityInitial({
-    ...identitySource,
-    display_name: displayName,
-  });
 
   return (
     <div
       className="relative h-10 w-10 shrink-0 overflow-hidden rounded-full bg-[var(--surface-2)] ring-1 ring-[var(--border)]/45"
       aria-hidden
       data-people-composer-context-avatar="true"
+      data-people-composer-context-avatar-empty={src ? undefined : "true"}
     >
       {src ? (
         <img
@@ -99,9 +83,10 @@ function ComposerContextAvatar({
           decoding="async"
         />
       ) : (
-        <div className="flex h-full w-full items-center justify-center bg-[var(--brand)] text-[11px] font-semibold text-[var(--brand-ink)]">
-          {initial.slice(0, 1)}
-        </div>
+        <div
+          className="h-full w-full rounded-full bg-[var(--surface)]"
+          data-people-composer-context-avatar-empty="true"
+        />
       )}
     </div>
   );
@@ -125,6 +110,11 @@ export type PeopleComposerContextCardProps = {
   embedded?: boolean;
   /** Extra data-* attr on the close control (e.g. Open Plan dismiss). */
   closeDataAttribute?: string;
+  /**
+   * Optional People comment-composer action — opens the original Hangout/
+   * Experience post. Omit for Open Plan / Group Up consumers.
+   */
+  onSeePost?: () => void;
   className?: string;
 };
 
@@ -139,6 +129,7 @@ export default function PeopleComposerContextCard({
   closeDisabled = false,
   embedded = false,
   closeDataAttribute,
+  onSeePost,
   className,
 }: PeopleComposerContextCardProps) {
   const captionText = caption?.trim() || "";
@@ -188,7 +179,6 @@ export default function PeopleComposerContextCard({
         <div className="flex gap-2.5 px-3 py-3 pr-12 sm:px-4 sm:pr-14">
           <ComposerContextAvatar
             identitySource={identitySource}
-            displayName={displayName}
             feedNeutralEchoSeed={feedNeutralEchoSeed}
           />
           <div className="min-w-0 flex-1">
@@ -212,13 +202,44 @@ export default function PeopleComposerContextCard({
               ) : null}
             </div>
             {captionText ? (
-              <p
-                className="mt-1 line-clamp-2 text-[13px] leading-snug text-[var(--text)]/78"
-                data-people-comment-composer-caption="true"
-                data-people-composer-context-caption="true"
+              onSeePost ? (
+                <button
+                  type="button"
+                  className={[
+                    "mt-1 w-full text-left line-clamp-2 text-[13px] leading-snug text-[var(--text)]/78",
+                    "touch-manipulation transition hover:text-[var(--text)]",
+                    "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1",
+                    "focus-visible:outline-[var(--brand)]",
+                  ].join(" ")}
+                  data-people-comment-composer-caption="true"
+                  data-people-composer-context-caption="true"
+                  data-people-composer-context-caption-action="true"
+                  data-no-overlay-swipe
+                  aria-label={peopleUiCopy.deckSeePost}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSeePost();
+                  }}
+                >
+                  {captionText}
+                </button>
+              ) : (
+                <p
+                  className="mt-1 line-clamp-2 text-[13px] leading-snug text-[var(--text)]/78"
+                  data-people-comment-composer-caption="true"
+                  data-people-composer-context-caption="true"
+                >
+                  {captionText}
+                </p>
+              )
+            ) : onSeePost ? (
+              <div
+                className="mt-1"
+                data-people-composer-context-see-post="true"
+                data-no-overlay-swipe
               >
-                {captionText}
-              </p>
+                <PeopleSeePostControl onClick={onSeePost} />
+              </div>
             ) : null}
           </div>
         </div>

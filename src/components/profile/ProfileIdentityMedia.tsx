@@ -1,8 +1,9 @@
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { avatarDisplayUrl } from "../../lib/avatarDisplayUrl";
+import { isGoogleOAuthProviderPhotoUrl } from "../../lib/people/discoverProfilePhotoSelection";
 import {
-  profileIdentityInitial,
   resolveProfileIdentityMedia,
+  type ProfileIdentityMediaResolved,
   type ProfileIdentityMediaSource,
 } from "../../lib/profileIdentityMedia";
 
@@ -27,6 +28,61 @@ const DEFAULT_PHOTO_IMG = "absolute inset-0 h-full w-full object-cover";
 const DEFAULT_PRESET_IMG = "h-[86%] w-[86%] object-contain";
 
 /**
+ * Presentation choice only. Stored Echo already on the resolved payload is kept.
+ * Google letter images are not photos. No id or name is hashed into an Echo.
+ */
+function presentIdentityMedia(
+  resolved: ProfileIdentityMediaResolved,
+): ProfileIdentityMediaResolved {
+  if (resolved.kind === "photos") {
+    const photos = resolved.photos.filter(
+      (path) => !isGoogleOAuthProviderPhotoUrl(path),
+    );
+    if (photos.length > 0) {
+      return {
+        ...resolved,
+        photos,
+        primaryPhoto: photos[0] ?? null,
+        kind: "photos",
+      };
+    }
+    if (resolved.echoPreset) {
+      return {
+        ...resolved,
+        photos: [],
+        primaryPhoto: null,
+        kind: "echo",
+      };
+    }
+    return {
+      ...resolved,
+      photos: [],
+      primaryPhoto: null,
+      echoPreset: null,
+      fallbackAvatar: null,
+      kind: "empty",
+    };
+  }
+
+  if (
+    resolved.kind === "legacy-photo" &&
+    resolved.primaryPhoto &&
+    isGoogleOAuthProviderPhotoUrl(resolved.primaryPhoto)
+  ) {
+    return {
+      ...resolved,
+      photos: [],
+      primaryPhoto: null,
+      echoPreset: null,
+      fallbackAvatar: null,
+      kind: "empty",
+    };
+  }
+
+  return resolved;
+}
+
+/**
  * Lightweight public identity media for social surfaces (People, Group Up, requests).
  * Not for Profile editing — use ProfilePhotoHero for owner Profile UI.
  */
@@ -41,7 +97,7 @@ export default function ProfileIdentityMedia({
   withPhoto = true,
 }: Props) {
   const resolved = useMemo(
-    () => resolveProfileIdentityMedia(source),
+    () => presentIdentityMedia(resolveProfileIdentityMedia(source)),
     [source],
   );
 
@@ -79,7 +135,6 @@ export default function ProfileIdentityMedia({
     setIndex(safeIndex + 1);
   }, [mode, photoCount, safeIndex, setIndex]);
 
-  const initial = profileIdentityInitial(source);
   const photoImgClass = imageClassName ?? DEFAULT_PHOTO_IMG;
 
   let body: ReactNode;
@@ -103,7 +158,7 @@ export default function ProfileIdentityMedia({
         decoding="async"
       />
     ) : (
-      <EmptyFallback initial={initial} />
+      <EmptyFallback />
     );
   } else if (resolved.kind === "echo" && resolved.echoPreset) {
     const src = avatarDisplayUrl(resolved.echoPreset);
@@ -120,7 +175,7 @@ export default function ProfileIdentityMedia({
         </div>
       </div>
     ) : (
-      <EmptyFallback initial={initial} />
+      <EmptyFallback />
     );
   } else if (resolved.kind === "legacy-photo" && resolved.primaryPhoto) {
     const src = avatarDisplayUrl(resolved.primaryPhoto);
@@ -133,10 +188,10 @@ export default function ProfileIdentityMedia({
         decoding="async"
       />
     ) : (
-      <EmptyFallback initial={initial} />
+      <EmptyFallback />
     );
   } else {
-    body = <EmptyFallback initial={initial} />;
+    body = <EmptyFallback />;
   }
 
   const interactive =
@@ -182,12 +237,14 @@ export default function ProfileIdentityMedia({
   );
 }
 
-function EmptyFallback({ initial }: { initial: string }) {
+function EmptyFallback() {
   return (
     <div className="absolute inset-0 flex items-center justify-center bg-[var(--surface-2)]">
-      <div className="flex h-[38%] max-h-[9rem] w-[38%] max-w-[9rem] items-center justify-center rounded-full bg-[var(--surface)] text-xl font-semibold text-[var(--text-muted)] ring-1 ring-[var(--border)]/40">
-        {initial}
-      </div>
+      <div
+        className="h-[38%] max-h-[9rem] w-[38%] max-w-[9rem] rounded-full bg-[var(--surface)] ring-1 ring-[var(--border)]/40"
+        data-profile-identity-empty="true"
+        aria-hidden
+      />
     </div>
   );
 }

@@ -8,6 +8,11 @@ import { supabase } from "../../lib/supabaseClient";
 import { requestManager } from "../../lib/requestManager";
 import { assertPlainTextAllowedForUgc } from "../../lib/ugcTextPolicy";
 import { toPairUpRpcError } from "./pairUp";
+import {
+  peopleListFilterCacheKey,
+  peopleListRpcArgs,
+  type PeopleListFilter,
+} from "../../lib/people/peopleListFilter";
 import type {
   OpenPlanAcceptResult,
   OpenPlanAnonymousPreview,
@@ -29,6 +34,7 @@ import {
   getCachedOpenPlanOwn,
   invalidateOpenPlanDeck,
   invalidateOpenPlanIncoming,
+  runOpenPlanOwnCacheBatch,
   setCachedOpenPlanDeck,
   setCachedOpenPlanIncoming,
   setCachedOpenPlanOwn,
@@ -119,10 +125,16 @@ function asNullableString(raw: unknown): string | null {
   return typeof raw === "string" ? raw : null;
 }
 
+function trimmedDisplayName(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
 /**
- * Defensive candidate parse. Drops rows missing required ids/timestamps and
- * never surfaces display_name / username / profile_id / creator_id even if the
- * RPC accidentally included them.
+ * Defensive candidate parse. Keeps a trimmed public display_name.
+ * Drops username, profile_id, creator_id, email, and phone even if the RPC
+ * accidentally included them.
  */
 function parseOpenPlanCandidate(raw: unknown): OpenPlanCandidate | null {
   if (!raw || typeof raw !== "object") return null;
@@ -151,6 +163,7 @@ function parseOpenPlanCandidate(raw: unknown): OpenPlanCandidate | null {
     profile_photos: normalizeProfilePhotos(row.profile_photos),
     echo_preset: normalizeEchoPreset(row.echo_preset),
     bio: asNullableString(row.bio),
+    display_name: trimmedDisplayName(row.display_name),
     source_caption: asNullableString(row.source_caption),
     source_type,
     my_request_status: row.my_request_status === "pending" ? "pending" : null,
@@ -164,7 +177,7 @@ export function __parseOpenPlanCandidateForTests(
   return parseOpenPlanCandidate(raw);
 }
 
-function parseOpenPlanCandidatesPage(raw: unknown): OpenPlanCandidatesPage {
+export function parseOpenPlanCandidatesPage(raw: unknown): OpenPlanCandidatesPage {
   const payload = raw as {
     candidates?: unknown;
     has_more?: unknown;
@@ -499,17 +512,20 @@ export async function getMyOpenPlansForSources(
     }
 
     // Sparse RPC: omitted IDs are known-null (idle), never left loading.
+    // Phase 3B.1: one persist write + one cache notify for the whole chunk.
     const { applyFetchedOpenPlanOwnState } = await import(
       "../../lib/openPlanOwnStore"
     );
-    for (const id of chunk) {
-      const opportunity = foundBySource.get(id) ?? null;
-      const applied = applyFetchedOpenPlanOwnState(userId, id, opportunity);
-      out.set(
-        id,
-        applied ? opportunity : (getCachedOpenPlanOwn(userId, id) ?? null)
-      );
-    }
+    runOpenPlanOwnCacheBatch(() => {
+      for (const id of chunk) {
+        const opportunity = foundBySource.get(id) ?? null;
+        const applied = applyFetchedOpenPlanOwnState(userId, id, opportunity);
+        out.set(
+          id,
+          applied ? opportunity : (getCachedOpenPlanOwn(userId, id) ?? null)
+        );
+      }
+    });
   }
 
   return out;
@@ -591,21 +607,25 @@ export async function listOpenPlanCandidates(options?: {
   limit?: number;
   cursor?: string | null;
   force?: boolean;
+  /** Dates only. Name search is intentionally unsupported. */
+  filter?: Pick<PeopleListFilter, "occursFrom" | "occursTo"> | null;
 }): Promise<OpenPlanCandidatesPage> {
   const limit = options?.limit ?? 20;
   const cursor = options?.cursor?.trim() || null;
   const force = options?.force === true;
+  const filterKey = peopleListFilterCacheKey(options?.filter);
+  const filterArgs = peopleListRpcArgs(options?.filter);
   const userId = await requireSessionUserId();
 
   const isFirstPage = !cursor;
   if (isFirstPage && !force) {
-    const cached = getCachedOpenPlanDeck(userId);
+    const cached = getCachedOpenPlanDeck(userId, filterKey);
     if (cached) return cached;
   }
 
   const dedupeKey = isFirstPage
-    ? `open_plan_list:${userId}:first`
-    : `open_plan_list:${userId}:cursor:${cursor}`;
+    ? `open_plan_list:${userId}:first${filterKey}`
+    : `open_plan_list:${userId}:cursor:${cursor}${filterKey}`;
 
   const result = await requestManager.execute(
     dedupeKey,
@@ -613,6 +633,7 @@ export async function listOpenPlanCandidates(options?: {
       const { data, error } = await supabase.rpc("list_open_plan_candidates", {
         p_limit: limit,
         p_cursor: cursor,
+        ...filterArgs,
       });
       if (error) throw toPairUpRpcError(error);
       return parseOpenPlanCandidatesPage(data);
@@ -626,7 +647,7 @@ export async function listOpenPlanCandidates(options?: {
     has_more: false,
     next_cursor: null,
   };
-  if (isFirstPage) setCachedOpenPlanDeck(userId, page);
+  if (isFirstPage) setCachedOpenPlanDeck(userId, page, filterKey);
   return page;
 }
 

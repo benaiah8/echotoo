@@ -30,7 +30,11 @@ import {
   readPersistedProfilePosts,
   writePersistedProfilePosts,
 } from "../../lib/profilePostListCache";
-import { seedPublishedMediaFromFeedItems } from "../../lib/publishedMedia";
+import {
+  PUBLISHED_LIST_VIDEO_HOST,
+  seedPublishedMediaFromFeedItems,
+  useReleasePublishedListVideoOnHostHide,
+} from "../../lib/publishedMedia";
 import {
   onPostDeleted,
   onPostOwnershipChanged,
@@ -73,6 +77,15 @@ export default function OwnProfilePostsSection({
 }: OwnProfilePostsSectionProps = {}) {
   const { profile } = useProfile();
   const [tab, setTab] = useState<"created" | "saved">("created");
+  // Phase A.1: register Created/Saved hosts while their sub-tab is visible.
+  useReleasePublishedListVideoOnHostHide(
+    PUBLISHED_LIST_VIDEO_HOST.profileOwnCreated,
+    visible && tab === "created",
+  );
+  useReleasePublishedListVideoOnHostHide(
+    PUBLISHED_LIST_VIDEO_HOST.profileOwnSaved,
+    visible && tab === "saved",
+  );
   /** Bumps when local draft keys are cleared so the Created feed drops the draft card without a full refresh. */
   const [localDraftEpoch, setLocalDraftEpoch] = useState(0);
 
@@ -783,6 +796,7 @@ export default function OwnProfilePostsSection({
         display_name: profile.display_name ?? post.author.display_name ?? null,
         username: profile.username ?? post.author.username ?? null,
         avatar_url: profile.avatar_url ?? post.author.avatar_url ?? null,
+        echo_preset: profile.echo_preset ?? null,
       };
     },
     [
@@ -791,6 +805,7 @@ export default function OwnProfilePostsSection({
       profile?.display_name,
       profile?.username,
       profile?.avatar_url,
+      profile?.echo_preset,
     ]
   );
 
@@ -822,6 +837,7 @@ export default function OwnProfilePostsSection({
         rsvpData={post.rsvp_data}
         slideshowHostVisible={visible && tab === "created"}
         publishedListOrigin="profile"
+        listVideoHostId={PUBLISHED_LIST_VIDEO_HOST.profileOwnCreated}
       />
     ),
     [visible, tab, authorForProfilePostCard]
@@ -853,6 +869,7 @@ export default function OwnProfilePostsSection({
         rsvpData={post.rsvp_data}
         slideshowHostVisible={visible && tab === "saved"}
         publishedListOrigin="profile"
+        listVideoHostId={PUBLISHED_LIST_VIDEO_HOST.profileOwnSaved}
       />
     ),
     [visible, tab, authorForProfilePostCard]

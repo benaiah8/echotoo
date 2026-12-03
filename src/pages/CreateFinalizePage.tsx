@@ -12,7 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import { PiWarning, PiXBold } from "react-icons/pi";
 import { useDispatch } from "react-redux";
@@ -34,7 +34,7 @@ import CreateFinalizeCaptionMetaActions, {
 import CreateFinalizeLocationSheet from "../components/create/CreateFinalizeLocationSheet";
 import CreateFinalizeScheduleSheet from "../components/create/CreateFinalizeScheduleSheet";
 import CreateFinalizeSettingsSheet from "../components/create/CreateFinalizeSettingsSheet";
-import CreateFinalizeTagsSheet from "../components/create/CreateFinalizeTagsSheet";
+import CreateFinalizePublishTagsOverlay from "../components/create/CreateFinalizePublishTagsOverlay";
 import CreateFinalizeCanvasTagsRow from "../components/create/CreateFinalizeCanvasTagsRow";
 import CreateFinalizeStructuredMetaBlocks from "../components/create/CreateFinalizeStructuredMetaBlocks";
 import {
@@ -68,6 +68,11 @@ import { shouldShowFinalizeHeroUploadOverlayPill } from "../lib/createFinalizeUp
 import PostedSuccessModal from "../components/ui/PostedSuccessModal";
 import InviteDrawer from "../components/ui/InviteDrawer";
 import { Paths, postDetailPath } from "../router/Paths";
+import { appHomePath } from "../lib/webAppRouting";
+import {
+  resolveCreateLeaveDestination,
+  withCreateReturnLocationState,
+} from "../lib/createFlowReturnLocation";
 import { getPublicShareBaseUrl } from "../lib/publicSiteUrl";
 import { shareUrl } from "../lib/shareUrl";
 import { supabase } from "../lib/supabaseClient";
@@ -97,6 +102,7 @@ import {
   reconcileActiveVideoIntoPublishMediaOrder,
   mapDraftMediaOrderToPublished,
 } from "../lib/createDraftMediaOrder";
+import { isPublishedMediaVerboseLogEnabled } from "../lib/publishedMedia/publishedMediaVerboseLog";
 import {
   isCreateFlowResumedLocalDraft,
   markCreateFlowResumedLocalDraft,
@@ -146,9 +152,12 @@ import {
   resolvePublishedVideoMediaId,
 } from "../lib/resolvePublishedVideoMediaId";
 import {
+  assertCreatePostTagsForPublish,
   clampCaption,
   CREATE_FLOW_CAPTION_MAX,
   CREATE_FLOW_LIMITS,
+  isCreatePostTagLimitError,
+  sanitizeTagsForPublish,
 } from "../lib/createFlowLimits";
 import { clampString } from "../lib/createFlowLimitUtils";
 import { ActivityType } from "../types/post";
@@ -507,12 +516,21 @@ function readInitialPostAuthor(
 
 export default function CreateFinalizePage() {
   const nav = useNavigate();
+  const location = useLocation();
   const dispatch = useDispatch();
   const authUserId = useAppSelector((s) => s.auth?.user?.id ?? null);
   const [q] = useSearchParams();
   const { removeNotice } = useCreateFlowNotices();
   /** Single final publish modal (optional warning boxes + publish / back). */
   const [publishModalOpen, setPublishModalOpen] = useState(false);
+  /** Phase 4C.1 — tag discovery before Publish ConfirmDialog. */
+  const [publishTagsOverlayOpen, setPublishTagsOverlayOpen] = useState(false);
+  /**
+   * User confirmed empty tags in the publish-time overlay — suppress the
+   * ConfirmDialog "No hashtags" soft warning for this publish attempt.
+   */
+  const [confirmedEmptyTagsFromOverlay, setConfirmedEmptyTagsFromOverlay] =
+    useState(false);
   /** Temporary field nudges after publish-warning modal Back (keys match {@link getFinalizePublishWarnings}). */
   const [highlightedPublishWarningKeys, setHighlightedPublishWarningKeys] =
     useState<Set<FinalizePublishWarningKey>>(() => new Set());
@@ -863,6 +881,13 @@ export default function CreateFinalizePage() {
   );
 
   const [tags, setTags] = useState<string[]>(() => initialDraft.tags);
+  /**
+   * Published/bootstrap tags at edit open — grandfather over-limit sets on republish.
+   * Create mode: null. Never rewritten from autosave (avoids shrinking the baseline).
+   */
+  const editBaselineTagsRef = useRef<string[] | null>(
+    isEditMode ? sanitizeTagsForPublish(initialDraft.tags) : null
+  );
   const [visibility, setVisibility] = useState<VisibilityCtl>(
     () => initialDraft.visibility,
   );
@@ -915,7 +940,6 @@ export default function CreateFinalizePage() {
 
   const [scheduleSheetOpen, setScheduleSheetOpen] = useState(false);
   const [locationSheetOpen, setLocationSheetOpen] = useState(false);
-  const [tagsSheetOpen, setTagsSheetOpen] = useState(false);
   const [settingsSheetOpen, setSettingsSheetOpen] = useState(false);
   /** Star deep-link only — advisory highlight on Settings Ratings section. */
   const [settingsHighlightRatings, setSettingsHighlightRatings] =
@@ -925,10 +949,7 @@ export default function CreateFinalizePage() {
   > | null>(null);
 
   const anyFinalizeSheetOpen =
-    scheduleSheetOpen ||
-    locationSheetOpen ||
-    tagsSheetOpen ||
-    settingsSheetOpen;
+    scheduleSheetOpen || locationSheetOpen || settingsSheetOpen;
 
   const clearSettingsRatingsHighlight = useCallback(() => {
     if (settingsRatingsHighlightTimerRef.current) {
@@ -1239,7 +1260,6 @@ export default function CreateFinalizePage() {
       dismissSectionComposeForMeta();
       setScheduleSheetOpen(false);
       setLocationSheetOpen(false);
-      setTagsSheetOpen(false);
       if (opts?.highlightRatings) {
         if (settingsRatingsHighlightTimerRef.current) {
           clearTimeout(settingsRatingsHighlightTimerRef.current);
@@ -1260,7 +1280,6 @@ export default function CreateFinalizePage() {
   const openDateSheetDirect = useCallback(() => {
     dismissSectionComposeForMeta();
     setLocationSheetOpen(false);
-    setTagsSheetOpen(false);
     closeSettingsSheet();
     setScheduleSheetOpen(true);
   }, [closeSettingsSheet, dismissSectionComposeForMeta]);
@@ -1281,10 +1300,14 @@ export default function CreateFinalizePage() {
       params.set("type", type);
       nav(
         { pathname: Paths.createFinalize, search: params.toString() },
-        { replace: true },
+        {
+          replace: true,
+          // Keep createReturnLocation across in-flow type URL replaces.
+          state: withCreateReturnLocationState(location.state),
+        },
       );
     },
-    [nav, q],
+    [location.state, nav, q],
   );
 
   const didSyncCreateTypeUrlRef = useRef(false);
@@ -1459,18 +1482,8 @@ export default function CreateFinalizePage() {
   const openLocationEditor = useCallback(() => {
     dismissSectionComposeForMeta();
     setScheduleSheetOpen(false);
-    setTagsSheetOpen(false);
     closeSettingsSheet();
     setLocationSheetOpen(true);
-  }, [closeSettingsSheet, dismissSectionComposeForMeta]);
-
-  /** Shared Tags sheet open — footer hash pill and canvas hashtag row. */
-  const openTagsSheet = useCallback(() => {
-    dismissSectionComposeForMeta();
-    setScheduleSheetOpen(false);
-    setLocationSheetOpen(false);
-    closeSettingsSheet();
-    setTagsSheetOpen(true);
   }, [closeSettingsSheet, dismissSectionComposeForMeta]);
 
   /** Confirmation secondary: dismiss confirm, then open existing Date/Location editor. */
@@ -1489,7 +1502,6 @@ export default function CreateFinalizePage() {
   const dismissTopCreateFinalizeOverlay = useCallback(() => {
     setScheduleSheetOpen(false);
     setLocationSheetOpen(false);
-    setTagsSheetOpen(false);
     closeSettingsSheet();
   }, [closeSettingsSheet]);
 
@@ -1698,7 +1710,8 @@ export default function CreateFinalizePage() {
     setMetadataRemoveConfirm("date");
   }, [createPostType, isEditMode, requestEventToPlaceConfirm]);
 
-  const missingHashtags = tags.length === 0;
+  const missingHashtags =
+    tags.length === 0 && !confirmedEmptyTagsFromOverlay;
   const slot0Location = draftActivitiesState[0]?.location ?? "";
   const slot0LocationUrl = draftActivitiesState[0]?.locationUrl ?? "";
   const hasV4Location = hasV4VisibleLocation(slot0Location, slot0LocationUrl);
@@ -1729,6 +1742,8 @@ export default function CreateFinalizePage() {
     slot0LocationUrl,
   ]);
 
+  const captionHasText = caption.trim().length > 0;
+
   const captionMetaActionsProps = useMemo(
     () => ({
       skipSectionBlurRef,
@@ -1743,8 +1758,10 @@ export default function CreateFinalizePage() {
       highlightLocationPill: highlightedPublishWarningKeys.has("location"),
       ratingEnabled,
       onRatingsClick: () => openSettingsSheet({ highlightRatings: true }),
+      captionHasText,
     }),
     [
+      captionHasText,
       handleBeforeDetailOpen,
       hasSchedule,
       hasV4Location,
@@ -1780,7 +1797,6 @@ export default function CreateFinalizePage() {
     setHighlightedPublishWarningKeys(keys);
     if (keys.has("hashtags")) {
       closeSettingsSheet();
-      setTagsSheetOpen(true);
     }
     if (publishWarningHighlightTimerRef.current) {
       clearTimeout(publishWarningHighlightTimerRef.current);
@@ -2294,7 +2310,14 @@ export default function CreateFinalizePage() {
     rating_enabled: ratingEnabled,
   };
 
-  /** Opens confirm modal, or runs validation / upload gate first. */
+  /** After hard gates: open publish-time tag overlay (not ConfirmDialog yet). */
+  const openPublishTagsOverlay = useCallback(() => {
+    setConfirmedEmptyTagsFromOverlay(false);
+    setPublishModalUgcInline(false);
+    setPublishTagsOverlayOpen(true);
+  }, []);
+
+  /** Opens tag overlay after validation / upload gates (ConfirmDialog is next). */
   const requestPublish = () => {
     if (hasPendingUploads) {
       toast.error("Media is still uploading. Please wait before continuing.");
@@ -2323,8 +2346,7 @@ export default function CreateFinalizePage() {
         return;
       }
     }
-    setPublishModalUgcInline(false);
-    setPublishModalOpen(true);
+    openPublishTagsOverlay();
   };
 
   const requestPublishRef = useRef(requestPublish);
@@ -2335,7 +2357,13 @@ export default function CreateFinalizePage() {
     if (!isEditMode) return;
     const onRequestPublish = () => {
       if (publishing || publishInFlightRef.current) return;
-      if (publishModalOpen || publishedTypeConversionKind != null) return;
+      if (
+        publishModalOpen ||
+        publishTagsOverlayOpen ||
+        publishedTypeConversionKind != null
+      ) {
+        return;
+      }
       requestPublishRef.current();
     };
     window.addEventListener(
@@ -2348,7 +2376,13 @@ export default function CreateFinalizePage() {
         onRequestPublish,
       );
     };
-  }, [isEditMode, publishModalOpen, publishedTypeConversionKind, publishing]);
+  }, [
+    isEditMode,
+    publishModalOpen,
+    publishTagsOverlayOpen,
+    publishedTypeConversionKind,
+    publishing,
+  ]);
 
   const handlePublishedTypeConversionCancel = () => {
     publishedTypeConversionIntentRef.current = null;
@@ -2365,9 +2399,33 @@ export default function CreateFinalizePage() {
     } else {
       setRsvpEnabled(false);
     }
+    openPublishTagsOverlay();
+  };
+
+  const handlePublishTagsOverlayDismiss = useCallback(() => {
+    setPublishTagsOverlayOpen(false);
+  }, []);
+
+  const openPublishConfirmAfterTags = useCallback(() => {
+    setPublishTagsOverlayOpen(false);
     setPublishModalUgcInline(false);
     setPublishModalOpen(true);
-  };
+  }, []);
+
+  const handlePublishTagsContinue = useCallback(
+    (nextTags: string[]) => {
+      setTags(nextTags);
+      setConfirmedEmptyTagsFromOverlay(false);
+      openPublishConfirmAfterTags();
+    },
+    [openPublishConfirmAfterTags],
+  );
+
+  const handlePublishTagsWithoutConfirm = useCallback(() => {
+    setTags([]);
+    setConfirmedEmptyTagsFromOverlay(true);
+    openPublishConfirmAfterTags();
+  }, [openPublishConfirmAfterTags]);
 
   const handleFinalizePublish = async () => {
     if (publishing || publishInFlightRef.current) return;
@@ -2529,7 +2587,7 @@ export default function CreateFinalizePage() {
           mediaOrder,
           activeVideoLocalId: activeVideoPresent ? activeVideoLocalId : null,
         });
-        if (import.meta.env.DEV) {
+        if (isPublishedMediaVerboseLogEnabled()) {
           console.log("[echotoo published media] publish-order", {
             draftKinds: publishOrderReconcile.draftKinds,
             activeVideoPresent,
@@ -2823,6 +2881,13 @@ export default function CreateFinalizePage() {
         }
       }
 
+      // Tag product limit (create ≤4; edit grandfather via baseline). Surfaces toast on throw.
+      assertCreatePostTagsForPublish({
+        tags,
+        isEditMode,
+        baselineTags: editBaselineTagsRef.current,
+      });
+
       const { post } = await executeCreateFlowPublish({
         postType: publishPostType,
         caption: captionSafe,
@@ -2838,6 +2903,7 @@ export default function CreateFinalizePage() {
         recurrenceDays: stripEventScheduleForNewPlace ? [] : recurrenceDays,
         activities: publishActivities,
         isEditMode,
+        editBaselineTags: editBaselineTagsRef.current,
         editPostId: isEditMode ? editData.postId : undefined,
         isAdminEdit: isEditMode && editData?.isAdminEdit === true,
         authorUserId: editData?.authorUserId,
@@ -2928,6 +2994,12 @@ export default function CreateFinalizePage() {
       });
       if (isUgcTextPolicyError(e)) {
         setPublishModalUgcInline(true);
+      } else if (isCreatePostTagLimitError(e)) {
+        toast.error(
+          e instanceof Error && e.message.trim()
+            ? e.message
+            : "Too many tags for this post."
+        );
       } else if (
         isPublishedVideoMediaIdRequiredError(e) ||
         isPublishedVideoOrderRequiredError(e)
@@ -3005,9 +3077,23 @@ export default function CreateFinalizePage() {
       flushSync(() => {
         setIsExiting(true);
       });
-      nav(Paths.home);
+      // Edit leave destination unchanged (Home). New-post returns to captured origin.
+      if (isEditMode) {
+        nav(appHomePath());
+        return;
+      }
+      const dest = resolveCreateLeaveDestination(location.state);
+      // replace: avoid Back reopening an abandoned composer after X / Save / Discard.
+      nav(
+        {
+          pathname: dest.pathname,
+          search: dest.search,
+          hash: dest.hash,
+        },
+        { replace: true },
+      );
     });
-  }, [nav]);
+  }, [isEditMode, location.state, nav]);
 
   /** Empty composer only — hide bottom exit once leave would confirm. */
   const [showEmptyComposerExit, setShowEmptyComposerExit] = useState(
@@ -3095,15 +3181,14 @@ export default function CreateFinalizePage() {
           locationUrl={slot0LocationUrl}
           onCommit={commitSlot0Location}
         />
-        <CreateFinalizeTagsSheet
-          open={tagsSheetOpen}
-          onClose={() => setTagsSheetOpen(false)}
+        <CreateFinalizePublishTagsOverlay
+          open={publishTagsOverlayOpen}
+          isEditMode={isEditMode}
           tags={tags}
-          advisoryHighlight={highlightedPublishWarningKeys.has("hashtags")}
-          onCommit={(next) => {
-            setTags(next);
-            setTagsSheetOpen(false);
-          }}
+          editBaselineTags={editBaselineTagsRef.current}
+          onDismiss={handlePublishTagsOverlayDismiss}
+          onContinueWithTags={handlePublishTagsContinue}
+          onConfirmPublishWithoutTags={handlePublishTagsWithoutConfirm}
         />
         <CreateFinalizeSettingsSheet
           open={settingsSheetOpen}
@@ -3185,10 +3270,7 @@ export default function CreateFinalizePage() {
                           setMetadataRemoveConfirm("location")
                         }
                       />
-                      <CreateFinalizeCanvasTagsRow
-                        tags={tags}
-                        onClick={openTagsSheet}
-                      />
+                      <CreateFinalizeCanvasTagsRow tags={tags} />
                     </div>
                     <CreateFinalizeAddSectionTrigger
                       sectionCount={v4SectionCount}
@@ -3293,16 +3375,10 @@ export default function CreateFinalizePage() {
               />
               <CreateFinalizeMetadataRow
                 {...bottomToolbarHistoryProps}
-                hasTags={tags.length > 0}
-                onTagsClick={openTagsSheet}
-                tagsSheetOpen={tagsSheetOpen}
                 onSettingsClick={() => {
                   openSettingsSheet();
                 }}
                 settingsSheetOpen={settingsSheetOpen}
-                highlightTagsPill={highlightedPublishWarningKeys.has(
-                  "hashtags",
-                )}
                 trailingAction={emptyComposerExitButton}
               />
             </div>

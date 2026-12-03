@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { lazy, Suspense, useState, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import {
@@ -10,14 +10,10 @@ import {
   PiMegaphone,
   PiPushPin,
   PiPushPinSlash,
+  PiSlidersHorizontal,
 } from "react-icons/pi";
 import toast from "react-hot-toast";
 import { deletePost } from "../../api/services/posts";
-import {
-  adminDeletePost,
-  adminGetPostForEdit,
-  invalidateCachesAfterPostDelete,
-} from "../../api/services/adminPosts";
 import { discardAllDrafts, isDraftPostId } from "../../lib/drafts";
 import { emitPostDeleted } from "../../lib/postEvents";
 import type { PublishedPostMediaRow } from "../../lib/publishedMedia";
@@ -31,10 +27,14 @@ import {
 } from "../../lib/editPostBootstrap";
 import { ENABLE_ADMIN_CAMPAIGN_PUSH_UI } from "../../lib/featureFlags";
 import { useIsReportReviewer } from "../../hooks/useIsReportReviewer";
-import AdminAssignPostDialog from "../admin/AdminAssignPostDialog";
-import AdminCampaignPushDialog from "../admin/AdminCampaignPushDialog";
 import ConfirmDialog from "./ConfirmDialog";
-import { setPostSocialDiscoveryBoost } from "../../api/services/adminSocialDiscovery";
+
+const AdminAssignPostDialog = __ECHOTOO_INTERNAL_TOOLS__
+  ? lazy(() => import("../admin/AdminAssignPostDialog"))
+  : null;
+const AdminCampaignPushDialog = __ECHOTOO_INTERNAL_TOOLS__
+  ? lazy(() => import("../admin/AdminCampaignPushDialog"))
+  : null;
 
 interface PostMenuProps {
   postId: string;
@@ -50,6 +50,12 @@ interface PostMenuProps {
   isOwner?: boolean;
   /** Non-owner: parent opens in-app report flow */
   onRequestReport?: () => void;
+  /**
+   * Interest Discovery: parent opens post-tag preference overlay.
+   * Parent gates on auth + HOME_INTEREST_PREFS_BACKEND_ENABLED + post tags.
+   */
+  showInterestPreferences?: boolean;
+  onRequestInterestPreferences?: () => void;
   /** Return path after admin edit republish (defaults to current pathname). */
   editReturnPath?: string;
   /** Overlay detail restore state for admin edit republish. */
@@ -76,6 +82,8 @@ export default function PostMenu({
   isDraft = false,
   isOwner = true,
   onRequestReport,
+  showInterestPreferences = false,
+  onRequestInterestPreferences,
   editReturnPath,
   editReturnState,
   dropdownZClassName = "z-[100]",
@@ -105,12 +113,16 @@ export default function PostMenu({
   }, [socialDiscoveryBoostedAt]);
 
   const showAssignAction =
-    isReportReviewer && !isDraft && !isDraftPostId(postId);
+    __ECHOTOO_INTERNAL_TOOLS__ &&
+    isReportReviewer &&
+    !isDraft &&
+    !isDraftPostId(postId);
 
   const resolvedPostType =
     postType === "hangout" || postType === "experience" ? postType : undefined;
 
   const showSocialDiscoveryBoostAction =
+    __ECHOTOO_INTERNAL_TOOLS__ &&
     isReportReviewer &&
     !isDraft &&
     !isDraftPostId(postId) &&
@@ -121,6 +133,7 @@ export default function PostMenu({
   );
 
   const showCampaignAction =
+    __ECHOTOO_INTERNAL_TOOLS__ &&
     ENABLE_ADMIN_CAMPAIGN_PUSH_UI &&
     isReportReviewer &&
     !isDraft &&
@@ -129,7 +142,11 @@ export default function PostMenu({
     Boolean(resolvedPostType);
 
   const showAdminDeleteAction =
-    isReportReviewer && !isOwner && !isDraft && !isDraftPostId(postId);
+    __ECHOTOO_INTERNAL_TOOLS__ &&
+    isReportReviewer &&
+    !isOwner &&
+    !isDraft &&
+    !isDraftPostId(postId);
 
   const showAdminEditAction = showAdminDeleteAction;
 
@@ -206,6 +223,9 @@ export default function PostMenu({
       nextEnabled ? "Prioritizing for social discovery…" : "Removing social priority…"
     );
     try {
+      const { setPostSocialDiscoveryBoost } = await import(
+        "../../api/services/adminSocialDiscovery"
+      );
       const result = await setPostSocialDiscoveryBoost(postId, nextEnabled);
       setBoostedAt(result.socialDiscoveryBoostedAt);
       toast.dismiss(loadingToast);
@@ -231,6 +251,7 @@ export default function PostMenu({
     setIsAdminEditLoading(true);
     const loadingToast = toast.loading("Loading post for edit…");
     try {
+      const { adminGetPostForEdit } = await import("../../api/services/adminPosts");
       const { post, activities, mediaOrder, postMedia } =
         await adminGetPostForEdit(postId);
       const editData = buildAdminEditPostData(
@@ -270,6 +291,8 @@ export default function PostMenu({
       }
 
       if (deleteMode === "admin") {
+        const { adminDeletePost, invalidateCachesAfterPostDelete } =
+          await import("../../api/services/adminPosts");
         const result = await adminDeletePost(postId);
         if (!result.deleted) {
           toast("Post was not deleted.");
@@ -370,6 +393,20 @@ export default function PostMenu({
                 Report
               </button>
             )}
+            {showInterestPreferences && onRequestInterestPreferences ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsOpen(false);
+                  onRequestInterestPreferences();
+                }}
+                className={menuItemClass}
+                data-post-menu-interest-preferences="true"
+              >
+                <PiSlidersHorizontal size={16} />
+                Update my interests
+              </button>
+            ) : null}
             {showAssignAction ? (
               <button onClick={handleAssign} className={menuItemClass}>
                 <PiUserSwitch size={16} />
@@ -435,22 +472,26 @@ export default function PostMenu({
         isLoading={isDeleting}
       />
 
-      {showAssignAction ? (
-        <AdminAssignPostDialog
-          open={showAssignDialog}
-          onClose={() => setShowAssignDialog(false)}
-          postId={postId}
-          currentAuthorId={currentAuthorId}
-        />
+      {AdminAssignPostDialog && showAssignDialog ? (
+        <Suspense fallback={null}>
+          <AdminAssignPostDialog
+            open={showAssignDialog}
+            onClose={() => setShowAssignDialog(false)}
+            postId={postId}
+            currentAuthorId={currentAuthorId}
+          />
+        </Suspense>
       ) : null}
-      {showCampaignAction && resolvedPostType ? (
-        <AdminCampaignPushDialog
-          open={showCampaignDialog}
-          onClose={() => setShowCampaignDialog(false)}
-          postId={postId}
-          postType={resolvedPostType}
-          postCaption={postCaption}
-        />
+      {AdminCampaignPushDialog && showCampaignDialog && resolvedPostType ? (
+        <Suspense fallback={null}>
+          <AdminCampaignPushDialog
+            open={showCampaignDialog}
+            onClose={() => setShowCampaignDialog(false)}
+            postId={postId}
+            postType={resolvedPostType}
+            postCaption={postCaption}
+          />
+        </Suspense>
       ) : null}
     </div>
   );

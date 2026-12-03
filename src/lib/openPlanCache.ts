@@ -3,7 +3,10 @@ import type {
   OpenPlanIncomingRequestsPage,
   OpenPlanOpportunity,
 } from "./people/types";
-import { persistOpenPlanOwnState } from "./socialActionPersistCache";
+import {
+  persistOpenPlanOwnState,
+  persistOpenPlanOwnStatesBatch,
+} from "./socialActionPersistCache";
 
 /** Soft-stale for own Open Plan UI: still readable; SWR should refresh. */
 export const OPEN_PLAN_OWN_SOFT_STALE_MS = 120_000;
@@ -45,14 +48,61 @@ function emitOpenPlanCacheChanged(): void {
   }
 }
 
+/**
+ * Phase 3B.1: coalesce per-ID persist+emit during sync bulk hydration.
+ * Nested scopes are supported; flush runs when depth returns to 0.
+ * User mutations outside a batch still notify/persist immediately.
+ */
+let openPlanOwnBatchDepth = 0;
+let openPlanOwnBatchDirty = false;
+const openPlanOwnBatchPersist = new Map<
+  string,
+  { userId: string; postId: string; active: boolean }
+>();
+
+function flushOpenPlanOwnCacheBatch(): void {
+  if (openPlanOwnBatchPersist.size > 0) {
+    const byUser = new Map<
+      string,
+      Array<{ postId: string; active: boolean }>
+    >();
+    for (const entry of openPlanOwnBatchPersist.values()) {
+      const list = byUser.get(entry.userId);
+      if (list) list.push({ postId: entry.postId, active: entry.active });
+      else byUser.set(entry.userId, [{ postId: entry.postId, active: entry.active }]);
+    }
+    openPlanOwnBatchPersist.clear();
+    for (const [userId, entries] of byUser) {
+      persistOpenPlanOwnStatesBatch(userId, entries);
+    }
+  }
+  if (openPlanOwnBatchDirty) {
+    openPlanOwnBatchDirty = false;
+    emitOpenPlanCacheChanged();
+  }
+}
+
+/** Run `fn` with coalesced own-cache persist + single subscriber notify. */
+export function runOpenPlanOwnCacheBatch<T>(fn: () => T): T {
+  openPlanOwnBatchDepth += 1;
+  try {
+    return fn();
+  } finally {
+    openPlanOwnBatchDepth -= 1;
+    if (openPlanOwnBatchDepth === 0) {
+      flushOpenPlanOwnCacheBatch();
+    }
+  }
+}
+
 /** Per-viewer own Open Plan for one source post. */
 export function openPlanOwnCacheKey(userId: string, postId: string): string {
   return `open_plan_own:${userId}:${postId}`;
 }
 
 /** First-page Open Plans browse cache for one viewer. */
-export function openPlanDeckCacheKey(userId: string): string {
-  return `open_plan_deck:${userId}:mixed:0`;
+export function openPlanDeckCacheKey(userId: string, filterKey = ""): string {
+  return `open_plan_deck:${userId}:mixed:0${filterKey}`;
 }
 
 /** First-page creator incoming Open Plan requests cache. */
@@ -90,10 +140,21 @@ export function setCachedOpenPlanOwn(
   postId: string,
   value: OpenPlanOpportunity | null
 ): void {
-  ownCache.set(openPlanOwnCacheKey(userId, postId), {
+  const key = openPlanOwnCacheKey(userId, postId);
+  ownCache.set(key, {
     ts: Date.now(),
     value,
   });
+  if (openPlanOwnBatchDepth > 0) {
+    // In-memory is authoritative now; coalesce disk + notify at batch end.
+    openPlanOwnBatchPersist.set(key, {
+      userId,
+      postId,
+      active: value != null,
+    });
+    openPlanOwnBatchDirty = true;
+    return;
+  }
   persistOpenPlanOwnState(userId, postId, value != null);
   emitOpenPlanCacheChanged();
 }
@@ -108,7 +169,19 @@ export function setCachedOpenPlanOwnFromPersist(
     ts: Date.now(),
     value,
   });
+  if (openPlanOwnBatchDepth > 0) {
+    openPlanOwnBatchDirty = true;
+    return;
+  }
   emitOpenPlanCacheChanged();
+}
+
+/** Test helper — clears own map + batch latch (not deck/incoming). */
+export function __resetOpenPlanOwnCacheForTests(): void {
+  ownCache.clear();
+  openPlanOwnBatchDepth = 0;
+  openPlanOwnBatchDirty = false;
+  openPlanOwnBatchPersist.clear();
 }
 
 export function invalidateOpenPlanOwnForPost(postId: string): void {
@@ -119,8 +192,11 @@ export function invalidateOpenPlanOwnForPost(postId: string): void {
   emitOpenPlanCacheChanged();
 }
 
-function readDeckCacheEntry(userId: string): DeckCacheEntry | undefined {
-  const key = openPlanDeckCacheKey(userId);
+function readDeckCacheEntry(
+  userId: string,
+  filterKey = ""
+): DeckCacheEntry | undefined {
+  const key = openPlanDeckCacheKey(userId, filterKey);
   const entry = deckCache.get(key);
   if (!entry) return undefined;
   if (Date.now() - entry.ts >= TTL_MS) {
@@ -144,26 +220,34 @@ function readIncomingCacheEntry(
 }
 
 export function getCachedOpenPlanDeck(
-  userId: string
+  userId: string,
+  filterKey = ""
 ): OpenPlanCandidatesPage | undefined {
-  return readDeckCacheEntry(userId)?.value;
+  return readDeckCacheEntry(userId, filterKey)?.value;
 }
 
-export function getOpenPlanDeckFetchedAt(userId: string): number | undefined {
-  return readDeckCacheEntry(userId)?.ts;
+export function getOpenPlanDeckFetchedAt(
+  userId: string,
+  filterKey = ""
+): number | undefined {
+  return readDeckCacheEntry(userId, filterKey)?.ts;
 }
 
-export function isOpenPlanDeckSoftStale(userId: string): boolean {
-  const fetchedAt = getOpenPlanDeckFetchedAt(userId);
+export function isOpenPlanDeckSoftStale(
+  userId: string,
+  filterKey = ""
+): boolean {
+  const fetchedAt = getOpenPlanDeckFetchedAt(userId, filterKey);
   if (fetchedAt == null) return true;
   return Date.now() - fetchedAt >= OPEN_PLAN_DECK_SOFT_STALE_MS;
 }
 
 export function setCachedOpenPlanDeck(
   userId: string,
-  value: OpenPlanCandidatesPage
+  value: OpenPlanCandidatesPage,
+  filterKey = ""
 ): void {
-  deckCache.set(openPlanDeckCacheKey(userId), {
+  deckCache.set(openPlanDeckCacheKey(userId, filterKey), {
     ts: Date.now(),
     value,
   });
@@ -171,7 +255,10 @@ export function setCachedOpenPlanDeck(
 }
 
 export function invalidateOpenPlanDeck(userId: string): void {
-  deckCache.delete(openPlanDeckCacheKey(userId));
+  const prefix = openPlanDeckCacheKey(userId);
+  for (const key of Array.from(deckCache.keys())) {
+    if (key === prefix || key.startsWith(`${prefix}:`)) deckCache.delete(key);
+  }
   emitOpenPlanCacheChanged();
 }
 

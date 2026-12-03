@@ -182,6 +182,7 @@ export default function AddPeoplePicker({
         id: row.user_id,
         displayName: personLabel(row),
         avatarUrl: row.avatar_url,
+        echoPreset: row.echo_preset ?? null,
       })),
     [results]
   );
@@ -195,6 +196,7 @@ export default function AddPeoplePicker({
           id: p.user_id,
           displayName: personLabel(p),
           avatarUrl: p.avatar_url,
+          echoPreset: p.echo_preset ?? null,
         })),
     [selectedIds, selectedById]
   );

@@ -523,10 +523,15 @@ const AuthModal = () => {
       }
 
       if (canUseNativeGoogleSignInIOS()) {
+        let nativeLoginSucceeded = false;
         try {
           dbg("Google:native_ios_start", {});
+          logGoogleAuth("login_started", { platform: "ios" });
           markProfileDefaultsLoginPending();
           const idToken = await signInWithGoogleNativeIOS();
+          nativeLoginSucceeded = true;
+          logGoogleAuth("native_login_succeeded", { platform: "ios" });
+          logGoogleAuth("supabase_exchange_started", { platform: "ios" });
           const { error: nativeError } = await supabase.auth.signInWithIdToken({
             provider: "google",
             token: idToken,
@@ -535,6 +540,16 @@ const AuthModal = () => {
             ok: !nativeError,
             error: nativeError?.message,
           });
+          logGoogleAuth(
+            nativeError
+              ? "supabase_exchange_failed"
+              : "supabase_exchange_succeeded",
+            {
+              platform: "ios",
+              ok: !nativeError,
+              ...extractGoogleAuthSafeErrorFields(nativeError, false),
+            },
+          );
           if (nativeError) throw nativeError;
 
           const {
@@ -544,19 +559,31 @@ const AuthModal = () => {
           if (postUid) {
             invalidateProfileByUserIdCache(postUid);
           }
+          logGoogleAuth("session_established", {
+            platform: "ios",
+            session_established: Boolean(postUid),
+          });
 
           setLoading(false);
           return;
         } catch (nativeErr: unknown) {
-          if (isGoogleNativeSignInUserCancel(nativeErr)) {
+          const classifiedCancel = isGoogleNativeSignInUserCancel(nativeErr);
+          if (classifiedCancel) {
             dbg("Google:native_ios_canceled", {});
+            logGoogleAuth("native_login_cancelled", {
+              platform: "ios",
+              ...extractGoogleAuthSafeErrorFields(nativeErr, true),
+            });
             setLoading(false);
             return;
           }
-          console.warn(
-            "[AuthModal] Native Google sign-in (iOS) failed, falling back to OAuth:",
-            nativeErr
-          );
+          if (!nativeLoginSucceeded) {
+            logGoogleAuth("native_login_failed", {
+              platform: "ios",
+              ...extractGoogleAuthSafeErrorFields(nativeErr, false),
+            });
+          }
+          logGoogleAuth("oauth_fallback_started", { platform: "ios" });
         }
       }
 

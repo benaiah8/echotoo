@@ -30,8 +30,8 @@ function appearanceKeyFor<T extends DiscoverGroupableOpportunity>(
 
 /**
  * Pack remaining opportunities into appearances (≤ max per appearance).
- * Pulls later same-person rows into the open appearance (preserving relative order)
- * so other people separate subsequent appearances when present.
+ * Only consecutive same-person rows are grouped. A later row from the same
+ * person stays later, so a creator-rotated stream stays spread at card level.
  */
 function packAppearances<T extends DiscoverGroupableOpportunity>(
   remaining: T[],
@@ -45,13 +45,12 @@ function packAppearances<T extends DiscoverGroupableOpportunity>(
     const personKey = pairUpPersonKey(first);
     const opportunities: T[] = [first];
 
-    let i = 0;
-    while (opportunities.length < maxPerAppearance && i < pool.length) {
-      if (pairUpPersonKey(pool[i]!) === personKey) {
-        opportunities.push(pool.splice(i, 1)[0]!);
-      } else {
-        i += 1;
-      }
+    while (
+      opportunities.length < maxPerAppearance &&
+      pool.length > 0 &&
+      pairUpPersonKey(pool[0]!) === personKey
+    ) {
+      opportunities.push(pool.shift()!);
     }
 
     out.push({

@@ -7,9 +7,9 @@ function read(rel: string) {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
 
-describe("ENABLE_POST_LIKES pause", () => {
-  it("defaults to false (post likes hidden)", () => {
-    expect(ENABLE_POST_LIKES).toBe(false);
+describe("ENABLE_POST_LIKES restore", () => {
+  it("defaults to true (post likes visible on feed + detail)", () => {
+    expect(ENABLE_POST_LIKES).toBe(true);
   });
 
   it("StickyPostActions gates LikeButton on ENABLE_POST_LIKES", () => {
@@ -27,10 +27,15 @@ describe("ENABLE_POST_LIKES pause", () => {
     expect(body).toContain("data-sticky-post-actions");
   });
 
-  it("feed PostActions has no LikeButton; CommentLikeButton stays separate", () => {
+  it("feed PostActions mounts LikeButton behind the same flag; CommentLikeButton stays separate", () => {
     const actions = read("src/components/ui/PostActions.tsx");
     const comment = read("src/components/ui/Comment.tsx");
-    expect(actions).not.toContain("LikeButton");
+    expect(actions).toContain(
+      'import { ENABLE_POST_LIKES } from "../../lib/featureFlags"',
+    );
+    expect(actions).toContain("ENABLE_POST_LIKES ? (");
+    expect(actions).toContain("<LikeButton");
+    expect(actions).toContain("effective_like_count");
     expect(comment).toContain("CommentLikeButton");
   });
 

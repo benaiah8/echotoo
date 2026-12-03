@@ -12,19 +12,23 @@ function read(rel: string): string {
 }
 
 describe("Groups source-unavailable Yours card", () => {
-  it("slide suppresses See post / caption / schedule when source_unavailable", () => {
-    const slide = read("components/people/PeopleGroupUpCandidateSlide.tsx");
-    expect(slide).toContain("source_unavailable");
-    expect(slide).toContain("sourceGone ? null");
-    expect(slide).toContain("sourceGone ? undefined : onSeePost");
-    expect(slide).toContain("groupUpDeckRowId");
+  it("deck skips unavailable source chrome before See post", () => {
+    const body = read("pages/people/GroupUpDeckBody.tsx");
+    expect(body).toContain("source_unavailable");
+    expect(body).toContain("if (row.source_unavailable) return { label: null, kind: null }");
+    expect(body).toContain("canOpenGroupSourcePost");
   });
 
   it("deck body skips published media fetch for unavailable source", () => {
     const body = read("pages/people/GroupUpDeckBody.tsx");
     expect(body).toContain("source_unavailable");
     expect(body).toContain("canOpenGroupSourcePost");
-    expect(body).toContain("EMPTY_GROUP_MEDIA");
+    const seeAt = body.indexOf("const handleSeePostFor");
+    const see = body.slice(seeAt, seeAt + 1600);
+    expect(see.indexOf("canOpenGroupSourcePost")).toBeGreaterThan(-1);
+    expect(see.indexOf("ensurePublishedMediaCacheForDetailHandoff")).toBeGreaterThan(
+      see.indexOf("canOpenGroupSourcePost")
+    );
     expect(body).toContain("handleOpenGroup");
     expect(body).toContain("messagesConversationPath(current.conversation_id)");
   });
@@ -35,11 +39,10 @@ describe("Groups source-unavailable Yours card", () => {
     expect(open).toContain("if (row.source_unavailable === true) return false");
   });
 
-  it("presentation still reserves fixed source chrome height", () => {
-    const presentation = read(
-      "components/people/PeopleGroupUpCandidatePresentation.tsx"
-    );
-    expect(presentation).toContain("PEOPLE_MINE_SOURCE_CHROME_H_PX");
-    expect(presentation).toContain("data-people-duo-source-reserve");
+  it("live Group card does not reserve the retired portrait chrome", () => {
+    const card = read("components/people/PeopleGroupUpFeedCard.tsx");
+    expect(card).toContain('data-people-group-up-feed-card="true"');
+    expect(card).not.toContain("PEOPLE_MINE_SOURCE_CHROME_H_PX");
+    expect(card).not.toContain("data-people-duo-source-reserve");
   });
 });

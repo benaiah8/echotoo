@@ -39,8 +39,10 @@ describe("homeTour wiring", () => {
     const topBar = read("src/components/HomeTopBar.tsx");
     const idx = topBar.indexOf('data-tour-target="home-filter-trigger"');
     expect(idx).toBeGreaterThan(-1);
-    const nearby = topBar.slice(idx - 80, idx + 200);
+    const nearby = topBar.slice(idx - 120, idx + 900);
     expect(nearby).toContain('aria-label="Open filters"');
-    expect(nearby).toContain("onToggleFilters");
+    expect(nearby).toContain("onFilterTriggerClick");
+    const click = topBar.indexOf("const onFilterTriggerClick");
+    expect(topBar.slice(click, click + 1200)).toContain("onToggleFilters()");
   });
 });

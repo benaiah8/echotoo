@@ -14,6 +14,7 @@ import {
   evaluatePublishedListVideoVisibilityPolicy,
   getPublishedListVideoOwnerId,
   peekPublishedVideoFeedDetailHandoff,
+  registerPublishedListVideoHost,
   requestPublishedListVideoOwnership,
   resolvePublishedVideoHandoffLatchUi,
   resolvePublishedVideoHandoffPlayMute,
@@ -341,9 +342,12 @@ function createHandoffPlayerHarness(mediaKey = "video:a") {
   };
 }
 
+const TEST_HOST = "test-host";
+
 beforeEach(() => {
   __resetPublishedVideoFeedDetailHandoffForTests();
   __resetPublishedListVideoCoordinatorForTests();
+  registerPublishedListVideoHost(TEST_HOST);
 });
 
 describe("PASS 3G — Feed → Detail restoration", () => {
@@ -678,12 +682,14 @@ describe("PASS 3G — list ownership, scrub, gestures, mixed media", () => {
     let feedRevoked = false;
     requestPublishedListVideoOwnership({
       ownerId: "feed:post-1",
+      hostId: TEST_HOST,
       onRevoke: () => {
         feedRevoked = true;
       },
     });
     requestPublishedListVideoOwnership({
       ownerId: "profile:post-1",
+      hostId: TEST_HOST,
       onRevoke: () => {},
     });
     expect(feedRevoked).toBe(true);
@@ -701,7 +707,9 @@ describe("PASS 3G — list ownership, scrub, gestures, mixed media", () => {
     expect(hiddenUnderDetail.autoplayEligible).toBe(false);
 
     const carousel = read("src/components/detail/PublishedMediaCarousel.tsx");
-    expect(carousel).toContain("isActive={i === index && !fullscreenOpen}");
+    expect(carousel).toMatch(
+      /isActive=\{\s*i === index && !fullscreenOpen && !obscuredByOverlay\s*\}/,
+    );
   });
 
   it("19: Scrubbing still preserves playback intent", () => {

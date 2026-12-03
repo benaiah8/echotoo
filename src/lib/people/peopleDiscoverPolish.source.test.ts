@@ -61,7 +61,7 @@ describe("peopleDiscoverPolish", () => {
     expect(row).toContain("enableTapCycle={false}");
   });
 
-  it("Discover entry resets to scrollTop 0; does not restore opportunity ids", () => {
+  it("Discover keeps a saved offset and only a hard refresh returns to scrollTop 0", () => {
     const overlay = read("pages/people/MatchDeckOverlay.tsx");
     const discoverList = overlay.slice(
       overlay.indexOf(") : isDiscoverScope ? ("),
@@ -70,8 +70,9 @@ describe("peopleDiscoverPolish", () => {
     expect(discoverList).toContain("<PeopleFeedList");
     expect(discoverList).not.toContain("scrollToId=");
     expect(discoverList).not.toContain("scrollRestoreToken=");
+    expect(discoverList).toContain("scrollMemoryKey={PEOPLE_DISCOVER_EVENTS_SCROLL_KEY}");
     expect(overlay).not.toContain("discoverScrollRestoreToken");
-    expect(overlay).toContain('querySelector("[data-people-feed-list]")');
+    expect(overlay).toContain("clearPeopleFeedScroll");
     expect(overlay).toContain("list.scrollTop = 0");
     // Opportunity boxes still carry data-people-feed-opportunity (not scroll targets on entry).
     const box = read("components/people/PeopleDiscoverOpportunityBox.tsx");
@@ -90,21 +91,30 @@ describe("peopleDiscoverPolish", () => {
     expect(portraitAt === -1 || portraitAt < oppStackAt).toBe(true);
   });
 
-  it("Plans/Groups keep legacy scrollIntoView center; Discover does not use token restore", () => {
+  it("Plans keep a saved offset; Group Up restores once per mount", () => {
     const list = read("components/people/PeopleFeedList.tsx");
     expect(list).toContain('el.scrollIntoView({ block: "center", behavior: "auto" })');
     const plans = read("pages/people/OpenPlanDeckBody.tsx");
     const groups = read("pages/people/GroupUpDeckBody.tsx");
-    expect(plans).toContain("scrollToId={scopeSnap.currentOpportunityId}");
+    expect(plans).toContain("scrollMemoryKey={PEOPLE_OPEN_PLANS_SCROLL_KEY}");
+    expect(plans).not.toContain("scrollToId=");
     expect(plans).not.toContain("scrollRestoreToken");
+    expect(plans).not.toContain("pruneActiveOrderedIds");
+    expect(plans).toContain("stabilizePlanOrder");
     expect(groups).toContain("scrollToId=");
-    expect(groups).not.toContain("scrollRestoreToken");
+    expect(groups).toContain('scrollRestoreToken="groups-feed-mount"');
+    expect(groups).toContain("onFocusedIdChange=");
+    expect(groups).not.toContain("pruneActiveOrderedIds");
+    expect(groups).toContain("if (newlySeen) onSeenMarked?.()");
+    expect(groups).toContain(
+      'markLocalPeopleDeckSeenAndEnqueue(authUserId, "groups_new"'
+    );
   });
 
   it("skips pruneActiveOrderedIds while browsing Discover", () => {
     const overlay = read("pages/people/MatchDeckOverlay.tsx");
     expect(overlay).toMatch(
-      /if \(contentScope === "discover"\) return;\s*\n\s*const snap = scopeStateRef/
+      /if \(contentScope === "discover" \|\| contentScope === "open_plans"\) return;\s*\n\s*const snap = scopeStateRef/
     );
     expect(overlay).toContain("pruneActiveOrderedIds");
   });
@@ -127,11 +137,16 @@ describe("peopleDiscoverPolish", () => {
     expect(box).toContain("data-people-feed-opportunity={opportunityId}");
   });
 
-  it("increases spacing between Discover person appearances", () => {
-    expect(PEOPLE_DISCOVER_PERSON_PAD_Y_PX).toBeGreaterThanOrEqual(16);
+  it("uses the 12px feed row pad between Discover person appearances", () => {
+    expect(PEOPLE_DISCOVER_PERSON_PAD_Y_PX).toBe(12);
     const row = read("components/people/PeopleDiscoverPersonRow.tsx");
-    expect(row).toContain("--people-discover-person-pad-y");
-    expect(row).toContain("border-t");
+    const layout = read("lib/people/peopleFeedLayout.ts");
+    expect(row).toContain("PEOPLE_DISCOVER_FEED_ROW_STYLE");
+    expect(row).toContain("PeopleDiscoverFeedRowDivider");
+    expect(layout).toContain(
+      "PEOPLE_DISCOVER_PERSON_PAD_Y_PX = PEOPLE_FEED_ROW_PAD_Y_PX"
+    );
+    expect(row).not.toContain("border-t");
   });
 
   it("preserves three-opportunity grouping contract", () => {

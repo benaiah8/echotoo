@@ -70,8 +70,7 @@ describe("peopleHybridPresentation", () => {
     expect(overlay).toContain("<MineAtmosphereCrossfade");
     expect(overlay).toContain("isDuoAtmosphereScope");
     expect(overlay).toContain("<MineEdgeNavCards");
-    expect(overlay).toContain("<PeopleBottomDock");
-    expect(overlay).toContain("hideCategoryNav");
+    expect(overlay).not.toContain("<PeopleBottomDock");
     expect(overlay).toContain("PeopleFeedTopNav");
   });
 

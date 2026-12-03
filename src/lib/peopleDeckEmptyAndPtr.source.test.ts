@@ -26,7 +26,11 @@ describe("People PTR ownership + empty cards", () => {
   it("1–4: PTR can begin on populated Duo/Discover/Plans/Groups New surfaces", () => {
     // Vertical feed scroll root — PTR still owned by MatchDeckOverlay surface.
     expect(overlay).toContain("data-people-ptr-surface");
-    expect(overlay).toContain("useHomePullToRefresh");
+    expect(overlay).toContain("PeoplePullRefreshIndicator");
+    expect(overlay).not.toContain("useHomePullToRefresh");
+    expect(read("components/people/PeoplePullRefreshIndicator.tsx")).toContain(
+      "useHomePullToRefresh"
+    );
     expect(overlay).toContain('kind: "groups_new"');
     expect(overlay).toContain("hardRefreshPeopleDeckScope");
     expect(overlay).toContain("PeopleFeedList");
@@ -42,8 +46,10 @@ describe("People PTR ownership + empty cards", () => {
   });
 
   it("5b: People PTR reads live feed-list scrollTop (Duo falls back to 0)", () => {
-    expect(overlay).toContain('querySelector("[data-people-feed-list]")');
-    expect(overlay).toContain("list instanceof HTMLElement ? list.scrollTop : 0");
+    expect(overlay).toContain('querySelectorAll("[data-people-feed-list]")');
+    expect(overlay).toContain("node.clientHeight > 0");
+    expect(overlay).toContain("return node.scrollTop");
+    expect(overlay).toContain('querySelector("[data-people-deck-carousel-host]")');
     expect(overlay).not.toContain("getScrollTop: () => 0");
     expect(ptr).toContain("SCROLL_TOP_TOLERANCE");
     expect(ptr).toContain("readScrollTop() > SCROLL_TOP_TOLERANCE");
@@ -95,6 +101,33 @@ describe("People PTR ownership + empty cards", () => {
     expect(media).toContain("export function peopleMineUnseenEdgeRingStyle");
   });
 
+  it("16b: filtered empties use a compact panel and do not navigate home", () => {
+    const panel = read("components/people/PeopleFilteredEmptyPanel.tsx");
+    expect(overlay).toContain("<PeopleFilteredEmptyPanel");
+    expect(overlay).toContain("filteredEventsEmpty");
+    expect(overlay).toContain("filteredDuoEmpty");
+    expect(plans).toContain("<PeopleFilteredEmptyPanel");
+    expect(plans).toContain("filteredPlansEmpty");
+    expect(groups).toContain("<PeopleFilteredEmptyPanel");
+    expect(groups).toContain("filteredGroupsEmpty");
+    expect(panel).toContain("data-people-filtered-empty");
+    expect(panel).toContain("pointer-events-none");
+    expect(panel).toContain("pointer-events-auto");
+    expect(panel).toContain("filteredClearCta");
+    expect(panel).toContain("bg-[var(--surface)]");
+    expect(panel).not.toContain("flex-1");
+    expect(panel).not.toContain("fixed");
+    expect(panel).not.toContain("#f2efe6");
+    expect(panel).not.toContain("navigate");
+    expect(panel).not.toContain("Paths.home");
+    expect(overlay).toContain('data-people-filtered-empty-host="true"');
+    expect(groups).toContain('data-people-filtered-empty-host="true"');
+    const today = read("pages/people/PeopleDiscoverTodayBody.tsx");
+    expect(today).toContain('data-people-today-empty="events"');
+    expect(today).toContain('data-people-today-empty="plans"');
+    expect(today).toContain("todayExploreOtherDates");
+  });
+
   it("16: empty states use shared empty card (no edge-nav zero state)", () => {
     expect(overlay).toContain("<PeopleDeckEmptyCard");
     expect(plans).toContain("<PeopleDeckEmptyCard");
@@ -138,7 +171,7 @@ describe("People PTR ownership + empty cards", () => {
     );
     expect(copy).toContain("Explore events");
     expect(overlay).toContain("handleEmptyExploreHome");
-    expect(overlay).toContain("Paths.home");
+    expect(overlay).toContain("appHomePath()");
     expect(copy).toContain('discoverEmpty: "Nothing to discover yet"');
     expect(overlay).toMatch(
       /isDiscoverScope[\s\S]*ctaLabel=\{[\s\S]*undefined/
@@ -158,7 +191,7 @@ describe("People PTR ownership + empty cards", () => {
       "Groups you've joined or requested to join will appear here."
     );
     expect(copy).toContain("Explore posts");
-    expect(groups).toContain("Paths.home");
+    expect(groups).toContain("appHomePath()");
     expect(groups).toContain("groupUpBrowseYoursEmptyTitle");
     expect(emptyCard).toContain('duo: "🤝"');
     expect(emptyCard).toContain('discover: "✨"');

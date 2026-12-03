@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
+import { appHomePath } from "../../lib/webAppRouting";
 import OnboardingInterests from "./OnboardingInterests";
 
 interface OnboardingFlowProps {
@@ -51,7 +52,7 @@ export default function OnboardingFlow({
 
   const handleOnboardingComplete = () => {
     onComplete();
-    navigate("/");
+    navigate(appHomePath());
   };
 
   const renderCurrentStep = () => {

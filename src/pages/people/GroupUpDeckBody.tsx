@@ -10,7 +10,6 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
 import { useSelector } from "react-redux";
 import toast from "react-hot-toast";
 import {
@@ -21,7 +20,11 @@ import {
 import type { UseGroupUpCandidatesResult } from "../../hooks/useGroupUpCandidates";
 import useAuthActionGate from "../../hooks/useAuthActionGate";
 import PeopleDeckEmptyCard from "../../components/people/PeopleDeckEmptyCard";
-import { Paths } from "../../router/Paths";
+import PeopleFilteredEmptyPanel, {
+  PeopleFilteredEndFooter,
+} from "../../components/people/PeopleFilteredEmptyPanel";
+import { shouldShowPeopleFilteredEnd } from "../../lib/people/peopleFilteredEnd";
+import { appHomePath } from "../../lib/webAppRouting";
 import type { RootState } from "../../app/store";
 import {
   GROUP_UP_JOIN_PHOTO_PROMPT_DESCRIPTION,
@@ -43,7 +46,6 @@ import {
   filterOrderedIdsToEligible,
   indexOfOpportunity,
   isTrueCaughtUpState,
-  pruneActiveOrderedIds,
   resolveNearestOpportunityId,
   shouldLoadMoreForEmptyWindow,
 } from "../../lib/people/matchDeckNavigation";
@@ -61,12 +63,17 @@ import { groupUpDeckRowId } from "../../lib/groupUpDeckRowId";
 import { lookupGroupPublishedMedia } from "../../lib/groupUpPublishedMedia";
 import { GROUP_ACTIVE_MEMBER_CAP } from "../../lib/groupActiveMemberCap";
 import { navigateToPostDetailInApp } from "../../lib/navigateToPostDetailInApp";
+import {
+  readRouterLocationSnapshot,
+  retainedNavigate,
+} from "../../lib/retainedTabRoute";
 import { ensurePublishedMediaCacheForDetailHandoff } from "../../lib/publishedMedia";
 import { formatSocialOccursSchedule } from "../../lib/openPlanSchedule";
+import { type PostScheduleLabelKind } from "../../lib/postScheduleLabel";
 import {
-  getPostScheduleLabel,
-  type PostScheduleLabelKind,
-} from "../../lib/postScheduleLabel";
+  peopleScheduleForOccurrenceWindow,
+  type PeopleOccurrenceWindow,
+} from "../../lib/people/peopleSourceContext";
 import type { GroupUpCandidate } from "../../lib/people/types";
 import {
   canOpenGroupSourcePost,
@@ -82,6 +89,7 @@ import PeopleFeedList from "../../components/people/PeopleFeedList";
 import PeopleGroupUpFeedCard from "../../components/people/PeopleGroupUpFeedCard";
 import PeoplePlansGroupsFeedSkeleton from "../../components/people/PeoplePlansGroupsFeedSkeleton";
 import { PEOPLE_GROUPS_BROWSE_TOGGLE_CLEARANCE_PX } from "../../components/people/PeopleGroupsBrowseToggle";
+import { useTabActive } from "../../router/PersistentTabContainer.new";
 import GroupUpRequestNoteComposer, {
   emitGroupUpComposerToast,
   groupUpHeartIntent,
@@ -124,9 +132,10 @@ function identitySourceFor(row: GroupUpCandidate): ProfileIdentityMediaSource {
 
 /** Privacy-safe composer snapshot — never includes a host display name. */
 function composerContextFromRow(
-  row: GroupUpCandidate
+  row: GroupUpCandidate,
+  occurrenceWindow: PeopleOccurrenceWindow | null
 ): GroupUpRequestComposerContext {
-  const schedule = scheduleMetaFor(row);
+  const schedule = scheduleMetaFor(row, "new", occurrenceWindow);
   const caption =
     row.group_title?.trim() ||
     row.source_caption?.trim() ||
@@ -149,24 +158,51 @@ function occursLabelFor(row: GroupUpCandidate): string | null {
   );
 }
 
-function scheduleMetaFor(row: GroupUpCandidate): {
+function scheduleMetaFor(
+  row: GroupUpCandidate,
+  browseTab: "new" | "yours" = "yours",
+  occurrenceWindow: PeopleOccurrenceWindow | null = null
+): {
   label: string | null;
   kind: PostScheduleLabelKind | null;
 } {
   if (row.source_unavailable) return { label: null, kind: null };
+  const useMatchedHangout =
+    browseTab === "new" &&
+    row.source_type === "hangout" &&
+    Boolean(occurrenceWindow?.occursFrom && occurrenceWindow?.occursTo);
+  if (useMatchedHangout) {
+    const matched = peopleScheduleForOccurrenceWindow(
+      {
+        source_type: "hangout",
+        source_created_at: row.created_at,
+        source_selected_dates: row.source_selected_dates,
+        source_is_recurring: row.source_is_recurring,
+        source_recurrence_days: row.source_recurrence_days,
+      },
+      occurrenceWindow
+    );
+    return {
+      label: matched?.label?.trim() || null,
+      kind: matched?.kind ?? null,
+    };
+  }
   const occurs = occursLabelFor(row);
   if (occurs) return { label: occurs, kind: null };
   if (row.source_type !== "hangout") return { label: null, kind: null };
-  const result = getPostScheduleLabel({
-    type: row.source_type,
-    createdAt: row.created_at,
-    selectedDates: row.source_selected_dates,
-    isRecurring: row.source_is_recurring,
-    recurrenceDays: row.source_recurrence_days,
-  });
+  const result = peopleScheduleForOccurrenceWindow(
+    {
+      source_type: row.source_type,
+      source_created_at: row.created_at,
+      source_selected_dates: row.source_selected_dates,
+      source_is_recurring: row.source_is_recurring,
+      source_recurrence_days: row.source_recurrence_days,
+    },
+    null
+  );
   return {
-    label: result.label?.trim() || null,
-    kind: result.kind,
+    label: result?.label?.trim() || null,
+    kind: result?.kind ?? null,
   };
 }
 
@@ -204,6 +240,10 @@ export default function GroupUpDeckBody({
   onOpenHostProfile,
   seenEpoch = 0,
   onSeenMarked,
+  scrollResetKey = "",
+  occurrenceWindow = null,
+  dateFilterActive = false,
+  onClearDateFilter,
 }: {
   deck: UseGroupUpCandidatesResult;
   scopeSnap: GroupUpDeckScopeSnapshot;
@@ -214,16 +254,25 @@ export default function GroupUpDeckBody({
   onOpenHostProfile?: (candidate: GroupUpCandidate) => void;
   seenEpoch?: number;
   onSeenMarked?: () => void;
+  scrollResetKey?: string;
+  /** Active only for Group New. Yours ignores it. */
+  occurrenceWindow?: PeopleOccurrenceWindow | null;
+  /** Group New only. Yours ignores the date filter. */
+  dateFilterActive?: boolean;
+  onClearDateFilter?: () => void;
 }) {
   peopleDebugBumpRender("groupUpDeckBody");
 
-  const navigate = useNavigate();
-  const location = useLocation();
+  /** SUSPEND: pause automatic pagination while People is hidden (Discover Step A). */
+  const isPeopleTabVisible = useTabActive("people");
+
+  const navigate = retainedNavigate;
   const {
     candidates,
     publishedMediaByPostId,
     hasMore,
     loading,
+    isValidating,
     error,
     hasLoaded,
     refresh,
@@ -484,32 +533,6 @@ export default function GroupUpDeckBody({
   }, [authUserId, browseTab, groupsNewSeenIds, patchScope, seenEpoch, tabSourceRows]);
 
   useEffect(() => {
-    const snap = scopeSnapRef.current;
-    const active = snap.activeOrderedIdsByTab[browseTab] ?? [];
-    const currentId = snap.currentOpportunityIdByTab[browseTab] ?? null;
-    const pruned = pruneActiveOrderedIds(active, currentId);
-    if (!pruned) return;
-    const prevRetired = snap.retiredIdsByTab[browseTab] ?? [];
-    const retiredSet = new Set(prevRetired);
-    const nextRetired = [...prevRetired];
-    for (const id of pruned.retired) {
-      if (retiredSet.has(id)) continue;
-      retiredSet.add(id);
-      nextRetired.push(id);
-    }
-    patchScope({
-      activeOrderedIdsByTab: {
-        ...snap.activeOrderedIdsByTab,
-        [browseTab]: pruned.kept,
-      },
-      retiredIdsByTab: {
-        ...snap.retiredIdsByTab,
-        [browseTab]: nextRetired,
-      },
-    });
-  }, [browseTab, currentOpportunityId, patchScope]);
-
-  useEffect(() => {
     const id =
       foundIndex >= 0
         ? deckRows[foundIndex]
@@ -528,6 +551,9 @@ export default function GroupUpDeckBody({
   ]);
 
   useEffect(() => {
+    if (!isPeopleTabVisible) return;
+    // Group New empty recovery belongs to the mounted feed list.
+    if (browseTab === "new" && deckRows.length === 0) return;
     const remaining = deckRows.length - index - 1;
     const emptyNeedsPage = shouldLoadMoreForEmptyWindow({
       visibleCount: deckRows.length,
@@ -570,6 +596,7 @@ export default function GroupUpDeckBody({
     groupsNewSeenIds,
     hasMore,
     index,
+    isPeopleTabVisible,
     loadMore,
     loadMoreInFlight,
   ]);
@@ -577,9 +604,9 @@ export default function GroupUpDeckBody({
   const handleOpenGroup = useCallback(() => {
     if (!current) return;
     navigate(messagesConversationPath(current.conversation_id), {
-      state: { backgroundLocation: location },
+      state: { backgroundLocation: readRouterLocationSnapshot() },
     });
-  }, [current, location, navigate]);
+  }, [current, navigate]);
 
   const runWithdraw = useCallback(
     async (target: GroupUpCandidate) => {
@@ -831,6 +858,8 @@ export default function GroupUpDeckBody({
     ]
   );
 
+  const occurrenceFrom = occurrenceWindow?.occursFrom ?? "";
+  const occurrenceTo = occurrenceWindow?.occursTo ?? "";
   const openRequestComposer = useCallback(
     (target: GroupUpCandidate) => {
       if (submitFlightRef.current) return;
@@ -840,10 +869,15 @@ export default function GroupUpDeckBody({
       if (target.source_unavailable) return;
       if (target.member_count >= GROUP_ACTIVE_MEMBER_CAP) return;
       if (mutationIds.has(id)) return;
-      const context = composerContextFromRow(target);
+      const context = composerContextFromRow(
+        target,
+        occurrenceFrom && occurrenceTo
+          ? { occursFrom: occurrenceFrom, occursTo: occurrenceTo }
+          : null
+      );
       setComposer((prev) => openGroupUpRequestComposer(prev, id, context));
     },
-    [mutationIds]
+    [mutationIds, occurrenceFrom, occurrenceTo]
   );
 
   const submitGroupUpRequest = useCallback(
@@ -962,7 +996,7 @@ export default function GroupUpDeckBody({
     onSuspendSession();
     navigateToPostDetailInApp(
       navigate,
-      location,
+      readRouterLocationSnapshot(),
       sourceType,
       sourcePostId,
       {
@@ -971,7 +1005,6 @@ export default function GroupUpDeckBody({
     );
   }, [
     authUserId,
-    location,
     mediaIndexById,
     navigate,
     onSuspendSession,
@@ -1120,6 +1153,23 @@ export default function GroupUpDeckBody({
   });
   if (trueCaughtUpBrowsable) {
     if (browseTab === "new") {
+      if (dateFilterActive && onClearDateFilter) {
+        return (
+          <div
+            className="pointer-events-none flex w-full flex-col items-center"
+            style={{ paddingTop: listTopChromePad }}
+            data-people-group-up-empty-new="true"
+            data-people-feed-out-of-list-chrome="true"
+            data-people-filtered-empty-host="true"
+          >
+            <PeopleFilteredEmptyPanel
+              title={peopleUiCopy.filteredGroupsEmpty}
+              body={peopleUiCopy.filteredGroupsEmptyBody}
+              onClear={onClearDateFilter}
+            />
+          </div>
+        );
+      }
       return (
         <div
           className="relative flex min-h-0 flex-1 flex-col"
@@ -1132,7 +1182,7 @@ export default function GroupUpDeckBody({
             title={peopleUiCopy.groupUpBrowseNewEmpty}
             body={peopleUiCopy.groupUpBrowseNewEmptyBody}
             ctaLabel={peopleUiCopy.groupUpBrowseNewEmptyCta}
-            onCta={() => navigate(Paths.home)}
+            onCta={() => navigate(appHomePath())}
           />
         </div>
       );
@@ -1148,7 +1198,13 @@ export default function GroupUpDeckBody({
     );
   }
 
+  const newEmptyRecovering =
+    browseTab === "new" &&
+    deckRows.length === 0 &&
+    (hasMore || loadMoreInFlight);
+
   if (
+    !newEmptyRecovering &&
     hasLoaded &&
     browsable.length === 0 &&
     (hasMore || loadMoreInFlight)
@@ -1173,7 +1229,7 @@ export default function GroupUpDeckBody({
     }) ||
     (deckRows.length === 0 && !hasMore && !loadMoreInFlight && hasLoaded);
 
-  if (tabEmpty || deckRows.length === 0) {
+  if ((tabEmpty || deckRows.length === 0) && !newEmptyRecovering) {
     if (deckRows.length === 0 && (hasMore || loadMoreInFlight)) {
       return (
         <p
@@ -1202,6 +1258,22 @@ export default function GroupUpDeckBody({
         </div>
       );
     }
+    if (dateFilterActive && onClearDateFilter) {
+      return (
+        <div
+          className="pointer-events-none flex w-full flex-col items-center"
+          style={{ paddingTop: listTopChromePad }}
+          data-people-feed-out-of-list-chrome="true"
+          data-people-filtered-empty-host="true"
+        >
+          <PeopleFilteredEmptyPanel
+            title={peopleUiCopy.filteredGroupsEmpty}
+            body={peopleUiCopy.filteredGroupsEmptyBody}
+            onClear={onClearDateFilter}
+          />
+        </div>
+      );
+    }
     return (
       <div
         className="relative flex min-h-0 flex-1 flex-col"
@@ -1213,7 +1285,7 @@ export default function GroupUpDeckBody({
           title={peopleUiCopy.groupUpBrowseNewEmpty}
           body={peopleUiCopy.groupUpBrowseNewEmptyBody}
           ctaLabel={peopleUiCopy.groupUpBrowseNewEmptyCta}
-          onCta={() => navigate(Paths.home)}
+          onCta={() => navigate(appHomePath())}
         />
       </div>
     );
@@ -1231,7 +1303,7 @@ export default function GroupUpDeckBody({
     }
     if (intent === "open") {
       navigate(messagesConversationPath(row.conversation_id), {
-        state: { backgroundLocation: location },
+        state: { backgroundLocation: readRouterLocationSnapshot() },
       });
     }
   };
@@ -1243,8 +1315,25 @@ export default function GroupUpDeckBody({
       orderedIds={deckRows.map((row) => groupUpDeckRowId(row))}
       hasMore={hasMore}
       loadMoreInFlight={loadMoreInFlight}
+      loadMorePlaceholder="groups"
+      exhaustedFooter={
+        browseTab === "new" &&
+        shouldShowPeopleFilteredEnd({
+          dateFilterActive: dateFilterActive && Boolean(onClearDateFilter),
+          loaded: hasLoaded,
+          visibleCount: deckRows.length,
+          hasMore,
+          pending: loadMoreInFlight || loading,
+          refreshing: isValidating,
+          error: Boolean(error),
+          presentationComplete: true,
+        }) &&
+        onClearDateFilter ? (
+          <PeopleFilteredEndFooter onClear={onClearDateFilter} />
+        ) : null
+      }
       onLoadMore={() => {
-        if (loadMoreInFlight || !hasMore) return;
+        if (!isPeopleTabVisible || loadMoreInFlight || !hasMore) return;
         loadMoreInFlightRef.current = true;
         setLoadMoreInFlight(true);
         void loadMore()
@@ -1256,8 +1345,8 @@ export default function GroupUpDeckBody({
       }}
       onRowVisible={(deckId) => {
         if (browseTab !== "new" || !authUserId || !deckId) return;
-        markLocalPeopleDeckSeenAndEnqueue(authUserId, "groups_new", deckId);
-        onSeenMarked?.();
+        const newlySeen = markLocalPeopleDeckSeenAndEnqueue(authUserId, "groups_new", deckId);
+        if (newlySeen) onSeenMarked?.();
       }}
       focusedId={current ? groupUpDeckRowId(current) : null}
       onFocusedIdChange={(id) => {
@@ -1266,10 +1355,19 @@ export default function GroupUpDeckBody({
       scrollToId={
         scopeSnap.currentOpportunityIdByTab[browseTab] ?? null
       }
+      scrollRestoreToken="groups-feed-mount"
+      scrollResetKey={browseTab === "new" ? scrollResetKey : "yours"}
     >
+      {browseTab === "new" && deckRows.length === 0 ? (
+        <PeoplePlansGroupsFeedSkeleton
+          variant="initial"
+          surface="groups"
+          embeddedInFeedColumn
+        />
+      ) : null}
       {deckRows.map((row) => {
         const deckId = groupUpDeckRowId(row);
-        const schedule = scheduleMetaFor(row);
+        const schedule = scheduleMetaFor(row, browseTab, occurrenceWindow);
         const state = row.viewer_state ?? "none";
         const pending = state === "pending";
         const member = state === "member" || state === "owner";
@@ -1290,6 +1388,7 @@ export default function GroupUpDeckBody({
             isCurrent={deckId === (current ? groupUpDeckRowId(current) : null)}
             creatorName={creatorName}
             creatorAvatarUrl={row.organizer_avatar_url}
+            creatorEchoPreset={row.organizer_echo_preset}
             creatorUserId={row.organizer_user_id}
             onOpenCreatorProfile={
               onOpenHostProfile && resolveGroupHostProfileOpenKey(row)
@@ -1329,7 +1428,7 @@ export default function GroupUpDeckBody({
               member
                 ? () => {
                     navigate(messagesConversationPath(row.conversation_id), {
-                      state: { backgroundLocation: location },
+                      state: { backgroundLocation: readRouterLocationSnapshot() },
                     });
                   }
                 : null

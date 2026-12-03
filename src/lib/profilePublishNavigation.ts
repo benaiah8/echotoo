@@ -1,6 +1,7 @@
 import type { NavigateFunction } from "react-router-dom";
 import { Paths } from "../router/Paths";
 import { PROFILE_TAB_REFRESH_EVENT } from "./homeRefreshEvents";
+import { clearOwnProfileTabScrollPosition } from "./ownProfileTabScrollPosition";
 
 /** Route state after create-flow publish success → own profile Created refresh. */
 export type OwnProfilePublishNavigationState = {
@@ -27,6 +28,7 @@ export function navigateToOwnProfileAfterPublish(
   options?: { postId?: string | null }
 ): void {
   window.scrollTo({ top: 0, behavior: "auto" });
+  clearOwnProfileTabScrollPosition();
 
   const state: OwnProfilePublishNavigationState = {
     fromPublish: true,
@@ -42,6 +44,7 @@ export function navigateToOwnProfileAfterPublish(
 
 /** Beat browser scroll restoration after profile mount from publish. */
 export function scrollOwnProfileToTopAfterPublish(): void {
+  clearOwnProfileTabScrollPosition();
   const scrollToTop = () => window.scrollTo({ top: 0, behavior: "auto" });
   scrollToTop();
   requestAnimationFrame(() => {

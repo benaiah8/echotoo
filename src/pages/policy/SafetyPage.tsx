@@ -1,9 +1,9 @@
 import PolicyPage from "./PolicyPage";
 import PolicyPageLayout from "../../components/policy/PolicyPageLayout";
 
-export default function SafetyPage() {
+/** Pure policy document — shared by the live page and build-time prerender. */
+export function SafetyPolicyDocument() {
   return (
-    <PolicyPageLayout>
       <PolicyPage
         title="Safety Tips"
         intro="Tips for safe use of EchoToo when discovering real-world experiences, hangouts, events, and itineraries."
@@ -101,6 +101,13 @@ export default function SafetyPage() {
         </p>
         {/* POLICY CONTENT END */}
       </PolicyPage>
+  );
+}
+
+export default function SafetyPage() {
+  return (
+    <PolicyPageLayout>
+      <SafetyPolicyDocument />
     </PolicyPageLayout>
   );
 }

@@ -229,7 +229,9 @@ describe("PASS PV1 — playback resolver + player wiring", () => {
 
     const carousel = read("src/components/detail/PublishedMediaCarousel.tsx");
     expect(carousel).toContain("PublishedVideoPlayer");
-    expect(carousel).toContain("isActive={i === index && !fullscreenOpen}");
+    expect(carousel).toMatch(
+      /isActive=\{\s*i === index && !fullscreenOpen && !obscuredByOverlay\s*\}/,
+    );
 
     const body = read("src/components/detail/PostDetailBody.tsx");
     expect(body).toContain("PublishedMediaCarousel");

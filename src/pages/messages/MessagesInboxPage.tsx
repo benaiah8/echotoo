@@ -3,8 +3,7 @@
  * Search + bell, compact Inbox/Requests + kind icons, Home gutter, Activities.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { PiPencilSimple } from "react-icons/pi";
 import toast from "react-hot-toast";
 import PrimaryPageContainer from "../../components/container/PrimaryPageContainer";
@@ -72,6 +71,7 @@ import {
   useOpenPlanSeenRevision,
 } from "../../lib/openPlanRequestSeen";
 import { deriveRequestsAttention } from "../../lib/requestsAttention";
+import { refreshRequestsAttentionBadge } from "../../lib/refreshRequestsAttentionBadge";
 import {
   clearRequestsAttention,
   setRequestsAttention,
@@ -89,6 +89,7 @@ import {
 import { invalidateGroupUpSourceList } from "../../lib/groupUpSourceListCache";
 import { logDmRealtime } from "../../lib/messagesRealtimeDebug";
 import {
+  emitConversationPreviewPatch,
   subscribeConversationPreviewPatches,
   subscribeInboxRequestPromoted,
 } from "../../lib/conversationPreviewEvents";
@@ -119,6 +120,13 @@ import {
   messagesConversationPath,
 } from "../../router/Paths";
 import { useTabActive } from "../../router/PersistentTabContainer.new";
+import {
+  readRetainedRouterLocation,
+  readRouterLocationSnapshot,
+  retainedNavigate,
+  useMessagesRouteSlice,
+} from "../../lib/retainedTabRoute";
+import { tabTransitionNoteRetainedRender } from "../../lib/tabTransitionDebug";
 import { MESSAGES_TAB_REFRESH_EVENT } from "../../lib/homeRefreshEvents";
 import { dispatchBottomTabPeek } from "../../lib/bottomTabPeek";
 import useScrollDirection from "../../hooks/useScrollDirection";
@@ -221,23 +229,25 @@ function groupUpGroupMatchesQuery(
   return hay.includes(q);
 }
 
-export default function MessagesInboxPage() {
-  const navigate = useNavigate();
-  const location = useLocation();
+function MessagesInboxPage() {
+  tabTransitionNoteRetainedRender("messages");
+  const navigate = retainedNavigate;
+  const messagesRouteSlice = useMessagesRouteSlice();
   const isMessagesVisible = useTabActive("messages");
   const scrollDir = useScrollDirection();
   const wasMessagesTabVisibleForScrollRef = useRef(false);
 
   useEffect(() => {
+    const { pathname } = readRetainedRouterLocation();
     if (
       isMessagesVisible &&
       !wasMessagesTabVisibleForScrollRef.current &&
-      location.pathname === "/messages"
+      pathname === "/messages"
     ) {
       window.scrollTo(0, 0);
     }
     wasMessagesTabVisibleForScrollRef.current = isMessagesVisible;
-  }, [isMessagesVisible, location.pathname]);
+  }, [isMessagesVisible, messagesRouteSlice]);
   const [viewerUserId, setViewerUserId] = useState<string | null>(null);
   const [rows, setRows] = useState<InboxConversationRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -268,8 +278,20 @@ export default function MessagesInboxPage() {
   const leaveExitTimersRef = useRef(new Map<string, number>());
   const [openPlanRequestsOpened, setOpenPlanRequestsOpened] = useState(false);
 
+  /**
+   * Full inbox and request-list hydration starts the first time Messages is shown.
+   * Stays latched so a later hide keeps the loaded rows for a warm return.
+   */
+  const [messagesListsOpened, setMessagesListsOpened] = useState(false);
+  const messagesListsOpenedRef = useRef(false);
+  useEffect(() => {
+    if (!isMessagesVisible || messagesListsOpenedRef.current) return;
+    messagesListsOpenedRef.current = true;
+    setMessagesListsOpened(true);
+  }, [isMessagesVisible]);
+
   const openPlanGroups = useOpenPlanRequestGroups({
-    enabled: Boolean(viewerUserId),
+    enabled: Boolean(viewerUserId) && messagesListsOpened,
   });
   const {
     groups: openPlanRequestGroups,
@@ -283,7 +305,7 @@ export default function MessagesInboxPage() {
   } = openPlanGroups;
 
   const groupUpGroups = useGroupUpRequestGroups({
-    enabled: Boolean(viewerUserId),
+    enabled: Boolean(viewerUserId) && messagesListsOpened,
   });
   const {
     groups: groupUpRequestGroups,
@@ -309,11 +331,11 @@ export default function MessagesInboxPage() {
 
   // Deep-link: /messages?tab=requests[&requestId=…] from Open Plan push tap.
   useEffect(() => {
-    const params = new URLSearchParams(location.search);
+    const params = new URLSearchParams(readRetainedRouterLocation().search);
     if (params.get("tab") !== "requests") return;
     setOpenPlanRequestsOpened(true);
     setInboxTab("requests");
-  }, [location.search]);
+  }, [messagesRouteSlice]);
 
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const rowsRef = useRef<InboxConversationRow[]>([]);
@@ -418,8 +440,20 @@ export default function MessagesInboxPage() {
       clearRequestsAttention();
       return;
     }
+    // Until Messages is open, the badge refresh owns the dot.
+    // After that, row state is authoritative only while the tab is visible
+    // so a hidden page-0 badge refresh is not cleared by a stale render.
+    if (!messagesListsOpened || !isMessagesVisible) return;
+    if (openPlanFetchStatus !== "success" || !groupUpHasLoaded) return;
     setRequestsAttention(viewerUserId, requestsAttention.attention);
-  }, [viewerUserId, requestsAttention.attention]);
+  }, [
+    viewerUserId,
+    requestsAttention.attention,
+    messagesListsOpened,
+    isMessagesVisible,
+    openPlanFetchStatus,
+    groupUpHasLoaded,
+  ]);
 
   const composeRecentPeople = useMemo(
     () => inboxDirectsToComposePeople(rows),
@@ -569,6 +603,7 @@ export default function MessagesInboxPage() {
     (viewerId: string) => {
       if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
       refreshTimerRef.current = setTimeout(() => {
+        if (!isMessagesVisibleRef.current) return;
         void loadInbox(viewerId, { silent: true });
       }, 400);
     },
@@ -630,7 +665,10 @@ export default function MessagesInboxPage() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      if (!viewerResolvedOnceRef.current) {
+      if (
+        !viewerResolvedOnceRef.current ||
+        (messagesListsOpenedRef.current && rowsRef.current.length === 0)
+      ) {
         setLoading(true);
       }
       setError(null);
@@ -643,8 +681,17 @@ export default function MessagesInboxPage() {
           return;
         }
 
+        viewerUserIdRef.current = viewer;
         setViewerUserId(viewer);
         viewerResolvedOnceRef.current = true;
+        if (!messagesListsOpenedRef.current) {
+          void refreshRequestsAttentionBadge(
+            viewer,
+            () => viewerUserIdRef.current === viewer
+          );
+          void refreshActivitiesBadge();
+          return;
+        }
 
         const cached = getDmInboxCache(viewer);
         if (cached && isDmInboxUsable(cached)) {
@@ -684,7 +731,7 @@ export default function MessagesInboxPage() {
       cancelled = true;
       if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
     };
-  }, [loadInbox, refreshActivitiesBadge]);
+  }, [loadInbox, refreshActivitiesBadge, messagesListsOpened]);
 
   // Defense in depth: account switch while Messages stays mounted.
   useEffect(() => {
@@ -700,7 +747,13 @@ export default function MessagesInboxPage() {
       setInboxTab("inbox");
       setKindFilter("all");
       setSearchQuery("");
+      viewerUserIdRef.current = viewer;
       setViewerUserId(viewer);
+      if (!messagesListsOpenedRef.current) {
+        void refreshRequestsAttentionBadge(viewer, () => !cancelled);
+        void refreshActivitiesBadge();
+        return;
+      }
       const cached = getDmInboxCache(viewer);
       if (cached && isDmInboxUsable(cached)) {
         setRows(cached.conversations);
@@ -817,9 +870,12 @@ export default function MessagesInboxPage() {
       ) {
         return;
       }
+      if (!isMessagesVisible) {
+        void refreshRequestsAttentionBadge(viewerUserId);
+        return;
+      }
       void refreshOpenPlanRequestGroups();
       void refreshGroupUpRequestGroups();
-      if (!isMessagesVisible) return;
       if (canSkipFreshInbox(viewerUserId)) {
         logDmRealtime("inbox-reconcile", {
           reason: "fresh_cache",
@@ -916,20 +972,32 @@ export default function MessagesInboxPage() {
       ) {
         return;
       }
-      const last_message_at = patch.lastMessageAt ?? null;
-      const last_message_preview = patch.preview ?? null;
-      const last_message_sender_id = patch.senderUserId ?? null;
-      const is_last_from_me =
-        !!last_message_sender_id && last_message_sender_id === viewerUserId;
+      // M4.3: only apply fields the emitter set — omit lastMessageAt on tip edits
+      // so sort order / unread stay unchanged when preview text refreshes.
+      const summaryPatch: Partial<
+        Pick<
+          InboxConversationRow,
+          | "last_message_at"
+          | "last_message_preview"
+          | "last_message_sender_id"
+          | "is_last_from_me"
+        >
+      > = {};
+      if (patch.preview !== undefined) {
+        summaryPatch.last_message_preview = patch.preview;
+      }
+      if (patch.lastMessageAt !== undefined) {
+        summaryPatch.last_message_at = patch.lastMessageAt;
+      }
+      if (patch.senderUserId !== undefined) {
+        summaryPatch.last_message_sender_id = patch.senderUserId;
+        summaryPatch.is_last_from_me =
+          !!patch.senderUserId && patch.senderUserId === viewerUserId;
+      }
       const next = patchDmInboxConversationSummary(
         viewerUserId,
         conversationId,
-        {
-          last_message_at,
-          last_message_preview,
-          last_message_sender_id,
-          is_last_from_me,
-        }
+        summaryPatch
       );
       if (next) {
         setRows(next);
@@ -937,15 +1005,7 @@ export default function MessagesInboxPage() {
       }
       setRows((prev) => {
         const mapped = prev.map((r) =>
-          r.conversation_id === conversationId
-            ? {
-                ...r,
-                last_message_at,
-                last_message_preview,
-                last_message_sender_id,
-                is_last_from_me,
-              }
-            : r
+          r.conversation_id === conversationId ? { ...r, ...summaryPatch } : r
         );
         mapped.sort((a, b) => {
           const at = inboxConversationSortAt(a);
@@ -1045,6 +1105,13 @@ export default function MessagesInboxPage() {
         last_message_sender_id,
         is_last_from_me,
       });
+      // M1-0: surface tip to an open thread (SUBSCRIBED ≠ complete cache).
+      emitConversationPreviewPatch({
+        conversationId,
+        preview: last_message_preview ?? undefined,
+        lastMessageAt: last_message_at ?? undefined,
+        senderUserId: last_message_sender_id ?? undefined,
+      });
       if (next) {
         setRows(next);
         return;
@@ -1112,10 +1179,10 @@ export default function MessagesInboxPage() {
   const openConversation = useCallback(
     (row: InboxConversationRow) => {
       navigate(messagesConversationPath(row.conversation_id), {
-        state: inboxRowNavigateState(row, location),
+        state: inboxRowNavigateState(row, readRouterLocationSnapshot()),
       });
     },
-    [navigate, location]
+    [navigate]
   );
 
   const handleOpenOpenPlanRequestGroup = useCallback(
@@ -1130,12 +1197,12 @@ export default function MessagesInboxPage() {
       if (!group.source_post_id) return;
       navigateToPostDetailInApp(
         navigate,
-        location,
+        readRouterLocationSnapshot(),
         "experience",
         group.source_post_id
       );
     },
-    [navigate, location]
+    [navigate]
   );
 
   const handleOpenGroupUpRequestGroup = useCallback(
@@ -1155,12 +1222,12 @@ export default function MessagesInboxPage() {
       }
       navigateToPostDetailInApp(
         navigate,
-        location,
+        readRouterLocationSnapshot(),
         group.source_type,
         group.source_post_id
       );
     },
-    [navigate, location]
+    [navigate]
   );
 
   const handleMuteToggle = useCallback(async () => {
@@ -1292,6 +1359,7 @@ export default function MessagesInboxPage() {
 
   const dismissIfOpenConversation = useCallback(
     (conversationId: string) => {
+      const location = readRouterLocationSnapshot();
       if (
         isMessagesConversationPath(location.pathname) &&
         location.pathname.replace(/\/$/, "") ===
@@ -1300,7 +1368,7 @@ export default function MessagesInboxPage() {
         dismissConversationOverlay(navigate, location.state);
       }
     },
-    [location.pathname, location.state, navigate]
+    [navigate]
   );
 
   const handleConfirmLeaveGroup = useCallback(async () => {
@@ -1815,3 +1883,5 @@ export default function MessagesInboxPage() {
     </>
   );
 }
+
+export default memo(MessagesInboxPage);

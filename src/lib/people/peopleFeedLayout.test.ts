@@ -46,20 +46,20 @@ describe("peopleFeedLayout", () => {
     expect(vars["--people-feed-gutter"]).toBe("var(--gutter)");
     expect(peopleFeedContentBottomPad()).toContain("--safe-area-bottom-layout");
     expect(peopleFeedContentTopPad()).toBe(
-      "calc(var(--safe-area-top-layout, 0px) + 10px + 40px + 10px)"
+      "calc(var(--safe-area-top-layout, 0px) + 10px + 48px + 10px)"
     );
     expect(peopleFeedTopNavOffset()).toBe(
       "calc(var(--safe-area-top-layout, 0px) + 10px)"
     );
     expect(PEOPLE_FEED_TOP_NAV_TO_LIST_GAP_PX).toBe(10);
     expect(peopleDuoModernScrollTopInset()).toBe(
-      "calc(var(--safe-area-top-layout, 0px) + 10px + 40px)"
+      "calc(var(--safe-area-top-layout, 0px) + 10px + 48px)"
     );
-    expect(peopleDuoModernScrollTopInset()).not.toContain("+ 10px + 40px + 10px");
-    expect(PEOPLE_FEED_CONTENT_TOP_PAD_FIXED_PX).toBe(60);
-    expect(peopleFeedContentTopPadPx(0)).toBe(60);
-    expect(peopleFeedContentTopPadPx(47)).toBe(107);
-    expect(peopleFeedContentTopPadPx(Number.NaN)).toBe(60);
+    expect(peopleDuoModernScrollTopInset()).not.toContain("+ 10px + 48px + 10px");
+    expect(PEOPLE_FEED_CONTENT_TOP_PAD_FIXED_PX).toBe(68);
+    expect(peopleFeedContentTopPadPx(0)).toBe(68);
+    expect(peopleFeedContentTopPadPx(47)).toBe(115);
+    expect(peopleFeedContentTopPadPx(Number.NaN)).toBe(68);
     expect(parsePeopleLayoutPx("47px")).toBe(47);
     expect(peopleDuoModernMetricsHostH(780, 60)).toBe(720);
     expect(peopleDuoModernMetricsHostH(720, 0)).toBe(720);
@@ -81,7 +81,7 @@ describe("peopleFeedLayout", () => {
     expect(carousel).toContain("peopleDuoModernMetricsHostH");
     expect(carousel).toContain("peopleFeedContentTopPadPx");
     expect(carousel).not.toContain("peopleDuoModernScrollTopInset");
-    expect(overlay).toContain("topChromePad={peopleFeedContentTopPad()}");
+    expect(overlay).toContain("topChromePad={discoverSegmentTopPad}");
     expect(overlay).toContain("paddingTop: 0");
     expect(overlay).toContain("paddingBottom: 0");
     expect(overlay).not.toContain(

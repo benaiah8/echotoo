@@ -59,6 +59,9 @@ export default function GroupPeopleSheet({
           id: m.user_id,
           displayName: memberDisplayName(m),
           avatarUrl: m.avatar_url,
+          ...(m.echo_preset !== undefined
+            ? { echoPreset: m.echo_preset }
+            : {}),
           badge: isCreator ? "Creator" : null,
         };
       }),

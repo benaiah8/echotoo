@@ -42,25 +42,39 @@ describe("postScheduleLabelStyles semantic buckets", () => {
     );
   });
 
-  it("next_weekday and in_days share violet styling on feed, rail, railCover, and text", () => {
-    expect(getPostScheduleLabelClasses("next_weekday", "feed")).toBe(
-      getPostScheduleLabelClasses("in_days", "feed"),
-    );
-    expect(getPostScheduleLabelClasses("next_weekday", "rail")).toBe(
-      getPostScheduleLabelClasses("in_days", "rail"),
-    );
-    expect(getPostScheduleLabelClasses("next_weekday", "railCover")).toBe(
-      getPostScheduleLabelClasses("in_days", "railCover"),
-    );
-    expect(getPostScheduleLabelTextClass("next_weekday")).toBe(
-      getPostScheduleLabelTextClass("in_days"),
-    );
-
-    const feedViolet = getPostScheduleLabelClasses("in_days", "feed");
-    expect(feedViolet).toContain("violet");
-    expect(feedViolet).not.toContain("green-500");
-    expect(feedViolet).not.toContain("blue-bg");
-    expect(feedViolet).not.toContain("bg-[var(--text)]/8");
+  it("named weekdays stay violet and long-range dates use subtle amber", () => {
+    for (const surface of ["feed", "rail"] as const) {
+      const weekday = getPostScheduleLabelClasses("next_weekday", surface);
+      const longRange = getPostScheduleLabelClasses("in_days", surface);
+      expect(weekday).toContain("text-violet-700");
+      expect(weekday).toContain("app-dark:text-violet-300");
+      expect(weekday).not.toContain("amber");
+      expect(longRange).toContain("text-amber-800");
+      expect(longRange).toContain("app-dark:text-amber-200");
+      expect(longRange).toContain("bg-amber-500/15");
+      expect(longRange).not.toContain("violet");
+      expect(longRange).not.toContain("green-500");
+      expect(longRange).not.toContain("blue-bg");
+      expect(longRange).not.toContain("bg-[var(--text)]/8");
+      expect(longRange).not.toBe(weekday);
+    }
+    const coverWeekday = getPostScheduleLabelClasses("next_weekday", "railCover");
+    const coverLong = getPostScheduleLabelClasses("in_days", "railCover");
+    expect(coverWeekday).toContain("violet");
+    expect(coverWeekday).not.toContain("amber");
+    expect(coverLong).toContain("border-amber-600/40");
+    expect(coverLong).toContain("app-dark:border-amber-300/40");
+    expect(coverLong).toContain("text-[var(--text)]");
+    expect(coverLong).not.toContain("violet");
+    expect(coverLong).not.toBe(coverWeekday);
+    const textWeekday = getPostScheduleLabelTextClass("next_weekday");
+    const textLong = getPostScheduleLabelTextClass("in_days");
+    expect(textWeekday).toContain("text-violet-700");
+    expect(textWeekday).toContain("app-dark:text-violet-300");
+    expect(textLong).toContain("text-amber-800");
+    expect(textLong).toContain("app-dark:text-amber-200");
+    expect(textLong).not.toContain("violet");
+    expect(textLong).not.toContain("rounded-md");
   });
 
   it("passed is muted gray; posted_ago stays plain non-pill", () => {

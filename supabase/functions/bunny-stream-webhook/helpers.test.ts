@@ -3,9 +3,11 @@ import {
   BUNNY_WEBHOOK_SIGNATURE_VERSION,
   computeBunnyWebhookSignatureHex,
   mapBunnyStatusToPostMediaStatus,
+  parseBunnyVideoMetadata,
   parseBunnyWebhookPayload,
   shouldApplyStatusUpdate,
   timingSafeEqualHex,
+  toBunnyVideoPresentationSize,
   type BunnyWebhookSignatureVerificationInput,
   verifyBunnyWebhookSignature,
 } from "./helpers.ts";
@@ -197,5 +199,59 @@ Deno.test("timingSafeEqualHex is constant-time shape check", () => {
   }
   if (timingSafeEqualHex("abc", "abd")) {
     throw new Error("expected unequal hex");
+  }
+});
+
+Deno.test("presentation size swaps axes only for 90/270 rotation", () => {
+  const portrait = toBunnyVideoPresentationSize(1920, 1080, 90);
+  if (portrait.width !== 1080 || portrait.height !== 1920) {
+    throw new Error("expected 90° swap to presentation portrait");
+  }
+  const neg = toBunnyVideoPresentationSize(1920, 1080, -90);
+  if (neg.width !== 1080 || neg.height !== 1920) {
+    throw new Error("expected -90° to normalize to 270 and swap");
+  }
+  const landscape = toBunnyVideoPresentationSize(1920, 1080, 0);
+  if (landscape.width !== 1920 || landscape.height !== 1080) {
+    throw new Error("expected no swap when rotation is 0");
+  }
+  const upsideDown = toBunnyVideoPresentationSize(1920, 1080, 180);
+  if (upsideDown.width !== 1920 || upsideDown.height !== 1080) {
+    throw new Error("expected no axis swap for 180°");
+  }
+  const missingRot = toBunnyVideoPresentationSize(1920, 1080, null);
+  if (missingRot.width !== 1920 || missingRot.height !== 1080) {
+    throw new Error("expected coded size when rotation is absent");
+  }
+});
+
+Deno.test("parseBunnyVideoMetadata persists presentation-oriented dims", () => {
+  const rotated = parseBunnyVideoMetadata({
+    thumbnailUrl: "https://cdn.example/thumb.jpg",
+    length: 12,
+    width: 1920,
+    height: 1080,
+    rotation: 90,
+  });
+  if (rotated.width !== 1080 || rotated.height !== 1920) {
+    throw new Error("expected presentation portrait dims from rotation 90");
+  }
+
+  const uprightPortrait = parseBunnyVideoMetadata({
+    width: 480,
+    height: 854,
+    rotation: 0,
+  });
+  if (uprightPortrait.width !== 480 || uprightPortrait.height !== 854) {
+    throw new Error("expected upright portrait coded size preserved");
+  }
+
+  const landscape = parseBunnyVideoMetadata({
+    width: 1280,
+    height: 720,
+    rotation: null,
+  });
+  if (landscape.width !== 1280 || landscape.height !== 720) {
+    throw new Error("expected landscape coded size when rotation null");
   }
 });

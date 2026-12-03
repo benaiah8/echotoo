@@ -165,7 +165,7 @@ export function patchDmInboxConversationSummary(
 
 /**
  * A known direct with no messages yet can become a Request on the first
- * inbound text or shared_post. The server classifies that; the client must
+ * inbound text, shared_post, or image. The server classifies that; the client must
  * reload instead of trusting is_request: false. Later messages, groups, and
  * the viewer's own send are stable and must not reload.
  * A null sender is an unread bump from the other person.
@@ -194,7 +194,11 @@ export function shouldPromoteRequestAfterReply(input: {
   messageKind: string;
 }): boolean {
   if (!input.delivered || !input.wasRequest) return false;
-  return input.messageKind === "text" || input.messageKind === "shared_post";
+  return (
+    input.messageKind === "text" ||
+    input.messageKind === "shared_post" ||
+    input.messageKind === "image"
+  );
 }
 
 /** In-place classification update. Does not insert a row. Groups stay unchanged. */

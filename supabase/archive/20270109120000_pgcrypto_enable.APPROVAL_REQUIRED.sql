@@ -1,0 +1,21 @@
+-- APPROVAL REQUIRED — do NOT apply with the Combined RPC by default.
+-- Phase 3K/3M: pgcrypto is the approved encryption substrate for Combined cursors
+-- (extensions.pgp_sym_encrypt / extensions.pgp_sym_decrypt). This repo does not
+-- ship CREATE EXTENSION inside 20270109120000_list_combined_discover_candidates.sql.
+--
+-- Production preflight (3L) already found pgcrypto in schema extensions — skip
+-- this file unless a future environment is missing it.
+--
+-- Verify first (read-only):
+--   SELECT e.extname, n.nspname
+--   FROM pg_extension e
+--   JOIN pg_namespace n ON n.oid = e.extnamespace
+--   WHERE e.extname = 'pgcrypto';
+--   SELECT to_regprocedure('extensions.pgp_sym_encrypt(text,text)');
+--   SELECT to_regprocedure('extensions.pgp_sym_decrypt(bytea,text)');
+--
+-- Only if missing, and only after explicit security/ops approval:
+-- CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
+--
+-- Cursor secret is Supabase Vault name combined_cursor_secret (dashboard).
+-- See DEPLOYMENT_RUNBOOK. Never hardcode the value here.

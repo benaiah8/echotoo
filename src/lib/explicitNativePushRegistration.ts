@@ -14,9 +14,11 @@ import { PushNotifications, type Token } from "@capacitor/push-notifications";
 import { supabase } from "./supabaseClient";
 import { isNativeApp } from "./storage/utils/capacitorDetection";
 import {
+  recordAndroidAlertChannelV2ForToken,
   upsertPushDevice,
   type PushDevicePlatform,
 } from "../api/services/pushDevices";
+import { ensureAndroidPushAlertChannel } from "./androidPushAlertChannel";
 
 function nativePlatform(): PushDevicePlatform | null {
   const p = Capacitor.getPlatform();
@@ -120,6 +122,7 @@ async function saveAndroidRegistrationToken(
     tokenPreview: safePushTokenPreview(value),
   });
 
+  const v2Ready = await ensureAndroidPushAlertChannel();
   const { error } = await upsertPushDevice(value, "android", userId);
   if (error) {
     console.warn("[explicitNativePush] registration failed", {
@@ -137,6 +140,21 @@ async function saveAndroidRegistrationToken(
   console.log("[explicitNativePush] token saved", {
     tokenPreview: safePushTokenPreview(value),
   });
+  if (v2Ready) {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    const sessionUserId = session?.user?.id ?? "";
+    if (sessionUserId === userId) {
+      const recorded = await recordAndroidAlertChannelV2ForToken(value, userId);
+      if (recorded.error) {
+        console.warn("[explicitNativePush] v2 channel capability not saved", {
+          reason: recorded.error.message,
+          tokenPreview: safePushTokenPreview(value),
+        });
+      }
+    }
+  }
   return {
     ok: true,
     dbUpsertStatus: "ok",

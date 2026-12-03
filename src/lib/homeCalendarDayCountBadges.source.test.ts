@@ -9,6 +9,7 @@ function read(rel: string): string {
 describe("Home calendar day count badges", () => {
   const body = read("src/components/create/CreateScheduleCalendarBody.tsx");
   const panel = read("src/components/home/HomeFilterCalendarPanel.tsx");
+  const peopleSheet = read("src/pages/people/PeopleFilterSheet.tsx");
   const overlay = read("src/components/home/HomeFiltersOverlay.tsx");
   const css = read("src/App.css");
 
@@ -18,7 +19,33 @@ describe("Home calendar day count badges", () => {
     expect(body).toContain("home-rdp-event-count");
   });
 
-  it("positions count as top-right badge in day cell (shared default)", () => {
+  it("shows a count skeleton only while filter calendar counts are loading", () => {
+    expect(body).toContain('countsState.status === "loading"');
+    expect(body).toContain("!day.outside && countsState.status === \"loading\"");
+    expect(body).toContain('data-home-calendar-count-skeleton="true"');
+    expect(body).toContain("home-rdp-event-count-skeleton");
+    expect(body).toContain("pointer-events-none");
+    expect(body).toContain("aria-hidden");
+    const skeletonAt = body.indexOf('data-home-calendar-count-skeleton="true"');
+    const skeletonBlock = body.slice(Math.max(0, skeletonAt - 280), skeletonAt + 80);
+    expect(skeletonBlock).not.toMatch(/>\s*\{count/);
+    expect(css).toContain(
+      "[data-filter-calendar] .rdp-theme .home-rdp-event-count-skeleton"
+    );
+    expect(css).toContain("color-mix(in oklab, var(--text) 22%, transparent)");
+    expect(css).toContain("@keyframes home-filters-count-skeleton");
+    expect(css).toMatch(
+      /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*home-rdp-event-count-skeleton[\s\S]*animation:\s*none/
+    );
+    expect(read("src/components/create/CreateFinalizeScheduleSheet.tsx")).not.toContain(
+      "homeDayEventCounts"
+    );
+    expect(read("src/components/ui/PlanScheduleFields.tsx")).not.toContain(
+      "homeDayEventCounts"
+    );
+  });
+
+  it("keeps absolute corner badge as the unused default outside filter calendars", () => {
     expect(css).toContain(".rdp-theme .home-rdp-event-count");
     expect(css).toMatch(/\.home-rdp-event-count[\s\S]*position:\s*absolute/);
     expect(css).toMatch(/top:\s*1px/);
@@ -26,13 +53,25 @@ describe("Home calendar day count badges", () => {
     expect(css).toMatch(/\.home-rdp-day-with-count[\s\S]*position:\s*relative/);
   });
 
-  it("uses Home-scoped stacked badge geometry inside the filters overlay", () => {
-    expect(css).toContain("[data-home-filters-overlay] .rdp-theme .home-rdp-event-count");
+  it("uses shared stacked badge geometry for Home and People filter calendars", () => {
+    expect(css).toContain("[data-filter-calendar] .rdp-theme .home-rdp-event-count");
     expect(css).toContain("position: static");
     expect(css).toContain("flex-direction: column");
     expect(css).toContain("min-height: 3.125rem");
     expect(css).toContain("font-size: 0.9375rem");
     expect(css).toContain("gap: 4px");
+    expect(panel).toContain('data-filter-calendar="true"');
+    expect(peopleSheet).toContain('data-filter-calendar="true"');
+    expect(panel).toContain('dayCountNoun="event"');
+    expect(peopleSheet).toContain('dayCountNoun="opportunity"');
+  });
+
+  it("labels counts as events on Home and opportunities on People", () => {
+    expect(body).toContain('dayCountNoun?: "event" | "opportunity"');
+    expect(body).toContain('dayCountNoun = "event"');
+    expect(body).toContain("const noun = count === 1 ? countNoun : `${countNoun}s`");
+    expect(body).toContain("`1 ${noun} on this day`");
+    expect(body).toContain("`${count} ${noun} on this day`");
   });
 
   it("uses legible badge typography and compact pill dimensions", () => {
@@ -53,7 +92,7 @@ describe("Home calendar day count badges", () => {
   it("lazy fetch gated by calendarVisible while overlay is open", () => {
     expect(panel).toContain("enabled: calendarVisible");
     expect(panel).toContain("useHomeCalendarMonthCounts");
-    expect(overlay).toContain("calendarVisible={open}");
+    expect(overlay).toContain("calendarVisible={open && !inPreferences}");
     expect(panel).toContain('dayPickerClassName="rdp-theme--full-width"');
   });
 

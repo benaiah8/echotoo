@@ -199,23 +199,26 @@
 }
 
 /*
- * Home filters overlay only — stack large day number above a distinct yellow
- * count badge (Open Plan absolute corner badges unchanged).
+ * Filter calendars only (Home + People) — stack day number above count badge.
+ * Create/schedule calendars omit data-filter-calendar and keep corner defaults unused
+ * (they do not pass homeDayEventCounts).
  */
-[data-home-filters-overlay] .rdp-theme .home-rdp-day-with-count {
+[data-filter-calendar] .rdp-theme .home-rdp-day-with-count {
   flex-direction: column;
   justify-content: center;
   gap: 4px;
   min-height: 3.125rem;
   padding: 5px 1px 6px;
 }
-[data-home-filters-overlay] .rdp-theme .home-rdp-day-num {
+[data-filter-calendar] .rdp-theme .home-rdp-day-num {
   display: block;
   line-height: 1.2;
   font-size: 0.9375rem; /* 15px — readable at 320px full-width cells */
   font-weight: 600;
+  color: var(--text);
+  opacity: 0.96;
 }
-[data-home-filters-overlay] .rdp-theme .home-rdp-event-count {
+[data-filter-calendar] .rdp-theme .home-rdp-event-count {
   position: static;
   top: auto;
   right: auto;
@@ -225,12 +228,38 @@
   font-size: 11px;
   font-weight: 700;
 }
-[data-home-filters-overlay] .rdp-theme.rdp-theme--full-width .rdp-day_button {
+[data-filter-calendar] .rdp-theme .home-rdp-event-count-skeleton {
+  background: color-mix(in oklab, var(--text) 22%, transparent);
+  color: transparent;
+  box-shadow: none;
+  animation: home-filters-count-skeleton 1.15s ease-in-out infinite;
+}
+[data-filter-calendar] .rdp-theme .rdp-day_selected .home-rdp-event-count-skeleton,
+[data-filter-calendar] .rdp-theme button.rdp-day_selected .home-rdp-event-count-skeleton {
+  background: color-mix(in oklab, var(--brand-ink) 28%, transparent);
+  color: transparent;
+}
+@keyframes home-filters-count-skeleton {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-filter-calendar] .rdp-theme .home-rdp-event-count-skeleton {
+    animation: none;
+    opacity: 0.72;
+  }
+}
+[data-filter-calendar] .rdp-theme.rdp-theme--full-width .rdp-day_button {
   height: auto !important;
   min-height: 3.125rem;
 }
-[data-home-filters-overlay] .rdp-theme.rdp-theme--full-width .rdp-day,
-[data-home-filters-overlay] .rdp-theme.rdp-theme--full-width .rdp-weekday {
+[data-filter-calendar] .rdp-theme.rdp-theme--full-width .rdp-day,
+[data-filter-calendar] .rdp-theme.rdp-theme--full-width .rdp-weekday {
   min-height: 3.125rem;
 }
 /* Soften default RDP modal chrome so borderless Home calendar stays clean */
@@ -288,11 +317,6 @@ html.theme-light [data-home-filters-overlay] [data-home-filters-calendar] {
 [data-home-filters-overlay] .rdp-theme .rdp-weekday,
 [data-home-filters-overlay] .rdp-theme .rdp-month_caption {
   color: var(--text) !important;
-}
-
-[data-home-filters-overlay] .rdp-theme .home-rdp-day-num {
-  color: var(--text);
-  opacity: 0.96;
 }
 
 /* Remove ALL circular styling and force rectangular selection */

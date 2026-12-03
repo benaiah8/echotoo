@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { supabase } from "../lib/supabaseClient";
 import {
   expressPairUpInterest,
@@ -19,8 +19,54 @@ import {
   type PairUpDeckKind,
 } from "../lib/pairUpCache";
 import { isNativeApp } from "../lib/storage/utils/capacitorDetection";
+import { scheduleAfterPeopleFirstPaint } from "../lib/peopleActivationPaint";
 import { useTabActive } from "../router/PersistentTabContainer.new";
 import { peopleDebugRecord } from "../lib/people/peopleDeckDebug";
+import {
+  noteDiscoverLoadAttemptStart as noteDiscoverLoadAttemptStartRaw,
+  noteDiscoverLoadCacheHit as noteDiscoverLoadCacheHitRaw,
+  noteDiscoverLoadCandidatesAccepted as noteDiscoverLoadCandidatesAcceptedRaw,
+  noteDiscoverLoadCandidatesDiscarded as noteDiscoverLoadCandidatesDiscardedRaw,
+  noteDiscoverLoadGenerationBump as noteDiscoverLoadGenerationBumpRaw,
+  noteDiscoverLoadRequestStart as noteDiscoverLoadRequestStartRaw,
+  noteDiscoverLoadRpcComplete as noteDiscoverLoadRpcCompleteRaw,
+} from "../lib/people/discoverLoadPresentationDebug";
+import {
+  peopleListFilterCacheKey,
+  type PeopleListFilter,
+} from "../lib/people/peopleListFilter";
+
+const PAIR_UP_LOAD_SURFACE = "pair_up" as const;
+const noteDiscoverLoadAttemptStart: typeof noteDiscoverLoadAttemptStartRaw = (
+  input
+) => noteDiscoverLoadAttemptStartRaw({ ...input, surface: PAIR_UP_LOAD_SURFACE });
+const noteDiscoverLoadCacheHit: typeof noteDiscoverLoadCacheHitRaw = (input) =>
+  noteDiscoverLoadCacheHitRaw({ ...input, surface: PAIR_UP_LOAD_SURFACE });
+const noteDiscoverLoadCandidatesAccepted: typeof noteDiscoverLoadCandidatesAcceptedRaw =
+  (input) =>
+    noteDiscoverLoadCandidatesAcceptedRaw({
+      ...input,
+      surface: PAIR_UP_LOAD_SURFACE,
+    });
+const noteDiscoverLoadCandidatesDiscarded: typeof noteDiscoverLoadCandidatesDiscardedRaw =
+  (input) =>
+    noteDiscoverLoadCandidatesDiscardedRaw({
+      ...input,
+      surface: PAIR_UP_LOAD_SURFACE,
+    });
+const noteDiscoverLoadGenerationBump: typeof noteDiscoverLoadGenerationBumpRaw = (
+  input
+) =>
+  noteDiscoverLoadGenerationBumpRaw({
+    ...input,
+    surface: PAIR_UP_LOAD_SURFACE,
+  });
+const noteDiscoverLoadRequestStart: typeof noteDiscoverLoadRequestStartRaw = (
+  input
+) => noteDiscoverLoadRequestStartRaw({ ...input, surface: PAIR_UP_LOAD_SURFACE });
+const noteDiscoverLoadRpcComplete: typeof noteDiscoverLoadRpcCompleteRaw = (
+  input
+) => noteDiscoverLoadRpcCompleteRaw({ ...input, surface: PAIR_UP_LOAD_SURFACE });
 import { clearDiscoverSentComments } from "../lib/people/discoverSentComment";
 import {
   markDuoInterestCleared,
@@ -35,6 +81,10 @@ import {
 } from "../lib/people/discoverHeartState";
 import { clearDiscoverRecentSeenHistory } from "../lib/people/discoverCandidateRotation";
 import {
+  clearDiscoverRefreshPresentation,
+  rotateDiscoverExplicitRefreshPage,
+} from "../lib/people/discoverRefreshVariety";
+import {
   appendDiscoverHardRefreshPage,
   shouldFetchDiscoverHardRefreshBoostPage,
 } from "../lib/people/discoverHardRefreshPrefetch";
@@ -42,6 +92,20 @@ import {
   discoverDiagNotePage,
   discoverDiagResetSession,
 } from "../lib/people/discoverCompletenessDiag";
+import {
+  pairUpFlagsAfterFilterIdentityChange,
+  pairUpFlagsAfterOwnedFetchSettle,
+  pairUpRequestOwnsGeneration,
+} from "../lib/people/peoplePairUpFilterGeneration";
+import { PEOPLE_DISCOVER_V3_ENABLED } from "../lib/featureFlags";
+import {
+  advanceDiscoverSessionWindow,
+  discoverRankingCacheSuffix,
+  ensureDiscoverSessionWindow,
+  getDiscoverSessionWindowRevisionForFlag,
+  peekDiscoverSessionWindow,
+  subscribeDiscoverSessionWindowForFlag,
+} from "../lib/people/discoverWindowContract";
 
 export type UsePairUpCandidatesResult = {
   candidates: PairUpCandidate[];
@@ -242,12 +306,21 @@ export function usePairUpCandidates(options?: {
    * Defaults true.
    */
   enabled?: boolean;
+  filter?: PeopleListFilter | null;
 }): UsePairUpCandidatesResult {
   const sourcePostId = options?.sourcePostId ?? null;
   const limit = options?.limit ?? 20;
   const kind = options?.kind ?? PAIR_UP_DECK_KIND_MY_PLANS;
   const enabled = options?.enabled !== false;
+  const filter = options?.filter ?? null;
+  const filterKey = peopleListFilterCacheKey(filter);
+  const filterRef = useRef(filter);
+  filterRef.current = filter;
   const isDiscover = kind === PAIR_UP_DECK_KIND_DISCOVER;
+  const discoverSessionRevision = useSyncExternalStore(
+    subscribeDiscoverSessionWindowForFlag,
+    getDiscoverSessionWindowRevisionForFlag
+  );
   const peopleActive = useTabActive("people");
   const [candidates, setCandidates] = useState<PairUpCandidate[]>([]);
   const [hasMore, setHasMore] = useState(false);
@@ -258,6 +331,15 @@ export function usePairUpCandidates(options?: {
   /** `undefined` = session not resolved yet; `null` = signed out. */
   const [userId, setUserId] = useState<string | null | undefined>(undefined);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const sessionWindow =
+    PEOPLE_DISCOVER_V3_ENABLED && isDiscover && typeof userId === "string"
+      ? peopleActive
+        ? ensureDiscoverSessionWindow(userId)
+        : peekDiscoverSessionWindow(userId)
+      : null;
+  const rankingKey = discoverRankingCacheSuffix(sessionWindow);
+  const listIdentity = `${filterKey}${rankingKey}`;
+  const rankingRevision = isDiscover ? discoverSessionRevision : 0;
 
   const peopleActiveRef = useRef(peopleActive);
   peopleActiveRef.current = peopleActive;
@@ -267,6 +349,12 @@ export function usePairUpCandidates(options?: {
   sourcePostIdRef.current = sourcePostId;
   const limitRef = useRef(limit);
   limitRef.current = limit;
+  const seenFilterKeyRef = useRef<string | null>(null);
+  const discoverWindowRef = useRef<number | null>(null);
+  discoverWindowRef.current = sessionWindow;
+  const rankingKeyRef = useRef("");
+  rankingKeyRef.current = rankingKey;
+  const holdIdentityFetchRef = useRef(false);
   const kindRef = useRef(kind);
   kindRef.current = kind;
   const isDiscoverRef = useRef(isDiscover);
@@ -343,14 +431,17 @@ export function usePairUpCandidates(options?: {
     scopedUserIdRef.current = userId;
     listGenerationRef.current += 1;
     inflightRef.current = null;
+    holdIdentityFetchRef.current = false;
     if (prev != null && prev !== userId) {
       clearDiscoverRecentSeenHistory(prev);
+      clearDiscoverRefreshPresentation(prev);
     }
     if (!userId) {
       if (isDiscover) {
         clearDiscoverCommentRetention();
         setDiscoverHeartViewer(null);
         clearDiscoverRecentSeenHistory();
+        clearDiscoverRefreshPresentation();
       }
       resetDeckLocalState({ hasLoaded: false });
       return;
@@ -377,9 +468,18 @@ export function usePairUpCandidates(options?: {
 
     const genAtStart = listGenerationRef.current;
     const fetchSeq = isDiscoverRef.current ? startDiscoverHeartListFetch() : 0;
+    const usable =
+      candidatesRef.current.length > 0 || hasLoadedRef.current;
+    const discoverAttemptId = isDiscoverRef.current
+      ? noteDiscoverLoadRequestStart({
+          generation: genAtStart,
+          reason: usable ? "soft_revalidate" : "cold",
+          force,
+          background: usable,
+          peopleActive: peopleActiveRef.current,
+        })
+      : "";
     const run = (async () => {
-      const usable =
-        candidatesRef.current.length > 0 || hasLoadedRef.current;
       peopleDebugRecord("fetch:start", {
         hook: "pairUp",
         kind: kindRef.current,
@@ -399,10 +499,37 @@ export function usePairUpCandidates(options?: {
           offset: 0,
           force,
           kind: kindRef.current,
+          filter: filterRef.current,
+          discoverWindow: discoverWindowRef.current,
         });
-        if (genAtStart !== listGenerationRef.current) return;
-        if (userIdRef.current !== uid) return;
+        if (genAtStart !== listGenerationRef.current) {
+          if (isDiscoverRef.current) {
+            noteDiscoverLoadCandidatesDiscarded({
+              attemptId: discoverAttemptId,
+              generation: genAtStart,
+              reason: "stale_generation",
+            });
+          }
+          return;
+        }
+        if (userIdRef.current !== uid) {
+          if (isDiscoverRef.current) {
+            noteDiscoverLoadCandidatesDiscarded({
+              attemptId: discoverAttemptId,
+              generation: genAtStart,
+              reason: "user_changed",
+            });
+          }
+          return;
+        }
         if (kindRef.current === PAIR_UP_DECK_KIND_DISCOVER) {
+          noteDiscoverLoadRpcComplete({
+            attemptId: discoverAttemptId,
+            generation: genAtStart,
+            candidateCount: page.candidates.length,
+            hasMore: page.has_more,
+            ok: true,
+          });
           const incomingIds = new Set(
             page.candidates.map((row) => row.opportunity_id)
           );
@@ -457,6 +584,13 @@ export function usePairUpCandidates(options?: {
               ? "softRevalidatePreservedTail"
               : null,
           });
+          noteDiscoverLoadCandidatesAccepted({
+            attemptId: discoverAttemptId,
+            generation: genAtStart,
+            candidateCount: page.candidates.length,
+            source: "rpc",
+            softTailPreserved: preserveTail,
+          });
           peopleDebugRecord("fetch:complete", {
             hook: "pairUp",
             kind: kindRef.current,
@@ -481,10 +615,34 @@ export function usePairUpCandidates(options?: {
         hasLoadedRef.current = true;
         setError(null);
       } catch (err) {
-        if (genAtStart !== listGenerationRef.current) return;
-        if (userIdRef.current !== uid) return;
+        if (genAtStart !== listGenerationRef.current) {
+          if (isDiscoverRef.current) {
+            noteDiscoverLoadCandidatesDiscarded({
+              attemptId: discoverAttemptId,
+              generation: genAtStart,
+              reason: "stale_generation",
+            });
+          }
+          return;
+        }
+        if (userIdRef.current !== uid) {
+          if (isDiscoverRef.current) {
+            noteDiscoverLoadCandidatesDiscarded({
+              attemptId: discoverAttemptId,
+              generation: genAtStart,
+              reason: "user_changed",
+            });
+          }
+          return;
+        }
         const rpcErr = toPairUpRpcError(err);
         if (isDiscoverRef.current) {
+          noteDiscoverLoadRpcComplete({
+            attemptId: discoverAttemptId,
+            generation: genAtStart,
+            candidateCount: 0,
+            ok: false,
+          });
           discoverDiagNotePage({
             accountKey: uid,
             pageIndex: discoverPageIndexRef.current,
@@ -510,9 +668,18 @@ export function usePairUpCandidates(options?: {
           hasLoadedRef.current = false;
         }
       } finally {
-        if (genAtStart === listGenerationRef.current) {
-          setLoading(false);
-          setIsValidating(false);
+        const flags = pairUpFlagsAfterOwnedFetchSettle({
+          requestGen: genAtStart,
+          activeGen: listGenerationRef.current,
+          current: {
+            loading: true,
+            isValidating: true,
+          },
+        });
+        // Obsolete finally must not clear a newer generation's flags.
+        if (pairUpRequestOwnsGeneration(genAtStart, listGenerationRef.current)) {
+          setLoading(flags.loading);
+          setIsValidating(flags.isValidating);
         }
       }
     })();
@@ -548,6 +715,35 @@ export function usePairUpCandidates(options?: {
     }
 
     const gen = ++listGenerationRef.current;
+    const hardAttemptId = isDiscoverRef.current
+      ? noteDiscoverLoadAttemptStart({
+          reason: "hard_refresh",
+          generation: gen,
+          force: true,
+          background: false,
+          peopleActive: peopleActiveRef.current,
+        })
+      : "";
+    if (isDiscoverRef.current) {
+      noteDiscoverLoadGenerationBump({
+        attemptId: hardAttemptId,
+        generation: gen,
+        reason: "hard_refresh",
+      });
+    }
+    if (
+      PEOPLE_DISCOVER_V3_ENABLED &&
+      isDiscoverRef.current &&
+      peopleActiveRef.current &&
+      uid
+    ) {
+      const nextWindow = advanceDiscoverSessionWindow(uid, true);
+      discoverWindowRef.current = nextWindow;
+      rankingKeyRef.current = discoverRankingCacheSuffix(nextWindow);
+      seenFilterKeyRef.current =
+        peopleListFilterCacheKey(filterRef.current) + rankingKeyRef.current;
+      holdIdentityFetchRef.current = true;
+    }
     inflightRef.current = null;
     const fetchSeq = isDiscoverRef.current ? startDiscoverHeartListFetch() : 0;
     // Hard refresh always starts a new paging cycle from a forced page-0.
@@ -563,6 +759,16 @@ export function usePairUpCandidates(options?: {
     }
     const usable =
       candidatesRef.current.length > 0 || hasLoadedRef.current;
+    if (isDiscoverRef.current) {
+      noteDiscoverLoadRequestStart({
+        attemptId: hardAttemptId,
+        generation: gen,
+        reason: "hard_refresh",
+        force: true,
+        background: usable,
+        peopleActive: peopleActiveRef.current,
+      });
+    }
     peopleDebugRecord("fetch:start", {
       hook: "pairUp",
       kind: kindRef.current,
@@ -583,9 +789,29 @@ export function usePairUpCandidates(options?: {
         offset: 0,
         force: true,
         kind: kindRef.current,
+        filter: filterRef.current,
+        discoverWindow: discoverWindowRef.current,
       });
-      if (gen !== listGenerationRef.current) return;
-      if (userIdRef.current !== uid) return;
+      if (gen !== listGenerationRef.current) {
+        if (isDiscoverRef.current) {
+          noteDiscoverLoadCandidatesDiscarded({
+            attemptId: hardAttemptId,
+            generation: gen,
+            reason: "stale_generation",
+          });
+        }
+        return;
+      }
+      if (userIdRef.current !== uid) {
+        if (isDiscoverRef.current) {
+          noteDiscoverLoadCandidatesDiscarded({
+            attemptId: hardAttemptId,
+            generation: gen,
+            reason: "user_changed",
+          });
+        }
+        return;
+      }
 
       let accumulated = page.candidates;
       let pageHasMore = page.has_more;
@@ -593,6 +819,13 @@ export function usePairUpCandidates(options?: {
       let pagesFetched = 1;
 
       if (kindRef.current === PAIR_UP_DECK_KIND_DISCOVER) {
+        noteDiscoverLoadRpcComplete({
+          attemptId: hardAttemptId,
+          generation: gen,
+          candidateCount: page.candidates.length,
+          hasMore: page.has_more,
+          ok: true,
+        });
         discoverFirstPageIdsRef.current = new Set(
           page.candidates.map((row) => row.opportunity_id)
         );
@@ -622,6 +855,8 @@ export function usePairUpCandidates(options?: {
             kind: PAIR_UP_DECK_KIND_DISCOVER,
             limit: limitRef.current,
             cursor: pageCursor,
+            filter: filterRef.current,
+            discoverWindow: discoverWindowRef.current,
           });
           if (gen !== listGenerationRef.current) return;
           if (userIdRef.current !== uid) return;
@@ -647,6 +882,20 @@ export function usePairUpCandidates(options?: {
         }
       }
 
+      if (gen !== listGenerationRef.current) return;
+      if (userIdRef.current !== uid) return;
+      if (
+        PEOPLE_DISCOVER_V3_ENABLED &&
+        kindRef.current === PAIR_UP_DECK_KIND_DISCOVER
+      ) {
+        const rotated = rotateDiscoverExplicitRefreshPage(uid, page.candidates);
+        const pageZeroIds = new Set(
+          page.candidates.map((row) => row.opportunity_id)
+        );
+        const tail = accumulated.filter((row) => !pageZeroIds.has(row.opportunity_id));
+        accumulated = [...rotated, ...tail];
+      }
+
       setCandidates(() =>
         kindRef.current === PAIR_UP_DECK_KIND_DISCOVER
           ? uniqueByOpportunityId(
@@ -656,6 +905,14 @@ export function usePairUpCandidates(options?: {
             )
           : uniqueByOpportunityId(accumulated)
       );
+      if (kindRef.current === PAIR_UP_DECK_KIND_DISCOVER) {
+        noteDiscoverLoadCandidatesAccepted({
+          attemptId: hardAttemptId,
+          generation: gen,
+          candidateCount: accumulated.length,
+          source: "hard_refresh",
+        });
+      }
       nextCursorRef.current = pageCursor;
       setNextCursor(pageCursor);
       setHasMore(pageHasMore);
@@ -691,9 +948,15 @@ export function usePairUpCandidates(options?: {
       hasLoadedRef.current = false;
       throw rpcErr;
     } finally {
-      if (gen === listGenerationRef.current) {
-        setLoading(false);
-        setIsValidating(false);
+      if (pairUpRequestOwnsGeneration(gen, listGenerationRef.current)) {
+        holdIdentityFetchRef.current = false;
+        const flags = pairUpFlagsAfterOwnedFetchSettle({
+          requestGen: gen,
+          activeGen: listGenerationRef.current,
+          current: { loading: true, isValidating: true },
+        });
+        setLoading(flags.loading);
+        setIsValidating(flags.isValidating);
       }
     }
   }, [resetDeckLocalState, noteDiscoverCycleReceived]);
@@ -724,8 +987,54 @@ export function usePairUpCandidates(options?: {
       return;
     }
 
+    if (seenFilterKeyRef.current !== listIdentity) {
+      const firstFilter = seenFilterKeyRef.current === null;
+      seenFilterKeyRef.current = listIdentity;
+      if (!firstFilter) {
+        listGenerationRef.current += 1;
+        inflightRef.current = null;
+        holdIdentityFetchRef.current = false;
+        nextCursorRef.current = null;
+        candidatesRef.current = [];
+        hasLoadedRef.current = false;
+        if (isDiscover) {
+          const filterAttempt = noteDiscoverLoadAttemptStart({
+            reason: "filter",
+            generation: listGenerationRef.current,
+            peopleActive: true,
+          });
+          noteDiscoverLoadGenerationBump({
+            attemptId: filterAttempt,
+            generation: listGenerationRef.current,
+            reason: "filter",
+          });
+          discoverCycleReceivedIdsRef.current = new Set();
+          discoverFirstPageIdsRef.current = new Set();
+          discoverPageIndexRef.current = 0;
+        }
+        setCandidates([]);
+        setNextCursor(null);
+        setHasMore(false);
+        setHasLoaded(false);
+        // Drop obsolete hardRefresh/soft validating; keep cold load for new key.
+        const flags = pairUpFlagsAfterFilterIdentityChange();
+        setLoading(flags.loading);
+        setIsValidating(flags.isValidating);
+      }
+    }
+
     const cacheSourcePostId = isDiscover ? null : sourcePostId;
-    const cached = getCachedPairUpDeck(userId, cacheSourcePostId, 0, kind);
+    const cached = getCachedPairUpDeck(
+      userId,
+      cacheSourcePostId,
+      0,
+      kind,
+      filterKey,
+      rankingKey
+    );
+    if (!cached && holdIdentityFetchRef.current) {
+      return;
+    }
     if (cached && candidatesRef.current.length === 0) {
       const cachedRows = isDiscover
         ? cached.candidates.map((row) => reconcileDiscoverHeartCandidate(row, 0))
@@ -734,6 +1043,10 @@ export function usePairUpCandidates(options?: {
       hasLoadedRef.current = true;
       nextCursorRef.current = cached.next_cursor ?? null;
       if (isDiscover) {
+        noteDiscoverLoadCacheHit({
+          generation: listGenerationRef.current,
+          candidateCount: cachedRows.length,
+        });
         discoverFirstPageIdsRef.current = new Set(
           cachedRows.map((row) => row.opportunity_id)
         );
@@ -765,12 +1078,37 @@ export function usePairUpCandidates(options?: {
     }
 
     if (!cached) {
+      // Cold path: load immediately so first paint can settle with data.
       void revalidate(false);
       return;
     }
-    if (isPairUpDeckSoftStale(userId, cacheSourcePostId, 0, kind)) {
-      void revalidate(true);
+    // N1b: soft-stale refresh is noncritical — paint retained deck first.
+    let cancelDeferred: (() => void) | undefined;
+    if (
+      isPairUpDeckSoftStale(
+        userId,
+        cacheSourcePostId,
+        0,
+        kind,
+        filterKey,
+        rankingKey
+      )
+    ) {
+      cancelDeferred = scheduleAfterPeopleFirstPaint(
+        () => {
+          if (!peopleActiveRef.current || !enabledRef.current) return;
+          if (!userIdRef.current) return;
+          void revalidate(true);
+        },
+        {
+          isStillCurrent: () =>
+            peopleActiveRef.current === true && enabledRef.current === true,
+        }
+      );
     }
+    return () => {
+      cancelDeferred?.();
+    };
   }, [
     enabled,
     userId,
@@ -781,6 +1119,10 @@ export function usePairUpCandidates(options?: {
     revalidate,
     resetDeckLocalState,
     noteDiscoverCycleReceived,
+    filterKey,
+    listIdentity,
+    rankingKey,
+    rankingRevision,
   ]);
 
   useEffect(() => {
@@ -797,7 +1139,9 @@ export function usePairUpCandidates(options?: {
           uid,
           cacheSourcePostId,
           0,
-          kindRef.current
+          kindRef.current,
+          peopleListFilterCacheKey(filterRef.current),
+          rankingKeyRef.current
         )
       ) {
         return;
@@ -891,6 +1235,14 @@ export function usePairUpCandidates(options?: {
     }
     const gen = listGenerationRef.current;
     const fetchSeq = isDiscoverRef.current ? startDiscoverHeartListFetch() : 0;
+    const loadMoreAttemptId =
+      kind === PAIR_UP_DECK_KIND_DISCOVER
+        ? noteDiscoverLoadRequestStart({
+            generation: gen,
+            reason: "load_more",
+            peopleActive: peopleActiveRef.current,
+          })
+        : "";
     setError(null);
     peopleDebugRecord("loadMore:start", {
       hook: "pairUp",
@@ -922,13 +1274,48 @@ export function usePairUpCandidates(options?: {
           await revalidate(true);
           return;
         }
+        const windowAtStart = discoverWindowRef.current;
         const page = await listPairUpCandidates({
           kind,
           limit,
           cursor,
+          filter: filterRef.current,
+          discoverWindow: windowAtStart,
         });
-        if (gen !== listGenerationRef.current) return;
-        if (userIdRef.current !== uid) return;
+        if (gen !== listGenerationRef.current) {
+          noteDiscoverLoadCandidatesDiscarded({
+            attemptId: loadMoreAttemptId,
+            generation: gen,
+            reason: "stale_generation",
+          });
+          return;
+        }
+        if (userIdRef.current !== uid) {
+          noteDiscoverLoadCandidatesDiscarded({
+            attemptId: loadMoreAttemptId,
+            generation: gen,
+            reason: "user_changed",
+          });
+          return;
+        }
+        if (
+          discoverRankingCacheSuffix(windowAtStart) !==
+          discoverRankingCacheSuffix(discoverWindowRef.current)
+        ) {
+          noteDiscoverLoadCandidatesDiscarded({
+            attemptId: loadMoreAttemptId,
+            generation: gen,
+            reason: "window_changed",
+          });
+          return;
+        }
+        noteDiscoverLoadRpcComplete({
+          attemptId: loadMoreAttemptId,
+          generation: gen,
+          candidateCount: page.candidates.length,
+          hasMore: page.has_more,
+          ok: true,
+        });
         discoverPageIndexRef.current += 1;
         noteDiscoverCycleReceived(page.candidates);
         setCandidates((prev) =>
@@ -939,6 +1326,12 @@ export function usePairUpCandidates(options?: {
             )
           )
         );
+        noteDiscoverLoadCandidatesAccepted({
+          attemptId: loadMoreAttemptId,
+          generation: gen,
+          candidateCount: page.candidates.length,
+          source: "load_more",
+        });
         setHasMore(page.has_more);
         nextCursorRef.current = page.next_cursor ?? null;
         setNextCursor(page.next_cursor ?? null);
@@ -966,6 +1359,7 @@ export function usePairUpCandidates(options?: {
         limit,
         offset: candidatesRef.current.length,
         kind,
+        filter: filterRef.current,
       });
       if (gen !== listGenerationRef.current) return;
       if (userIdRef.current !== uid) return;

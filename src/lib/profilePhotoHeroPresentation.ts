@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import { isLoadableUploadedAvatar } from "./avatarDisplayUrl";
 import { PROFILE_PHOTOS_MAX } from "./profilePhotos";
 
 /** Shared squircle hero — height follows aspect ratio of current column width. */
@@ -35,6 +36,19 @@ export const PROFILE_HERO_WRAPPER_CLASS =
  * clears the search chrome (Own + Other).
  */
 export const PROFILE_HERO_TOP_PAD_CLASS = "pt-4";
+
+/**
+ * Echo-only hero (no photo cards). The member badge hangs above the circle,
+ * so this pad is larger than the photo-card pad and still short of a new section.
+ */
+export const PROFILE_HERO_ECHO_ONLY_TOP_PAD_CLASS = "pt-5";
+
+/**
+ * Echo-only clearance under ProfileTopBar. The badge is absolute `top-0` with
+ * upward translate, so padding alone does not push it below the chrome —
+ * this margin moves the whole Echo-only block (Own + Other).
+ */
+export const PROFILE_HERO_ECHO_ONLY_TOP_MARGIN_CLASS = "mt-3";
 
 /** Compact → expanded size reveal (width drives height via aspect). */
 export const PROFILE_HERO_EXPAND_MS = 260;
@@ -92,6 +106,48 @@ export function shouldShowProfileHeroCycleNav(cycleItemCount: number): boolean {
 /** Own Profile hero includes an Add slot while under the 3-photo max. */
 export function ownProfileHeroShowsAddSlot(photoCount: number): boolean {
   return Math.max(0, photoCount) < PROFILE_PHOTOS_MAX;
+}
+
+export type ProfileHeroCardItem =
+  | { kind: "photo"; path: string; slot: number }
+  | { kind: "add"; slot: number };
+
+/**
+ * Drop Google, preset, and unresolved paths before the three-photo cap.
+ * A later valid photo is not hidden by earlier invalid entries.
+ */
+export function visibleProfileHeroPhotos(args: {
+  profile_photos?: string[] | null;
+  avatar_url?: string | null;
+}): string[] {
+  const raw = Array.isArray(args.profile_photos) ? args.profile_photos : [];
+  const photos: string[] = [];
+  for (const item of raw) {
+    if (!isLoadableUploadedAvatar(item) || photos.includes(item.trim())) continue;
+    photos.push(item.trim());
+    if (photos.length >= PROFILE_PHOTOS_MAX) break;
+  }
+  if (photos.length > 0) return photos;
+
+  const avatar =
+    typeof args.avatar_url === "string" ? args.avatar_url.trim() : "";
+  return isLoadableUploadedAvatar(avatar) ? [avatar] : [];
+}
+
+/**
+ * Valid photos plus at most one Add card. Other profiles pass showAdd false.
+ */
+export function buildProfileHeroCards(
+  photos: readonly string[],
+  showAdd: boolean,
+): ProfileHeroCardItem[] {
+  const photoItems: ProfileHeroCardItem[] = photos.map((path, slot) => ({
+    kind: "photo",
+    path,
+    slot,
+  }));
+  if (!showAdd || photoItems.length >= PROFILE_PHOTOS_MAX) return photoItems;
+  return [...photoItems, { kind: "add", slot: photoItems.length }];
 }
 
 /**

@@ -3,6 +3,7 @@ import type { HomeHangoutOccurrenceDayCountsMap } from "../api/queries/getHomeHa
 import {
   invalidateHomeCalendarMonthCountsCache,
   loadHomeCalendarMonthCounts,
+  peekHomeCalendarMonthCounts,
   pickerMonthToStartYmd,
 } from "../lib/homeCalendarMonthCountsCache";
 
@@ -20,6 +21,36 @@ const INITIAL: HomeCalendarMonthCountsState = {
   countsByYmd: null,
   missingRpc: false,
 };
+
+/**
+ * What to show before a fetch settles.
+ * A cache hit or the same month's current ready map stays visible.
+ * A different month or friends filter never keeps the previous map.
+ */
+export function nextHomeCalendarCountsState(input: {
+  enabled: boolean;
+  peeked: HomeHangoutOccurrenceDayCountsMap | null;
+  previous: HomeCalendarMonthCountsState;
+  previousKey: string | null;
+  requestKey: string;
+}): HomeCalendarMonthCountsState {
+  if (!input.enabled) return INITIAL;
+  if (input.peeked) {
+    return {
+      status: "ready",
+      countsByYmd: input.peeked,
+      missingRpc: false,
+    };
+  }
+  if (
+    input.previousKey === input.requestKey &&
+    input.previous.status === "ready" &&
+    input.previous.countsByYmd
+  ) {
+    return input.previous;
+  }
+  return { status: "loading", countsByYmd: null, missingRpc: false };
+}
 
 export type UseHomeCalendarMonthCountsParams = {
   enabled: boolean;
@@ -39,7 +70,24 @@ export function useHomeCalendarMonthCounts(
   const monthStartYmd = pickerMonthToStartYmd(displayMonth);
 
   const [state, setState] = useState<HomeCalendarMonthCountsState>(INITIAL);
+  const [shownKey, setShownKey] = useState<string | null>(null);
   const requestSeq = useRef(0);
+  const requestKey = enabled ? `${monthStartYmd}|${friendsOnly ? "1" : "0"}` : "";
+
+  if (shownKey !== requestKey) {
+    const peeked = enabled
+      ? peekHomeCalendarMonthCounts({ monthStartYmd, friendsOnly })
+      : null;
+    const next = nextHomeCalendarCountsState({
+      enabled,
+      peeked,
+      previous: state,
+      previousKey: shownKey,
+      requestKey,
+    });
+    setShownKey(requestKey);
+    setState(next);
+  }
 
   const prevRefreshEpoch = useRef(refreshEpoch);
   useEffect(() => {
@@ -62,7 +110,15 @@ export function useHomeCalendarMonthCounts(
     const seq = ++requestSeq.current;
     const controller = new AbortController();
 
-    setState({ status: "loading", countsByYmd: null, missingRpc: false });
+    setState((previous) =>
+      nextHomeCalendarCountsState({
+        enabled: true,
+        peeked: peekHomeCalendarMonthCounts({ monthStartYmd, friendsOnly }),
+        previous,
+        previousKey: requestKey,
+        requestKey,
+      })
+    );
 
     void (async () => {
       const result = await loadHomeCalendarMonthCounts({
@@ -92,7 +148,7 @@ export function useHomeCalendarMonthCounts(
     return () => {
       controller.abort();
     };
-  }, [enabled, monthStartYmd, friendsOnly, refreshEpoch]);
+  }, [enabled, monthStartYmd, friendsOnly, refreshEpoch, requestKey]);
 
   return state;
 }

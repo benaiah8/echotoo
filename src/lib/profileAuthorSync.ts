@@ -85,6 +85,15 @@ export function patchPostAuthorForProfileUpdate<T extends Record<string, unknown
       username: profile.username,
       display_name: profile.display_name,
       avatar_url: profile.avatar_url,
+      ...("echo_preset" in (existing ?? {})
+        ? {
+            echo_preset:
+              typeof existing?.echo_preset === "string" ||
+              existing?.echo_preset === null
+                ? existing.echo_preset
+                : null,
+          }
+        : {}),
     },
   }) as T;
 }

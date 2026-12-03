@@ -1,9 +1,9 @@
 import PolicyPage from "./PolicyPage";
 import PolicyPageLayout from "../../components/policy/PolicyPageLayout";
 
-export default function CommunityGuidelinesPage() {
+/** Pure policy document — shared by the live page and build-time prerender. */
+export function CommunityGuidelinesPolicyDocument() {
   return (
-    <PolicyPageLayout>
       <PolicyPage
         title="Community Guidelines"
         intro="These guidelines help keep EchoToo a safe and welcoming space for everyone."
@@ -148,6 +148,13 @@ export default function CommunityGuidelinesPage() {
         </p>
         {/* POLICY CONTENT END */}
       </PolicyPage>
+  );
+}
+
+export default function CommunityGuidelinesPage() {
+  return (
+    <PolicyPageLayout>
+      <CommunityGuidelinesPolicyDocument />
     </PolicyPageLayout>
   );
 }

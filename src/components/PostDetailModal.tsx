@@ -23,6 +23,7 @@ import {
 import { mergeUiCriticalPostFields } from "../lib/mergeUiCriticalPostFields";
 import { PostDetailDismissContext } from "../context/PostDetailDismissContext";
 import { isNativeApp } from "../lib/storage/utils/capacitorDetection";
+import { appHomePath } from "../lib/webAppRouting";
 import { subscribeAndroidPostDetailModalBack } from "../lib/androidPostDetailModalBack";
 import { shouldSuppressUnderlyingBackForPairUpPhotoPrompt } from "../lib/pairUpPhotoPromptStore";
 import { useCreateKeyboardInset } from "../hooks/useCreateKeyboardInset";
@@ -148,7 +149,9 @@ export default function PostDetailModal() {
         { state: bgState, replace: true },
       );
     } else {
-      navigate("/", { replace: true });
+      // Cold/shared opens may omit backgroundLocation — return to app Home
+      // (web `/app`, native `/`), not marketing `/` on web.
+      navigate(appHomePath(), { replace: true });
     }
   }, [navigate, backgroundLocation]);
 

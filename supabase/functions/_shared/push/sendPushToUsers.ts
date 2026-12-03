@@ -2,6 +2,7 @@
  * Higher-level multi-device push sender for Supabase Edge functions.
  */
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+import { androidAlertsChannelForPush } from "./androidNotificationDelivery.ts";
 import { sendFcmToDevice } from "./fcm.ts";
 import {
   emptyPlatformCounts,
@@ -93,7 +94,14 @@ export async function sendPushToDeviceTargets(
       targetDevice.token,
       targetDevice.platform,
       options.data,
-      options.fcmSendOptions
+      {
+        ...options.fcmSendOptions,
+        androidAlertsChannel: androidAlertsChannelForPush({
+          platform: targetDevice.platform,
+          eventType: options.data.type,
+          storedChannel: targetDevice.androidAlertChannel,
+        }),
+      }
     );
     if (result.ok) {
       sent++;

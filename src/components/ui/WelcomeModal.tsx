@@ -1,4 +1,4 @@
-import { type MouseEvent } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 import {
   PiAppleLogo,
   PiConfetti,
@@ -8,6 +8,7 @@ import {
 import { useNavigate } from "react-router-dom";
 import { getOwlLogoPath } from "../../lib/assets";
 import { DESKTOP_POLICY_NAV } from "../../lib/desktopPolicyRoutes";
+import { DESKTOP_BREAKPOINT } from "../../lib/desktopLayoutDetection";
 import { useOverlayBackgroundScrollLock } from "../../hooks/useOverlayBackgroundScrollLock";
 import { openExternalUrl } from "../../lib/openExternalUrl";
 import { isNativeApp } from "../../lib/storage/utils/capacitorDetection";
@@ -16,6 +17,9 @@ import {
   getFeedbackMailto,
   SUPPORT_EMAIL,
 } from "../../lib/supportConfig";
+import { Paths } from "../../router/Paths";
+import { markWebWebsiteIntent } from "../../lib/webAppRouting";
+import { usePublishedVideoObscuringOverlay } from "../../lib/publishedMedia";
 
 export type WelcomeModalCloseSource = "x" | "got-it";
 
@@ -24,9 +28,32 @@ interface WelcomeModalProps {
   onClose: (source: WelcomeModalCloseSource) => void;
 }
 
+/** Mobile web only — not native, not desktop phone-shell browser. */
+function useShowMobileWebWebsiteCta(): boolean {
+  const [show, setShow] = useState(() => {
+    if (typeof window === "undefined") return false;
+    if (isNativeApp()) return false;
+    return window.innerWidth < DESKTOP_BREAKPOINT;
+  });
+
+  useEffect(() => {
+    if (isNativeApp()) {
+      setShow(false);
+      return;
+    }
+    const update = () => setShow(window.innerWidth < DESKTOP_BREAKPOINT);
+    update();
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
+
+  return show;
+}
+
 export default function WelcomeModal({ isOpen, onClose }: WelcomeModalProps) {
   const navigate = useNavigate();
   const hideStoreSection = isNativeApp();
+  const showMobileWebWebsiteCta = useShowMobileWebWebsiteCta();
 
   const handleGotItClick = (e: MouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
@@ -45,7 +72,18 @@ export default function WelcomeModal({ isOpen, onClose }: WelcomeModalProps) {
     navigate(path);
   };
 
+  /** Close as got-it so logged-out auth-on-× does not fire; then open marketing `/`. */
+  const handleViewWebsiteClick = (e: MouseEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    markWebWebsiteIntent();
+    onClose("got-it");
+    navigate(Paths.home);
+  };
+
   useOverlayBackgroundScrollLock(isOpen);
+  // Pause published feed/profile video while Welcome covers the host (no exit animation).
+  usePublishedVideoObscuringOverlay(isOpen, "welcome-modal");
 
   if (!isOpen) return null;
 
@@ -72,6 +110,16 @@ export default function WelcomeModal({ isOpen, onClose }: WelcomeModalProps) {
               near you, and share places, recommendations, and ideas worth
               showing up for — not endless scrolling.
             </p>
+            {showMobileWebWebsiteCta ? (
+              <button
+                type="button"
+                data-echotoo-welcome-view-website="true"
+                onClick={handleViewWebsiteClick}
+                className="mt-5 w-full rounded-lg border border-[var(--brand)]/40 bg-[rgba(247,208,71,0.1)] py-3 text-sm font-semibold text-[var(--text)] transition hover:border-[var(--brand)]/55 hover:bg-[rgba(247,208,71,0.14)]"
+              >
+                View Website
+              </button>
+            ) : null}
           </header>
 
           {/* Get EchoToo — web only */}

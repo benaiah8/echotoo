@@ -448,12 +448,14 @@ describe("PASS PV3.3 — Create publish order race", () => {
 });
 
 describe("PASS PV3.3 — diagnostics contracts", () => {
-  it("DEV warm-seed + publish-order log tags present", () => {
+  it("DEV warm-seed + publish-order log tags present (verbose opt-in)", () => {
     const helper = read(
       "src/lib/publishedMedia/seedPublishedMediaFromFeedItems.ts",
     );
     expect(helper).toContain("[echotoo published media] warm-seed");
+    expect(helper).toContain("isPublishedMediaVerboseLogEnabled");
     const finalize = read("src/pages/CreateFinalizePage.tsx");
     expect(finalize).toContain("[echotoo published media] publish-order");
+    expect(finalize).toContain("isPublishedMediaVerboseLogEnabled");
   });
 });

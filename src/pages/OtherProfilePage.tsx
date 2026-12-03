@@ -14,6 +14,7 @@ import { useDispatch, useSelector } from "react-redux";
 import { setAuthModal } from "../reducers/modalReducer";
 import { RootState } from "../app/store";
 import { Paths, messagesConversationPath } from "../router/Paths";
+import { appHomePath } from "../lib/webAppRouting";
 import { getOrCreateDirectConversation, isDmDirectAccessDeniedError, DM_MESSAGING_UNAVAILABLE_COPY } from "../api/services/messaging";
 import { dispatchBottomTabPeek } from "../lib/bottomTabPeek";
 import {
@@ -33,6 +34,10 @@ import {
   primeProfileCache,
   invalidateProfile,
 } from "../lib/profileCache";
+import {
+  profileRowMatchesOpenKey,
+  readPeopleProfileNavState,
+} from "../lib/people/peopleProfileRoute";
 import {
   getFollowCounts,
   getFollowStatus,
@@ -171,6 +176,12 @@ export default function OtherProfilePage({
 
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(false);
+  const [profileIdentitySettled, setProfileIdentitySettled] = useState(false);
+  const peopleProfileNav = readPeopleProfileNavState(location.state);
+  const contextualProfileOpen =
+    peopleProfileNav != null &&
+    peopleProfileNav.openKey.trim().toLowerCase() ===
+      (username ?? "").trim().toLowerCase();
 
   // [FIX] Stabilize profile reference to prevent cascading re-renders
   // ProfileProvider value changes on every profile reference change, causing all consumers to re-render
@@ -397,7 +408,7 @@ export default function OtherProfilePage({
       setShowBlockConfirm(false);
       setBlockCheck("blocked");
       setProfile(null);
-      navigate(Paths.home, { replace: true });
+      navigate(appHomePath(), { replace: true });
       toast.success("Blocked");
     } catch (e) {
       toast.error(getErrorMessage(e));
@@ -518,10 +529,16 @@ export default function OtherProfilePage({
     let cancelled = false;
     (async () => {
       if (!username) return;
+      setProfileIdentitySettled(false);
 
-      // Show cached instantly
+      const peopleNav = readPeopleProfileNavState(location.state);
+      const requireMatch =
+        peopleNav != null &&
+        peopleNav.openKey.trim().toLowerCase() === username.trim().toLowerCase();
+
+      // Show cached instantly when it is the requested identity.
       const cached = getProfileCached(username);
-      if (cached) {
+      if (cached && (!requireMatch || profileRowMatchesOpenKey(cached, username))) {
         setProfile({
           ...cached,
           is_private: cached.is_private ?? undefined,
@@ -601,7 +618,10 @@ export default function OtherProfilePage({
           // [OPTIMIZATION: Phase 7.1.5] Graceful degradation - keep cached profile on error
           // Why: User still sees profile even if network request fails
           const cached = getProfileCached(username);
-          if (cached) {
+          if (
+            cached &&
+            (!requireMatch || profileRowMatchesOpenKey(cached, username))
+          ) {
             setProfile({
               ...cached,
               is_private: cached.is_private ?? undefined,
@@ -613,13 +633,16 @@ export default function OtherProfilePage({
           }
         }
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+          setProfileIdentitySettled(true);
+        }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [username, profileReloadNonce]);
+  }, [username, profileReloadNonce, location.state]);
 
   // Redirect to /profile if viewing own profile via /u/:username
   useEffect(() => {
@@ -974,6 +997,13 @@ export default function OtherProfilePage({
   // Follow/unfollow handler
   const onToggleFollow = async () => {
     if (!profile?.id) return;
+    if (
+      contextualProfileOpen &&
+      (!profileIdentitySettled ||
+        !profileRowMatchesOpenKey(profile, username ?? ""))
+    ) {
+      return;
+    }
     const viewerId = await getViewerId();
     if (!viewerId) return;
 
@@ -1426,7 +1456,16 @@ export default function OtherProfilePage({
                       <div className={PROFILE_OVERVIEW_FOLLOW_ROW_CLASS}>
                         <div className="flex items-center gap-2">
                           <button
-                            disabled={busy || blockCheckPending}
+                            disabled={
+                              busy ||
+                              blockCheckPending ||
+                              (contextualProfileOpen &&
+                                (!profileIdentitySettled ||
+                                  !profileRowMatchesOpenKey(
+                                    profile,
+                                    username ?? ""
+                                  )))
+                            }
                             onClick={onToggleFollow}
                             className={`h-8 min-w-[88px] px-4 rounded-full text-xs font-semibold border transition-opacity inline-flex items-center justify-center ${
                               followStatus === "following" ||

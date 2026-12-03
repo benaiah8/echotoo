@@ -2,6 +2,33 @@ import type { Location } from "react-router-dom";
 import type { FeedItem } from "../api/queries/getPublicFeed";
 
 /**
+ * Snapshot the current browser URL as a React Router `Location` at action time.
+ * Prefer this over `useLocation()` in retained list cards so pathname changes
+ * (Home ↔ Profile) do not re-render every mounted Post / PostActions.
+ *
+ * Uses `window.history.state` so overlay stacks that stored prior background
+ * routes remain available when opening Detail from a list card.
+ */
+export function readBrowserLocationSnapshot(): Location {
+  if (typeof window === "undefined") {
+    return {
+      pathname: "/",
+      search: "",
+      hash: "",
+      key: "default",
+      state: null,
+    };
+  }
+  return {
+    pathname: window.location.pathname || "/",
+    search: window.location.search || "",
+    hash: window.location.hash || "",
+    key: "default",
+    state: window.history.state ?? null,
+  };
+}
+
+/**
  * Router `location.state` for post detail (modal overlay or full-page).
  * Keep in sync with navigations from feed `PostActions` and `PostDetailModal`.
  */

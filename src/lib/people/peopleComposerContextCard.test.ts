@@ -22,13 +22,21 @@ describe("PeopleComposerContextCard", () => {
   const comment = read("components/people/PeopleCommentComposerOverlay.tsx");
   const openPlan = read("components/people/OpenPlanRequestNoteComposer.tsx");
 
-  it("reuses Duo opportunity date-kind accent classes", () => {
-    expect(card).toContain("DATE_KIND_CLASSES");
-    expect(card).toContain("bg-green-100 text-green-900");
-    expect(card).toContain("bg-sky-100 text-sky-950");
-    expect(duoOpp).toContain("bg-green-100 text-green-900");
-    expect(peopleComposerSchedulePillClass("today")).toContain("bg-green-100");
-    expect(peopleComposerSchedulePillClass("tomorrow")).toContain("bg-sky-100");
+  it("reuses the shared schedule pill colors", () => {
+    expect(card).toContain("peopleSchedulePillClass");
+    expect(duoOpp).toContain("peopleSchedulePillClass");
+    expect(card).not.toContain("DATE_KIND_CLASSES");
+    expect(peopleComposerSchedulePillClass("today")).toContain("bg-green-500/20");
+    expect(peopleComposerSchedulePillClass("today")).toContain("text-green-600");
+    expect(peopleComposerSchedulePillClass("tomorrow")).toContain(
+      "text-[var(--blue-text)]",
+    );
+    expect(peopleComposerSchedulePillClass("next_weekday")).toContain("violet");
+    expect(peopleComposerSchedulePillClass("in_days")).toContain("text-amber-800");
+    expect(peopleComposerSchedulePillClass("in_days")).toContain(
+      "app-dark:text-amber-200",
+    );
+    expect(peopleComposerSchedulePillClass("in_days")).not.toContain("violet");
     expect(peopleComposerSchedulePillClass(null)).toContain("bg-white/92");
   });
 
@@ -116,10 +124,76 @@ describe("PeopleComposerContextCard", () => {
     expect(comment).toContain("<PeopleComposerContextCard");
     expect(comment).toContain("scheduleLabelKind={displayCtx.scheduleLabelKind}");
     expect(comment).toContain("embedded");
+    expect(comment).toContain("onSeePost={seePostHandler}");
     expect(openPlan).toContain('from "./PeopleComposerContextCard"');
     expect(openPlan).toContain("<PeopleComposerContextCard");
     expect(openPlan).toContain("peopleUiCopy.openPlanIncomingLabel");
     expect(openPlan).not.toContain("fullCaption");
     expect(openPlan).toContain('data-open-plan-request-note-compose="true"');
+    expect(openPlan).not.toContain("onSeePost");
+  });
+
+  it("onSeePost + caption → clickable caption; empty caption → See post fallback", () => {
+    expect(card).toContain("PeopleSeePostControl");
+    expect(card).toContain("onSeePost");
+    expect(card).toContain("data-people-composer-context-caption-action");
+    expect(card).toContain("data-no-overlay-swipe");
+
+    const without = renderToStaticMarkup(
+      createElement(PeopleComposerContextCard, {
+        identitySource: { user_id: "u1", display_name: "Alex" },
+        displayName: "Alex",
+        caption: "Sunset walk",
+        scheduleLabel: "Today",
+        scheduleLabelKind: "today",
+        onClose: () => {},
+      })
+    );
+    expect(without).not.toContain(
+      'data-people-composer-context-caption-action="true"'
+    );
+    expect(without).not.toContain('data-people-composer-context-see-post="true"');
+    expect(without).not.toContain('data-people-see-post="true"');
+
+    const withCaption = renderToStaticMarkup(
+      createElement(PeopleComposerContextCard, {
+        identitySource: { user_id: "u1", display_name: "Alex" },
+        displayName: "Alex",
+        caption: "Sunset walk",
+        scheduleLabel: "Today",
+        scheduleLabelKind: "today",
+        onClose: () => {},
+        onSeePost: () => {},
+      })
+    );
+    expect(withCaption).toContain(
+      'data-people-composer-context-caption-action="true"'
+    );
+    expect(withCaption).toContain("Sunset walk");
+    expect(withCaption).toContain("line-clamp-2");
+    expect(withCaption).not.toContain(
+      'data-people-composer-context-see-post="true"'
+    );
+    expect(withCaption).not.toContain('data-people-see-post="true"');
+
+    const emptyCaption = renderToStaticMarkup(
+      createElement(PeopleComposerContextCard, {
+        identitySource: { user_id: "u1", display_name: "Alex" },
+        displayName: "Alex",
+        caption: "",
+        scheduleLabel: "Today",
+        scheduleLabelKind: "today",
+        onClose: () => {},
+        onSeePost: () => {},
+      })
+    );
+    expect(emptyCaption).toContain(
+      'data-people-composer-context-see-post="true"'
+    );
+    expect(emptyCaption).toContain('data-people-see-post="true"');
+    expect(emptyCaption).toContain("See post");
+    expect(emptyCaption).not.toContain(
+      'data-people-composer-context-caption-action="true"'
+    );
   });
 });

@@ -4,6 +4,8 @@ import PrimaryPageContainer from "../../components/container/PrimaryPageContaine
 import SoftUpdateModal from "../../components/ui/SoftUpdateModal";
 import HardUpdateModal from "../../components/ui/HardUpdateModal";
 import { getCurrentUserIsReportReviewer } from "../../api/services/reportReview";
+import { currentUserIsReportReviewerManager } from "../../api/services/reportReviewerAdmin";
+import { ADMIN_MANAGEMENT_ENABLED } from "../../lib/featureFlags";
 import { listAppUpdateConfig } from "../../api/services/appUpdateConfig";
 import type { AppUpdateConfigRow, AppUpdatePlatform } from "../../types/appUpdateConfig";
 import {
@@ -23,6 +25,7 @@ export default function InternalLandingPage() {
   const navigate = useNavigate();
   const [checking, setChecking] = useState(true);
   const [allowed, setAllowed] = useState(false);
+  const [isAdminManager, setIsAdminManager] = useState(false);
   const [softUpdatePreviewOpen, setSoftUpdatePreviewOpen] = useState(false);
   const [hardUpdatePreviewOpen, setHardUpdatePreviewOpen] = useState(false);
 
@@ -78,6 +81,21 @@ export default function InternalLandingPage() {
     if (!allowed) return;
     void loadPreviewConfig();
   }, [allowed, loadPreviewConfig]);
+
+  useEffect(() => {
+    if (!ADMIN_MANAGEMENT_ENABLED || !allowed) return;
+    let cancelled = false;
+    void currentUserIsReportReviewerManager()
+      .then((ok) => {
+        if (!cancelled) setIsAdminManager(ok);
+      })
+      .catch(() => {
+        if (!cancelled) setIsAdminManager(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [allowed]);
 
   const previewRow = previewConfigByPlatform[previewPlatform];
   const previewUpdateUrl = previewStoreUrlForPlatform(
@@ -176,6 +194,20 @@ export default function InternalLandingPage() {
                 Visits and existing activity
               </div>
             </button>
+            {ADMIN_MANAGEMENT_ENABLED && isAdminManager ? (
+              <button
+                type="button"
+                onClick={() => navigate(Paths.internalAdministrators)}
+                className="w-full text-left rounded-xl border border-[var(--border)] bg-[var(--surface-2)]/90 px-4 py-3 active:opacity-90 touch-manipulation"
+              >
+                <div className="text-sm font-semibold text-[var(--text)]">
+                  Administrators
+                </div>
+                <div className="text-[11px] text-[var(--text)]/55 mt-0.5">
+                  Grant and revoke administrator access
+                </div>
+              </button>
+            ) : null}
 
             <div className="mt-5 pt-4 border-t border-[var(--border)]/50">
               <p className="text-[10px] font-medium text-[var(--text)]/45 uppercase tracking-wide mb-2">

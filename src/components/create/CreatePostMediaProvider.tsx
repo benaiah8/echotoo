@@ -18,6 +18,7 @@ import {
   persistDraftImage,
   reconcileDraftImages,
 } from "../../lib/createDraftImage";
+import { patchDraftMediaOrderImageDimensions } from "../../lib/createDraftMediaOrder";
 import { deleteCreatePostVideo } from "../../lib/bunnyUpload/invokeBunnyVideoDelete";
 import {
   clearBunnyTusSingleFlight,
@@ -1991,6 +1992,11 @@ export function CreatePostMediaProvider({ children }: { children: ReactNode }) {
             activityIndex,
             images: mergedImages,
           });
+          patchDraftMediaOrderImageDimensions(
+            path,
+            normalized.width,
+            normalized.height,
+          );
 
           setJobs((prev) => prev.filter((j) => j.id !== id));
         } catch (e) {
@@ -2046,10 +2052,17 @@ export function CreatePostMediaProvider({ children }: { children: ReactNode }) {
             blob: normalized.blob,
             fileName,
             mimeType: normalized.contentType,
+            width: normalized.width,
+            height: normalized.height,
           });
 
           const sentinel = buildLocalDraftImageUrl(draftImage.localId);
           persistedInBatch.push(sentinel);
+          patchDraftMediaOrderImageDimensions(
+            sentinel,
+            normalized.width,
+            normalized.height,
+          );
 
           const mergedImages = syncActivityPostImagesInDraftStorage(
             activityIndex,

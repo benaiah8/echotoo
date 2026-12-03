@@ -22,10 +22,7 @@ const BODY_SRC = readFileSync(
   "utf8"
 );
 const SLIDE_SRC = readFileSync(
-  resolve(
-    __dirname,
-    "../../components/people/PeopleOpenPlanCandidateSlide.tsx"
-  ),
+  resolve(__dirname, "../../components/people/PeopleOpenPlanFeedCard.tsx"),
   "utf8"
 );
 const CANONICAL_SRC = readFileSync(
@@ -59,7 +56,8 @@ const DUO_SRC = readFileSync(
 describe("Plans → canonical People presentation", () => {
   it("Duo uses immersive presentation; Plans use PeopleCanonicalCandidatePresentation", () => {
     expect(DUO_SRC).toContain("PeopleCanonicalCandidatePresentation");
-    expect(SLIDE_SRC).toContain("PeopleCanonicalCandidatePresentation");
+    expect(SLIDE_SRC).toContain('data-people-open-plan-feed-card="true"');
+    expect(SLIDE_SRC).not.toContain("PeopleCanonicalCandidatePresentation");
     expect(BODY_SRC).toContain("PeopleOpenPlanFeedCard");
     expect(BODY_SRC).not.toContain("PeopleFeedRow");
     expect(BODY_SRC).not.toContain('duoPresentation="plans"');
@@ -84,13 +82,13 @@ describe("Plans → canonical People presentation", () => {
   });
 
   it("Plans maps caption/schedule/note into canonical slots; identity stays hidden", () => {
-    expect(SLIDE_SRC).toContain("source_caption");
-    expect(SLIDE_SRC).toContain("formatOpenPlanSchedule");
-    expect(SLIDE_SRC).toContain("candidate.description");
-    expect(SLIDE_SRC).toContain("identityVisible={false}");
-    expect(SLIDE_SRC).toContain("onOpenProfile={undefined}");
+    expect(SLIDE_SRC).toContain("caption: string | null");
+    expect(SLIDE_SRC).toContain("scheduleLabel: string | null");
+    expect(SLIDE_SRC).toContain("note: string | null");
+    expect(SLIDE_SRC).toContain('data-people-open-plan-anonymous="true"');
+    expect(SLIDE_SRC).not.toContain("onOpenProfile");
+    expect(SLIDE_SRC).not.toContain("onSeePost");
     expect(SLIDE_SRC).toContain("bio={null}");
-    expect(SLIDE_SRC).toContain("avatarUrl={null}");
     expect(SLIDE_SRC).not.toContain("data-people-plans-chrome");
     expect(SLIDE_SRC).not.toContain("openPlansPrivacyLine");
     expect(CANONICAL_SRC).toContain("anonymousIdentity={!showIdentity}");
@@ -102,7 +100,7 @@ describe("Plans → canonical People presentation", () => {
     expect(EXPAND_SRC).toContain(
       "data-people-expandable-note-floating-anonymous"
     );
-    expect(SLIDE_SRC).toContain("openPlanRequesterNameHidden");
+    expect(SLIDE_SRC).toContain("display_name");
   });
 
   it("Plans action uses compact pill; mutations preserved; no disclosure line", () => {

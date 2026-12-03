@@ -13,7 +13,8 @@ describe("Post Detail schedule + location border-only shells", () => {
   it("Schedule/Date block is transparent with theme border only", () => {
     const body = read("src/components/detail/PostDetailBody.tsx");
     const start = body.indexOf("{showScheduleBlock && (");
-    const end = body.indexOf("{!composeFinalizeShell && publishedCarrierSlot0Location");
+    // Published order: Location above Schedule; end at Tags (before Rating).
+    const end = body.indexOf("data-hashtag-row");
     expect(start).toBeGreaterThan(-1);
     expect(end).toBeGreaterThan(start);
     const block = body.slice(start, end);

@@ -21,7 +21,11 @@ import {
   deleteUncommittedProfilePhotoUpload,
   uploadPreparedProfilePhoto,
 } from "../../api/services/mediaUpload";
-import { preparedProfilePhotoFromExport } from "../../lib/prepareImageForUpload";
+import {
+  preparedProfilePhotoFromExport,
+  PROFILE_PHOTO_IMAGE_POLICY,
+} from "../../lib/prepareImageForUpload";
+import { normalizeHeicOrHeifToBoundedJpeg } from "../../lib/postImagePipeline";
 import {
   normalizeEchoPreset,
   uniqueOrderedProfilePhotos,
@@ -312,6 +316,7 @@ export default function FullScreenProfileCreation({
     string | null
   >(null);
   const avatarCropObjectUrlRef = useRef<string | null>(null);
+  const replaceNormalizeGenRef = useRef(0);
   const avatarFileInputRef = useRef<HTMLInputElement>(null);
   const [replaceMediaChooserOpen, setReplaceMediaChooserOpen] = useState(false);
   const [replaceMediaNativeBusy, setReplaceMediaNativeBusy] = useState(false);
@@ -386,19 +391,34 @@ export default function FullScreenProfileCreation({
   }, []);
 
   const resetReplacePhotoSession = useCallback(() => {
+    replaceNormalizeGenRef.current += 1;
     closeReplaceCropUi();
     replacePhotoIndexRef.current = null;
   }, [closeReplaceCropUi]);
 
   const openReplaceCropForFile = useCallback(
     (file: File) => {
+      const gen = ++replaceNormalizeGenRef.current;
       closeReplaceCropUi();
-      const url = URL.createObjectURL(file);
-      avatarCropObjectUrlRef.current = url;
-      setAvatarCropSrc(url);
-      setAvatarCropOpen(true);
+      void (async () => {
+        try {
+          const display = await normalizeHeicOrHeifToBoundedJpeg(
+            file,
+            PROFILE_PHOTO_IMAGE_POLICY,
+          );
+          if (gen !== replaceNormalizeGenRef.current) return;
+          const url = URL.createObjectURL(display);
+          avatarCropObjectUrlRef.current = url;
+          setAvatarCropSrc(url);
+          setAvatarCropOpen(true);
+        } catch (err) {
+          if (gen !== replaceNormalizeGenRef.current) return;
+          setError(mapMediaUploadError(err, "avatar"));
+          resetReplacePhotoSession();
+        }
+      })();
     },
-    [closeReplaceCropUi],
+    [closeReplaceCropUi, resetReplacePhotoSession],
   );
 
   const publishIdentityRow = useCallback(

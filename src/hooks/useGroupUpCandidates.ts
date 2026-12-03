@@ -24,6 +24,12 @@ import type {
 } from "../lib/people/types";
 import type { PublishedMediaItem } from "../lib/publishedMedia";
 import { peopleDebugRecord } from "../lib/people/peopleDeckDebug";
+import {
+  peopleListFilterCacheKey,
+  type PeopleListFilter,
+} from "../lib/people/peopleListFilter";
+import { scheduleAfterPeopleFirstPaint } from "../lib/peopleActivationPaint";
+import { useTabActive } from "../router/PersistentTabContainer.new";
 
 export type UseGroupUpCandidatesResult = {
   candidates: GroupUpCandidate[];
@@ -131,9 +137,18 @@ function mergeDeckViewerState(
 export function useGroupUpCandidates(options?: {
   limit?: number;
   enabled?: boolean;
+  filter?: PeopleListFilter | null;
 }): UseGroupUpCandidatesResult {
   const limit = options?.limit ?? 20;
   const enabled = options?.enabled === true;
+  const filter = options?.filter ?? null;
+  const filterKey = peopleListFilterCacheKey(filter);
+  const filterRef = useRef(filter);
+  filterRef.current = filter;
+  /** Pause automatic soft refresh while People tab is hidden (Duo pattern). */
+  const peopleActive = useTabActive("people");
+  const peopleActiveRef = useRef(peopleActive);
+  peopleActiveRef.current = peopleActive;
   const [candidates, setCandidates] = useState<GroupUpCandidate[]>([]);
   const [publishedMediaByPostId, setPublishedMediaByPostId] = useState<
     Record<string, PublishedMediaItem[]>
@@ -158,6 +173,7 @@ export function useGroupUpCandidates(options?: {
   hasLoadedRef.current = hasLoaded;
   const nextCursorRef = useRef(nextCursor);
   nextCursorRef.current = nextCursor;
+  const seenFilterKeyRef = useRef<string | null>(null);
   const inflightRef = useRef<Promise<void> | null>(null);
   const listGenerationRef = useRef(0);
   const mediaEnrichGenRef = useRef(0);
@@ -215,6 +231,7 @@ export function useGroupUpCandidates(options?: {
             cursor: null,
             force,
             writeCache: false,
+            filter: filterRef.current,
           }),
           listMyGroupUpMemberships({
             limit: 50,
@@ -235,7 +252,11 @@ export function useGroupUpCandidates(options?: {
           ...page,
           candidates: mergedCandidates,
         };
-        writeCachedGroupUpDeckSilent(uid, mergedPage);
+        writeCachedGroupUpDeckSilent(
+          uid,
+          mergedPage,
+          peopleListFilterCacheKey(filterRef.current)
+        );
         setCandidates(mergedCandidates);
         setHasMore(page.has_more);
         setNextCursor(page.next_cursor ?? null);
@@ -304,6 +325,7 @@ export function useGroupUpCandidates(options?: {
           cursor: null,
           force: true,
           writeCache: false,
+          filter: filterRef.current,
         }),
         listMyGroupUpMemberships({
           limit: 50,
@@ -320,10 +342,14 @@ export function useGroupUpCandidates(options?: {
         browseMerged,
         membershipsPage.memberships
       );
-      writeCachedGroupUpDeckSilent(uid, {
-        ...page,
-        candidates: mergedCandidates,
-      });
+      writeCachedGroupUpDeckSilent(
+        uid,
+        {
+          ...page,
+          candidates: mergedCandidates,
+        },
+        peopleListFilterCacheKey(filterRef.current)
+      );
       setCandidates(mergedCandidates);
       setHasMore(page.has_more);
       setNextCursor(page.next_cursor ?? null);
@@ -408,8 +434,27 @@ export function useGroupUpCandidates(options?: {
       nextCursorRef.current = null;
       return;
     }
+    // Keep deck memory while People is hidden; resume soft checks on return.
+    if (!peopleActive) return;
 
-    const cached = getCachedGroupUpDeck(userId);
+    if (seenFilterKeyRef.current !== filterKey) {
+      const firstFilter = seenFilterKeyRef.current === null;
+      seenFilterKeyRef.current = filterKey;
+      if (!firstFilter) {
+        listGenerationRef.current += 1;
+        inflightRef.current = null;
+        nextCursorRef.current = null;
+        candidatesRef.current = [];
+        hasLoadedRef.current = false;
+        setCandidates([]);
+        setNextCursor(null);
+        setHasMore(false);
+        setHasLoaded(false);
+        setLoading(true);
+      }
+    }
+
+    const cached = getCachedGroupUpDeck(userId, filterKey);
     if (cached && candidatesRef.current.length === 0) {
       candidatesRef.current = cached.candidates;
       hasLoadedRef.current = true;
@@ -429,13 +474,29 @@ export function useGroupUpCandidates(options?: {
     }
 
     if (!cached) {
+      // Cold path: load immediately so first paint can settle with data.
       void revalidate(false);
       return;
     }
-    if (isGroupUpDeckSoftStale(userId)) {
-      void revalidate(true);
+    // N1b: soft-stale refresh is noncritical — paint retained deck first.
+    let cancelDeferred: (() => void) | undefined;
+    if (isGroupUpDeckSoftStale(userId, filterKey)) {
+      cancelDeferred = scheduleAfterPeopleFirstPaint(
+        () => {
+          if (!peopleActiveRef.current || !enabledRef.current) return;
+          if (!userIdRef.current) return;
+          void revalidate(true);
+        },
+        {
+          isStillCurrent: () =>
+            peopleActiveRef.current === true && enabledRef.current === true,
+        }
+      );
     }
-  }, [enabled, userId, revalidate]);
+    return () => {
+      cancelDeferred?.();
+    };
+  }, [enabled, userId, peopleActive, revalidate, filterKey]);
 
   const loadMore = useCallback(async () => {
     if (!enabledRef.current) return;
@@ -454,6 +515,7 @@ export function useGroupUpCandidates(options?: {
         limit: limitRef.current,
         cursor: nextCursorRef.current,
         writeCache: false,
+        filter: filterRef.current,
       });
       const membershipsPage = await listMyGroupUpMemberships({
         limit: 50,

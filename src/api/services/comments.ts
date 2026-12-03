@@ -143,6 +143,7 @@ async function fetchCommentsForPostImpl(
         username: p.username,
         display_name: p.display_name,
         avatar_url: p.avatar_url,
+        echo_preset: p.echo_preset,
       }));
       console.log("Profiles fetched successfully:", profiles); // Debug log
     } catch (error) {
@@ -164,12 +165,14 @@ async function fetchCommentsForPostImpl(
             username: author.username,
             display_name: author.display_name,
             avatar_url: author.avatar_url,
+            echo_preset: author.echo_preset ?? null,
           }
         : {
             id: comment.author_id,
             username: "Unknown",
             display_name: "Unknown User",
             avatar_url: null,
+            echo_preset: null,
           },
     };
   });

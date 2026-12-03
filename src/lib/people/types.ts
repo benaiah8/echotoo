@@ -51,6 +51,12 @@ export type PairUpCandidate = {
   source_selected_dates: string[] | null;
   source_is_recurring: boolean | null;
   source_recurrence_days: string[] | null;
+  /**
+   * Discover v4 page-0 snapshot. True when the server ranked this row seen.
+   * Null or omitted when the payload did not include it (v2). Not derived
+   * from local seen history.
+   */
+  is_seen?: boolean | null;
 };
 
 export type PairUpCandidatesPage = {
@@ -135,6 +141,8 @@ export type OpenPlanCandidate = {
   profile_photos: string[];
   echo_preset: string | null;
   bio: string | null;
+  /** Public creator name. Null when missing or blank. Not a profile-open key. */
+  display_name: string | null;
   source_caption: string | null;
   source_type: "experience" | null;
   /** Bulk request state for the viewer. Accepted plans are excluded from the deck. */
@@ -145,6 +153,19 @@ export type OpenPlanCandidatesPage = {
   candidates: OpenPlanCandidate[];
   has_more: boolean;
   next_cursor: string | null;
+};
+
+/** Combined Discover RPC row (Architecture B). */
+export type CombinedDiscoverItem =
+  | { kind: "event"; row: PairUpCandidate }
+  | { kind: "plan"; row: OpenPlanCandidate };
+
+export type CombinedDiscoverCandidatesPage = {
+  candidates: CombinedDiscoverItem[];
+  has_more: boolean;
+  next_cursor: string | null;
+  /** Server config/error code; healthy empty feeds use null. */
+  error: string | null;
 };
 
 export type OpenPlanRequestStatus =

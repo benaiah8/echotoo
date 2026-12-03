@@ -1,9 +1,9 @@
 import PolicyPage from "./PolicyPage";
 import PolicyPageLayout from "../../components/policy/PolicyPageLayout";
 
-export default function TermsPage() {
+/** Pure policy document — shared by the live page and build-time prerender. */
+export function TermsPolicyDocument() {
   return (
-    <PolicyPageLayout>
       <PolicyPage
         title="Terms of Service"
         intro="These terms explain the rules for using EchoToo."
@@ -238,6 +238,13 @@ export default function TermsPage() {
         </p>
         {/* POLICY CONTENT END */}
       </PolicyPage>
+  );
+}
+
+export default function TermsPage() {
+  return (
+    <PolicyPageLayout>
+      <TermsPolicyDocument />
     </PolicyPageLayout>
   );
 }

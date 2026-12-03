@@ -1,7 +1,7 @@
 /**
  * DEV-only published video diagnostic helpers (observational logging).
  */
-import { describe, expect, it, beforeEach, vi } from "vitest";
+import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -10,6 +10,10 @@ import {
   publishedVideoPlayErrorName,
   __resetPublishedVideoStateLogForTests,
 } from "./publishedMedia/publishedVideoStateLog";
+import {
+  PUBLISHED_MEDIA_VERBOSE_LOG_FLAG,
+  __setPublishedMediaVerboseLogEnabledForTests,
+} from "./publishedMedia/publishedMediaVerboseLog";
 
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
@@ -18,6 +22,11 @@ function read(rel: string): string {
 describe("published video DEV diagnostics", () => {
   beforeEach(() => {
     __resetPublishedVideoStateLogForTests();
+    __setPublishedMediaVerboseLogEnabledForTests(true);
+  });
+
+  afterEach(() => {
+    __setPublishedMediaVerboseLogEnabledForTests(null);
   });
 
   it("allocates opaque player instance ids", () => {
@@ -63,6 +72,18 @@ describe("published video DEV diagnostics", () => {
     info.mockRestore();
   });
 
+  it("console video-state logs are opt-in; sinks remain DEV-gated", () => {
+    __setPublishedMediaVerboseLogEnabledForTests(false);
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    logPublishedVideoStateTransition("media-event", {
+      playerId: "vp-quiet",
+      mediaEvent: "waiting",
+    });
+    expect(info).not.toHaveBeenCalled();
+    info.mockRestore();
+    expect(PUBLISHED_MEDIA_VERBOSE_LOG_FLAG).toBe("DBG_PUBLISHED_MEDIA_VERBOSE");
+  });
+
   it("player and restore remain DEV-gated and observational", () => {
     const player = read("src/components/detail/PublishedVideoPlayer.tsx");
     const restore = read(
@@ -70,6 +91,7 @@ describe("published video DEV diagnostics", () => {
     );
     const log = read("src/lib/publishedMedia/publishedVideoStateLog.ts");
     expect(log).toContain('console.info("[echotoo video state]"');
+    expect(log).toContain("isPublishedMediaVerboseLogEnabled");
     expect(log).toContain("if (!import.meta.env.DEV) return");
     expect(player).toContain("player-mount");
     expect(player).toContain("hls-attach-start");

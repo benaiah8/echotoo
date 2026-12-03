@@ -26,7 +26,7 @@ const BODY_SRC = readFileSync(
   "utf8"
 );
 const SLIDE_SRC = readFileSync(
-  resolve(__dirname, "../../components/people/PeopleOpenPlanCandidateSlide.tsx"),
+  resolve(__dirname, "../../components/people/PeopleOpenPlanFeedCard.tsx"),
   "utf8"
 );
 const NOTE_SRC = readFileSync(
@@ -123,13 +123,13 @@ describe("Plans structural geometry (fixed rails)", () => {
     expect(PEOPLE_PLANS_CHROME_H_PX).toBeGreaterThan(214);
     expect(PEOPLE_PLANS_BIO_2LINE_H_PX).toBe(Math.ceil(12.5 * 1.375 * 2));
     expect(SLIDE_SRC).not.toContain("PEOPLE_PLANS_BIO_2LINE_H_PX");
-    expect(SLIDE_SRC).toContain("PeopleCanonicalCandidatePresentation");
+    expect(SLIDE_SRC).toContain('data-people-open-plan-feed-card="true"');
     expect(BODY_SRC).toContain("PeopleOpenPlanFeedCard");
   });
 
   it("Plans uses canonical floating note; Mine floating note path shared", () => {
-    expect(SLIDE_SRC).toContain("PeopleCanonicalCandidatePresentation");
-    expect(SLIDE_SRC).toContain("identityVisible={false}");
+    expect(SLIDE_SRC).toContain('data-people-open-plan-feed-card="true"');
+    expect(SLIDE_SRC).not.toContain("PeopleCanonicalCandidatePresentation");
     expect(NOTE_SRC).toContain('expansionMode = "inline"');
     expect(NOTE_SRC).toContain('expansionMode?: PeopleExpandableNoteExpansionMode');
     expect(MINE_SLIDE_SRC).toContain("MineOpportunityNote");

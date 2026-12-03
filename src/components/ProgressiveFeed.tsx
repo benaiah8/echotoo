@@ -22,6 +22,7 @@ import React, {
   useRef,
   useCallback,
   useMemo,
+  startTransition,
 } from "react";
 import { useStaleWhileRevalidate } from "../hooks/useStaleWhileRevalidate";
 import { useVirtualScrolling } from "../hooks/useVirtualScrolling";
@@ -36,9 +37,17 @@ import { inferHasMoreAfterPage } from "../lib/homeFeedPagination";
 import {
   getHomeFeedItemPresentationKey,
   pruneMountedHomeFeedItems,
+  HOME_FEED_CYCLE_MAX_SCAN_PAGES,
   HOME_FEED_CYCLE_MAX_WRAPS_PER_LOAD,
   type WithHomeFeedPresentationKey,
 } from "../lib/homeFeedCycle";
+import {
+  filteredEmptyScanNeedsUserResume,
+  shouldContinueFilteredEmptyScan,
+  shouldPauseFeedLookahead,
+  shouldReplaceTimedOutFeedLoad,
+  shouldRetryOwnedFeedLoad,
+} from "../lib/homeFeedDelivery";
 import {
   HOME_FEED_MAX_MOUNTED_ITEMS,
   HOME_FEED_PRUNE_TO_ITEMS,
@@ -48,6 +57,16 @@ import { onPostChanged, onPostDeleted } from "../lib/postEvents";
 import { onBlockStatusChanged } from "../lib/blockStatusCache";
 import { applyPostPatch, preserveViewerLocalFeedFields } from "../lib/applyPostPatch";
 import { applyPendingPostPatchesToItems } from "../lib/pendingPostPatches";
+import {
+  clearHiddenEngagementPending,
+  createHiddenEngagementPendingMap,
+  deleteHiddenEngagementPendingByAuthor,
+  deleteHiddenEngagementPendingPost,
+  dropHiddenEngagementPendingForIds,
+  enqueueHiddenEngagementPatch,
+  flushHiddenEngagementPatchesToItems,
+  isEngagementOnlyPostPatch,
+} from "../lib/hiddenFeedEngagementPatches";
 import {
   onProfileAuthorDisplayUpdated,
   patchPostAuthorForProfileUpdate,
@@ -61,7 +80,66 @@ import {
   isBrowserOffline,
   shouldSurfaceFeedLoadError,
 } from "../lib/progressiveFeedErrorCopy";
-import { loadGenerationStillOwns } from "../lib/homeFeedRecovery";
+import {
+  claimFeedLoadingLease,
+  clearFeedLoadingLease,
+  createFeedLoadingLease,
+  expireFeedLoadingLease,
+  loadGenerationStillOwns,
+  releaseFeedLoadingLeaseIfOwner,
+  shouldBlockOffsetZeroLoadMore,
+} from "../lib/homeFeedRecovery";
+import {
+  PROGRESSIVE_FEED_PENDING_FOOTER_MIN_PX,
+  shouldShowProgressiveFeedNoGrowthRetryFooter,
+  shouldShowProgressiveFeedPaginationFooter,
+  shouldShowProgressiveFeedPendingSkeletons,
+} from "../lib/progressiveFeedPaginationFooter";
+import {
+  canProgressiveFeedObserverLoadMore,
+  canProgressiveFeedRearmNearEnd,
+} from "../lib/progressiveFeedSoftRefreshPriority";
+import { getProgressiveFeedLoadMoreLoadingBlock } from "../lib/progressiveFeedLoadMoreGate";
+import {
+  claimInFlightOffset,
+  createInFlightOffsetOwners,
+  planLoadMoreTimeoutCleanup,
+  releaseInFlightOffsetIfOwner,
+} from "../lib/progressiveFeedInFlightOwnership";
+import {
+  allocateEchoFeedLoadAttemptId,
+  computeEchoFeedFooterState,
+  echoDebugClearPageAppendPending,
+  echoDebugNote,
+  echoDebugNoteFooter,
+  echoDebugNoteFooterSkeleton,
+  echoDebugNotePageAppendCommit,
+  echoDebugNotePageAppendPaint,
+  echoDebugNotePageAppendPending,
+  echoDebugNotePageMediaSample,
+  registerEchoFeedDebug,
+} from "../lib/echoFeedDebug";
+import {
+  HOME_FEED_STAGED_FRAME_BOUNDARIES,
+  HOME_FEED_TAB_ACTIVATION_FRAME_BOUNDARIES,
+  type HomeFeedStagedPendingCommit,
+  isHomeFeedStagedPresentationEnabled,
+  isTabActivationWorkReady,
+  planHomeFeedPresentationChunks,
+  scheduleAfterAnimationFrames,
+  shouldApplyStagedItemsAppend,
+  shouldUseHomeFeedStagedPresentation,
+  sliceItemsIntoPresentationChunks,
+  takeStagedCommitsReadyForReactCommit,
+} from "../lib/progressiveFeedStagedPresentation";
+import {
+  tabTransitionNoteContentVisible,
+  type TabTransitionDest,
+} from "../lib/tabTransitionDebug";
+import {
+  getPublishedMediaCache,
+  publishedMediaViewerKey,
+} from "../lib/publishedMedia/publishedMediaCache";
 
 /** TEMP — paste target post UUID; remove after RSVP feed diagnosis */
 const DEBUG_RSVP_POST_ID = "";
@@ -169,6 +247,11 @@ export interface ProgressiveFeedProps<T> {
   pageSize?: number; // Items to load per page (default: 6)
   maxItems?: number; // Maximum items to load (0 = unlimited)
   isVisible?: boolean; // Default: true (backward compatible) - gates auto-load when hidden
+  /**
+   * P0: abort the underlying feed RPC for this offset/limit after a load timeout
+   * (or hide) so retries do not await a hung in-flight promise.
+   */
+  cancelInFlightLoadItems?: (offset: number, limit: number) => void;
   /** [PROFILE] Bump to refetch first page without remounting — see soft-refresh effect */
   softRefreshEpoch?: number;
   /** Home: after cache/initialItems hydrate, refetch offset 0 in background (once per mount) */
@@ -183,6 +266,13 @@ export interface ProgressiveFeedProps<T> {
    * presentation-key append dedupe, front prune, suppress caught-up end state.
    */
   continuousCycling?: boolean;
+  /**
+   * P3B: front-prune mounted list (90→75) + scroll-height compensation.
+   * Defaults to `continuousCycling` so default-All behavior is unchanged.
+   * Filtered/search Home can enable prune without cycle wrap.
+   * Pagination offsets stay on backend consumedOffset — not mounted length.
+   */
+  enableMountedPrune?: boolean;
   /**
    * Called when continuous cycling hits genuine exhaustion. Should start the
    * next cycle and return its first page (or null/empty to stop safely).
@@ -275,11 +365,13 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
   pageSize = 1, // Default: load one item at a time for true progressive loading
   maxItems = 0,
   isVisible = true, // [STEP 1] Default: true for backward compatibility
+  cancelInFlightLoadItems,
   tabId = "unknown",
   softRefreshEpoch,
   backgroundRevalidateOnMount = false,
   skipOffsetZeroHeadReplace = false,
   continuousCycling = false,
+  enableMountedPrune,
   onCycleWrap,
   onSoftRefreshStart,
   onSoftRefreshDone,
@@ -296,6 +388,10 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
   listReplaceCountIsAuthoritative,
   authoritativeHydratedSeed,
 }: ProgressiveFeedProps<T>) {
+  // Mounted DOM prune is independent of cycle wrap (onCycleWrap + continuousCycling).
+  const shouldPruneMounted =
+    enableMountedPrune !== undefined ? enableMountedPrune : continuousCycling;
+
   // PWA detection: Use centralized utility
   const isPWAValue = (() => {
     try {
@@ -358,7 +454,27 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
   const [hasMore, setHasMore] = useState(
     () => !Boolean(authoritativeHydratedSeed?.length)
   );
+  /**
+   * H2: visual latch that more content is expected. Not proof of an in-flight RPC.
+   * Survives empty-display chain gaps where isLoadingMore briefly clears.
+   */
+  const [expectingPage, setExpectingPage] = useState(false);
+  const expectingPageRef = useRef(false);
+  /** Sentinel intersecting / within prefetch distance (from IO + rearm checks). */
+  // IO still tracks intersection for latch/debug; bare near-end no longer drives footer UI.
+  const [, setNearEnd] = useState(false);
+  /**
+   * Empty-display chain budget spent while hasMore — show recoverable retry,
+   * not an infinite skeleton or false "caught up".
+   */
+  const [noGrowthBlocked, setNoGrowthBlocked] = useState(false);
+  const noGrowthBlockedRef = useRef(false);
   const [error, setError] = useState<unknown>(externalError);
+
+  const setNoGrowthBlockedState = useCallback((next: boolean) => {
+    noGrowthBlockedRef.current = next;
+    setNoGrowthBlocked((prev) => (prev === next ? prev : next));
+  }, []);
 
   /**
    * When false and items are empty (no error), we are still awaiting the first cache hydrate or
@@ -373,8 +489,20 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
   const internalContainerRef = useRef<HTMLDivElement>(null);
   const containerRef = externalContainerRef || internalContainerRef;
   const sentinelRef = useRef<HTMLDivElement>(null);
+  /**
+   * Bumped when the pagination sentinel DOM node attaches (or is replaced).
+   * Lets the IO effect re-run after bootstrap early-return trees that had no sentinel
+   * even when hasMore/isVisible deps are unchanged.
+   */
+  const [sentinelEpoch, setSentinelEpoch] = useState(0);
   const loadingRef = useRef(false);
+  /** S2R-C: generation that currently owns loadingRef / isLoadingMore. */
+  const loadingLeaseRef = useRef(createFeedLoadingLease());
   const offsetRef = useRef(initialPublishedBootstrapOffset); // Backend offset excludes drafts on Created tab
+  /** Offset of the RPC the active attempt is awaiting. Timeout cancel uses this. */
+  const activeRequestOffsetRef = useRef(0);
+  /** Hung replacements started after a deadline. Reset when a page delivers rows. */
+  const consecutiveTimeoutsRef = useRef(0);
   const initialLoadCompleteRef = useRef(false); // Track if initial load has completed
   const initialLoadRunCountRef = useRef(0);
   const initialLoadGuardRef = useRef(false);
@@ -393,17 +521,47 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
 
   // [STEP 1] New refs for visibility gating and deduplication
   // [FIX C] Track in-flight offsets with pageSize to prevent duplicate requests
-  const inFlightOffsetsRef = useRef<Set<string>>(new Set());
+  /** Dedupe key → request generation that owns the pin (Phase 2B). */
+  const inFlightOffsetsRef = useRef(createInFlightOffsetOwners());
+  // Stable instance id (also used by DEV __echoDebug registry).
+  const logIdRef = useRef<string>(
+    `PF-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  );
+  const logId = logIdRef.current;
+  const bindSentinelNode = useCallback(
+    (el: HTMLDivElement | null) => {
+      const prev = sentinelRef.current;
+      sentinelRef.current = el;
+      if (el && el !== prev) {
+        setSentinelEpoch((n) => n + 1);
+        echoDebugNote("sentinel_attached", { epochBump: true }, logId);
+      }
+    },
+    [logId]
+  );
   /** Bumped when a load starts so a superseded abort cannot paint an error. */
   const loadGenerationRef = useRef(0);
   const consumedRecoveryEpochRef = useRef(0);
   // [FIX B] Use refs for stable dependencies in loadMore
   const hasMoreRef = useRef(!Boolean(authoritativeHydratedSeed?.length));
   const hasMorePrevRef = useRef<boolean | null>(null);
-  const commitHasMore = useCallback((next: boolean) => {
-    hasMoreRef.current = next;
-    setHasMore(next);
+  const setExpectingPageLatch = useCallback((next: boolean) => {
+    expectingPageRef.current = next;
+    setExpectingPage((prev) => (prev === next ? prev : next));
   }, []);
+
+  const commitHasMore = useCallback(
+    (next: boolean) => {
+      hasMoreRef.current = next;
+      setHasMore(next);
+      if (!next) {
+        expectingPageRef.current = false;
+        setExpectingPage(false);
+        setNoGrowthBlockedState(false);
+      }
+    },
+    [setNoGrowthBlockedState]
+  );
 
   const emitFeedStopDiag = useCallback(
     (
@@ -422,6 +580,13 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
       }
     ) => {
       const prev = hasMorePrevRef.current;
+      echoLastPageConsumedRef.current = args.consumedOffsetThisPage;
+      echoLastPageDeliveredRef.current = args.postsLength;
+      echoLastBackendCountRef.current =
+        typeof args.count === "number" ? args.count : null;
+      echoLastBackendCountAuthRef.current =
+        args.countIsAuthoritative ??
+        (typeof args.count === "number" ? true : null);
       noteFeedHasMoreTransition(prev, nextHasMore, {
         requestedOffset: args.requestedOffset,
         requestedLimit: args.requestedLimit,
@@ -444,11 +609,37 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
           args.__feedDiag?.personalizationOutputCount ??
           null,
       });
+      if (prev === true && nextHasMore === false) {
+        echoDebugNote(
+          "exhaustion",
+          {
+            nextOffset: args.nextOffset,
+            count: args.count ?? null,
+            consumedOffsetThisPage: args.consumedOffsetThisPage,
+            postsLength: args.postsLength,
+          },
+          logId
+        );
+      }
       hasMorePrevRef.current = nextHasMore;
     },
-    []
+    [logId]
   );
-  const isVisibleRef = useRef(true);
+  const isVisibleRef = useRef(isVisible ?? true);
+  /**
+   * N3a: nonessential work (IO pagination, soft refresh, staged pumps) may run
+   * only when ready. Initial visible mount starts ready; hidden→visible waits
+   * for a double-rAF gate so the retained shell can paint first.
+   */
+  const activationReadyRef = useRef(isVisible ?? true);
+  const activationEpochRef = useRef(0);
+  const cancelActivationGateRef = useRef<(() => void) | null>(null);
+  /** Bumps when the activation gate opens so soft-refresh / resume effects re-check. */
+  const [activationResumeEpoch, setActivationResumeEpoch] = useState(0);
+  /** Engagement-only post:changed patches while Home tab is hidden (persistent tabs). */
+  const hiddenEngagementPendingRef = useRef(createHiddenEngagementPendingMap());
+  const hiddenEngagementSeqRef = useRef(0);
+  const wasVisibleForEngagementRef = useRef(isVisible ?? true);
   // [FIX A] Store observer in ref for proper cleanup
   const observerRef = useRef<IntersectionObserver | null>(null);
 
@@ -461,6 +652,32 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
   const softBaselineEpochRef = useRef<number>(0);
   const softBaselineCapturedRef = useRef(false);
   const softRefreshInFlightRef = useRef(false);
+  /** Soft-refresh lease timeout — cleared on logical abandon so it cannot cancel offset-0. */
+  const softTimeoutIdRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** DEV diagnostics — timestamps / last page (refs only; no render). */
+  const echoLastObserverAtRef = useRef<number | null>(null);
+  const echoLastRearmAtRef = useRef<number | null>(null);
+  const echoLastPageConsumedRef = useRef<number | null>(null);
+  const echoLastPageDeliveredRef = useRef<number | null>(null);
+  const echoLastBackendCountRef = useRef<number | null>(null);
+  const echoLastBackendCountAuthRef = useRef<boolean | null>(null);
+  /**
+   * DEV stall timeline: attemptId handed from IO / empty-chain into loadMore.
+   * Observation only — never consulted by pagination guards.
+   */
+  const pendingLoadAttemptIdRef = useRef<string | null>(null);
+  /**
+   * Home staged presentation: in-flight client chunks after a full page accept.
+   * Blocks IO/loadMore until complete; cancelled on hide / generation bump.
+   */
+  const stagedPresentingRef = useRef(false);
+  const stagedSessionTokenRef = useRef(0);
+  const stagedRafIdsRef = useRef<number[]>([]);
+  /** DEV: FIFO pending react-commit attributions for staged chunks. */
+  const stagedPendingCommitsRef = useRef<HomeFeedStagedPendingCommit[]>([]);
+  const stagedLastCommitLengthRef = useRef(0);
+  const stagedPageAcceptedAtRef = useRef(0);
+  const stagedSessionBaseLengthRef = useRef(0);
 
   const lastExternalPrependRevisionAppliedRef = useRef(0);
   const lastExternalReplaceRevisionAppliedRef = useRef(0);
@@ -500,7 +717,7 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
 
   const applyMountedPrune = useCallback(
     (merged: T[]): T[] => {
-      if (!continuousCycling) return merged;
+      if (!shouldPruneMounted) return merged;
       const { items: pruned, prunedCount } = pruneMountedHomeFeedItems(merged, {
         maxMounted: HOME_FEED_MAX_MOUNTED_ITEMS,
         pruneTo: HOME_FEED_PRUNE_TO_ITEMS,
@@ -513,15 +730,19 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
       }
       return pruned;
     },
-    [continuousCycling]
+    [shouldPruneMounted]
   );
 
   const authoritativeHydrationLayoutAppliedRef = useRef(false);
 
   // [CHAIN] Cap chained loads per completion to avoid infinite loops
   const PREFETCH_PX = 600;
-  const MAX_CHAINED_LOADS = 1; // One chain max - prevents rapid multiple RPCs
+  const MAX_CHAINED_LOADS = 1; // One chain max after a page that displayed rows
+  /** Scan through unseen-filtered empty display pages while the list already has cards. */
+  const MAX_EMPTY_DISPLAY_CHAINS = 4;
   const chainCountRef = useRef(0);
+  /** Consecutive zero-display pages (reset when rows append). Caps near-end resume. */
+  const emptyDisplayStreakRef = useRef(0);
 
   const mountedRef = useRef(true);
   const timeoutsRef = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -541,14 +762,35 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
     return id;
   }, []);
 
+  const cancelActivationGate = useCallback(() => {
+    cancelActivationGateRef.current?.();
+    cancelActivationGateRef.current = null;
+  }, []);
+
   const scheduleBackgroundRevalidate = useCallback(() => {
     if (!backgroundRevalidateOnMount) return;
     if (authoritativeHydratedSeed?.length) return;
+    if (
+      !isTabActivationWorkReady({
+        visible: isVisibleRef.current,
+        activationReady: activationReadyRef.current,
+      })
+    ) {
+      return;
+    }
     if (!softBaselineCapturedRef.current) {
       softBaselineEpochRef.current = 0;
       softBaselineCapturedRef.current = true;
     }
     scheduleRaf(() => {
+      if (
+        !isTabActivationWorkReady({
+          visible: isVisibleRef.current,
+          activationReady: activationReadyRef.current,
+        })
+      ) {
+        return;
+      }
       setInternalSoftEpoch((prev) => (prev === 0 ? 1 : prev));
     });
   }, [backgroundRevalidateOnMount, authoritativeHydratedSeed?.length, scheduleRaf]);
@@ -562,18 +804,129 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
     return rect.top < viewportBottom + PREFETCH_PX && rect.bottom > 0;
   }, []);
 
+  /**
+   * Sticky IO recovery: when the sentinel stays intersecting after a page settle,
+   * IntersectionObserver does not re-fire. Re-observe so near-end pagination resumes
+   * without a window scroll listener.
+   */
+  const rearmNearEndObserver = useCallback(() => {
+    scheduleRaf(() => {
+      scheduleRaf(() => {
+        // R1A.1: soft refresh must not block rearm — loadMore abandons soft.
+        if (
+          !canProgressiveFeedRearmNearEnd({
+            mounted: mountedRef.current,
+            isVisible: isVisibleRef.current,
+            hasMore: hasMoreRef.current,
+            loading: loadingRef.current,
+            initialLoadComplete: initialLoadCompleteRef.current,
+            noGrowthBlocked: noGrowthBlockedRef.current,
+            itemsLength: itemsRef.current.length,
+            emptyDisplayStreak: emptyDisplayStreakRef.current,
+            maxEmptyDisplayChains: MAX_EMPTY_DISPLAY_CHAINS,
+          })
+        ) {
+          return;
+        }
+        const near = isSentinelNearBottom();
+        if (near) setNearEnd(true);
+        if (!near) return;
+        const obs = observerRef.current;
+        const el = sentinelRef.current;
+        if (!obs || !el) return;
+        obs.unobserve(el);
+        obs.observe(el);
+        echoLastRearmAtRef.current =
+          typeof performance !== "undefined" && typeof performance.now === "function"
+            ? performance.now()
+            : Date.now();
+        echoDebugNote(
+          "observer_rearm",
+          {
+            nearEnd: near,
+            offset: offsetRef.current,
+            softRefresh: softRefreshInFlightRef.current,
+          },
+          logId
+        );
+      });
+    });
+  }, [isSentinelNearBottom, scheduleRaf, logId]);
+
+  const cancelStagedPresentation = useCallback(
+    (reason: string) => {
+      const wasPresenting = stagedPresentingRef.current;
+      stagedSessionTokenRef.current += 1;
+      stagedPresentingRef.current = false;
+      for (const id of stagedRafIdsRef.current) {
+        cancelAnimationFrame(id);
+      }
+      stagedRafIdsRef.current = [];
+      stagedPendingCommitsRef.current = [];
+      if (wasPresenting && import.meta.env.DEV) {
+        echoDebugNote("presentation_cancelled", { reason }, logId);
+      }
+    },
+    [logId]
+  );
+
   const clearScheduled = useCallback(() => {
     timeoutsRef.current.forEach((id) => clearTimeout(id));
     timeoutsRef.current = [];
     rafsRef.current.forEach((id) => cancelAnimationFrame(id));
     rafsRef.current = [];
+    // Drop pending presentation chunks with other scheduled work.
+    cancelStagedPresentation("clear_scheduled");
+  }, [cancelStagedPresentation]);
+
+  const clearLoadingUi = useCallback(() => {
+    loadingRef.current = false;
+    setIsLoadingMore(false);
+    // H2: do not clear expectingPage here — empty-chain gaps must keep the footer.
   }, []);
 
-  // [DEBUG] Stable identifier per instance (used only when DEBUG_PF is true)
-  const logIdRef = useRef<string>(
-    `PF-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  /**
+   * R1A: prefer visible pagination over optional soft refresh.
+   * Invalidate soft by generation and clear its timeout — do NOT physically
+   * cancel offset-0 (may be shared with discovery rails).
+   */
+  const abandonSoftRefreshForPagination = useCallback(() => {
+    if (!softRefreshInFlightRef.current) return;
+    loadGenerationRef.current += 1;
+    softRefreshInFlightRef.current = false;
+    if (softTimeoutIdRef.current != null) {
+      clearTimeout(softTimeoutIdRef.current);
+      softTimeoutIdRef.current = null;
+    }
+    echoDebugClearPageAppendPending(logId);
+    echoDebugNote(
+      "soft_refresh_abandon",
+      { loadGeneration: loadGenerationRef.current },
+      logId
+    );
+  }, [logId]);
+
+  const releaseLoadingLease = useCallback(
+    (generation: number) => {
+      if (releaseFeedLoadingLeaseIfOwner(loadingLeaseRef.current, generation)) {
+        clearLoadingUi();
+      }
+    },
+    [clearLoadingUi]
   );
-  const logId = logIdRef.current;
+
+  const beginLoadingLease = useCallback(
+    (generation: number) => {
+      claimFeedLoadingLease(loadingLeaseRef.current, generation);
+      loadingRef.current = true;
+      setIsLoadingMore(true);
+      // Visual latch before/while network; cleared only on settle paths below.
+      expectingPageRef.current = true;
+      setExpectingPage(true);
+      setNoGrowthBlockedState(false);
+    },
+    [setNoGrowthBlockedState]
+  );
 
   useLayoutEffect(() => {
     if (!authoritativeSeedUsedRef.current) return;
@@ -582,8 +935,8 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
 
     offsetRef.current = itemsRef.current.filter((r) => !isDraftLikeFeedRow(r))
       .length;
-    loadingRef.current = false;
-    setIsLoadingMore(false);
+    clearFeedLoadingLease(loadingLeaseRef.current);
+    clearLoadingUi();
     initialLoadGuardRef.current = false;
     initialLoadCompleteRef.current = true;
     setEmptySurfaceAwaitingInitialResponse(false);
@@ -603,6 +956,151 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
     itemsRef.current = items;
   }, [items]);
 
+  // Phase 3A (DEV): page append commit + paint opportunity after batch setItems.
+  useLayoutEffect(() => {
+    if (!import.meta.env.DEV) return;
+    const committed = echoDebugNotePageAppendCommit(logId, {
+      itemsLength: items.length,
+      loadGeneration: loadGenerationRef.current,
+    });
+    if (!committed) return;
+    let cancelled = false;
+    const outer = requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        if (cancelled) return;
+        echoDebugNotePageAppendPaint(logId, {
+          mountedRows: items.length,
+          label: "double-rAF",
+        });
+      });
+    });
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(outer);
+    };
+  }, [items.length, logId]);
+
+  /**
+   * DEV staged presentation: react-commit attribution from layout (not setter),
+   * then double-rAF paint-opportunity (not pixel proof).
+   */
+  useLayoutEffect(() => {
+    if (!import.meta.env.DEV) return;
+    if (stagedPendingCommitsRef.current.length === 0) return;
+
+    const activeToken = stagedSessionTokenRef.current;
+    const { ready, nextCommittedLength, remaining } =
+      takeStagedCommitsReadyForReactCommit(
+        stagedPendingCommitsRef.current,
+        items.length,
+        stagedLastCommitLengthRef.current,
+        activeToken
+      );
+    stagedPendingCommitsRef.current = remaining;
+    stagedLastCommitLengthRef.current = nextCommittedLength;
+
+    for (const row of ready) {
+      const now =
+        typeof performance !== "undefined" &&
+        typeof performance.now === "function"
+          ? performance.now()
+          : Date.now();
+      echoDebugNote(
+        "presentation_chunk_react_commit",
+        {
+          attemptId: row.attemptId,
+          chunkIndex: row.chunkIndex,
+          chunkSize: row.chunkSize,
+          totalChunks: row.totalChunks,
+          mountedRows: items.length,
+          acceptToCommitMs: Math.round(now - row.pageAcceptedAt),
+          enqueueToCommitMs: Math.round(now - row.enqueuedAt),
+          staged: true,
+        },
+        logId
+      );
+
+      const paintToken = row.token;
+      const chunkIndex = row.chunkIndex;
+      const chunkSize = row.chunkSize;
+      const pageAcceptedAt = row.pageAcceptedAt;
+      const totalChunks = row.totalChunks;
+      const mountedAtCommit = items.length;
+      scheduleAfterAnimationFrames(
+        HOME_FEED_STAGED_FRAME_BOUNDARIES,
+        () => {
+          if (paintToken !== stagedSessionTokenRef.current) return;
+          const paintedAt =
+            typeof performance !== "undefined" &&
+            typeof performance.now === "function"
+              ? performance.now()
+              : Date.now();
+          echoDebugNote(
+            "presentation_chunk_paint_opportunity",
+            {
+              attemptId: row.attemptId,
+              chunkIndex,
+              chunkSize,
+              totalChunks,
+              mountedRows: mountedAtCommit,
+              acceptToPaintOpportunityMs: Math.round(
+                paintedAt - pageAcceptedAt
+              ),
+              caveat: "double_rAF_not_pixel_proof",
+              staged: true,
+            },
+            logId
+          );
+        },
+        {
+          onSchedule: (id) => {
+            stagedRafIdsRef.current.push(id);
+          },
+        }
+      );
+    }
+  }, [items.length, logId]);
+
+  // Phase 3A (DEV): footer skeleton shown/hidden duration.
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    const showFooter = shouldShowProgressiveFeedPaginationFooter({
+      hasMore: hasMoreRef.current,
+      isVisible: isVisibleRef.current,
+      loadMoreInFlight: loadingRef.current || isLoadingMore,
+      expectingPage: expectingPageRef.current || expectingPage,
+      noGrowthBlocked: noGrowthBlockedRef.current,
+    });
+    echoDebugNoteFooterSkeleton(
+      logId,
+      Boolean(showFooter && loadingComponent)
+    );
+  }, [
+    expectingPage,
+    isLoadingMore,
+    hasMore,
+    isVisible,
+    noGrowthBlocked,
+    loadingComponent,
+    logId,
+  ]);
+
+  // Phase 3A (DEV): warm tab content visible when retained feed already has rows.
+  useEffect(() => {
+    if (!import.meta.env.DEV || !isVisible) return;
+    if (items.length === 0) return;
+    const dest: TabTransitionDest | null =
+      tabId === "home"
+        ? "home"
+        : tabId === "profile"
+          ? "profile"
+          : null;
+    if (!dest) return;
+    tabTransitionNoteContentVisible(dest, {
+      cachedContentAvailable: true,
+    });
+  }, [isVisible, items.length, tabId]);
+
   // Phase 2B.2B: after front prune commits, compensate window scroll once.
   useLayoutEffect(() => {
     const pending = pendingPruneScrollAdjustRef.current;
@@ -615,10 +1113,26 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
     }
   }, [items]);
 
-  // [POST EVENTS] Subscribe to post:changed and patch feed items (like/save/comment/follow)
+  // [POST EVENTS] Subscribe to post:changed and patch feed items (like/save/comment/follow).
+  // When Home is hidden, coalesce engagement-only patches and skip setItems until visible.
+  // Privacy/content patches and deletes/blocks stay immediate.
   useEffect(() => {
     const cleanup = onPostChanged((e) => {
       const { postId, patch } = e.detail;
+      const seq = ++hiddenEngagementSeqRef.current;
+
+      if (!isVisibleRef.current && isEngagementOnlyPostPatch(patch)) {
+        const retained = new Set(itemsRef.current.map((item) => item.id));
+        enqueueHiddenEngagementPatch(
+          hiddenEngagementPendingRef.current,
+          postId,
+          patch,
+          { nextSeq: seq, retainedPostIds: retained }
+        );
+        // Never setItems for engagement-only while hidden (incl. non-retained / stale seq).
+        return;
+      }
+
       setItems((prev) => {
         const next = prev.map((item) => {
           if (item.id !== postId) return item;
@@ -689,6 +1203,10 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
     };
 
     const cleanup = onPostDeleted((postId) => {
+      deleteHiddenEngagementPendingPost(
+        hiddenEngagementPendingRef.current,
+        postId
+      );
       if (!itemsRef.current.some((i) => i.id === postId)) return;
       if (deleteExitTimersRef.current.has(postId)) return;
 
@@ -717,6 +1235,11 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
   // Remove blocked author's posts immediately (viewer-initiated block only)
   useEffect(() => {
     const removeByAuthor = (blockedUserId: string) => {
+      deleteHiddenEngagementPendingByAuthor(
+        hiddenEngagementPendingRef.current,
+        blockedUserId,
+        itemsRef.current
+      );
       setItems((prev) => {
         const next = prev.filter((item) => item.author_id !== blockedUserId);
         if (next.length === prev.length) return prev;
@@ -840,6 +1363,7 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
     if (!rows?.length) return;
     if (rev <= 0 || rev <= lastListReplaceRevisionAppliedRef.current) return;
     lastListReplaceRevisionAppliedRef.current = rev;
+    cancelStagedPresentation("list_replace");
 
     const seen = new Set<string>();
     const unique: T[] = [];
@@ -905,36 +1429,133 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
     isVisibleRef.current = isVisible ?? true;
   }, [isVisible]);
 
+  /**
+   * N3a: one-time hidden→visible activation gate.
+   * Initial visible mount stays ready (no deferral). Continuous visibility is
+   * unchanged. Hide cancels a pending gate so stale rAFs cannot open work.
+   */
+  useEffect(() => {
+    const visible = isVisible ?? true;
+    if (!visible) {
+      cancelActivationGate();
+      activationReadyRef.current = false;
+      activationEpochRef.current += 1;
+      return;
+    }
+    if (activationReadyRef.current) {
+      return;
+    }
+    const epoch = ++activationEpochRef.current;
+    cancelActivationGate();
+    cancelActivationGateRef.current = scheduleAfterAnimationFrames(
+      HOME_FEED_TAB_ACTIVATION_FRAME_BOUNDARIES,
+      () => {
+        if (epoch !== activationEpochRef.current) return;
+        if (!mountedRef.current || !isVisibleRef.current) return;
+        activationReadyRef.current = true;
+        setActivationResumeEpoch((n) => n + 1);
+      }
+    );
+    return () => {
+      cancelActivationGate();
+    };
+  }, [isVisible, cancelActivationGate]);
+
+  // Hidden → visible: flush coalesced engagement patches once (no full-feed refresh).
+  useEffect(() => {
+    const visible = isVisible ?? true;
+    const wasVisible = wasVisibleForEngagementRef.current;
+    wasVisibleForEngagementRef.current = visible;
+    if (!visible || wasVisible) return;
+    if (!hiddenEngagementPendingRef.current.size) return;
+
+    setItems((prev) => {
+      const next = flushHiddenEngagementPatchesToItems(
+        prev as Array<T & Record<string, unknown>>,
+        hiddenEngagementPendingRef.current
+      ) as T[];
+      if (next === prev) return prev;
+      debugRsvpMerged(next, "after-hidden-engagement-flush");
+      if (setCachedItems) {
+        scheduleTimeout(() => {
+          if (!mountedRef.current) return;
+          setCachedItems(next);
+        }, 0);
+      }
+      return next;
+    });
+  }, [isVisible, setCachedItems, scheduleTimeout]);
+
   // [PASS 2] Mount effect: set mountedRef, clear scheduled work on unmount
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      clearHiddenEngagementPending(hiddenEngagementPendingRef.current);
+      cancelActivationGate();
       clearScheduled();
     };
-  }, [clearScheduled]);
+  }, [clearScheduled, cancelActivationGate]);
 
   // [PASS 2] When isVisible becomes false, clear scheduled timers/RAF immediately
   useEffect(() => {
     if (!isVisible) {
+      cancelActivationGate();
       clearScheduled();
     }
-  }, [isVisible, clearScheduled]);
+  }, [isVisible, clearScheduled, cancelActivationGate]);
 
   /**
    * Persistent tabs: when hidden, clear guard/loading. Use itemsRef (not items in deps) so
    * hidden feeds aren’t touched on every items update from other tabs / background completes.
    */
   useEffect(() => {
+    echoDebugNote(
+      "feed_visibility",
+      { visible: Boolean(isVisible) },
+      logId
+    );
     if (isVisible) return;
     initialLoadGuardRef.current = false;
-    loadingRef.current = false;
-    setIsLoadingMore(false);
+    clearFeedLoadingLease(loadingLeaseRef.current);
+    clearLoadingUi();
+    setExpectingPageLatch(false);
+    setNearEnd(false);
+    if (import.meta.env.DEV) {
+      echoDebugClearPageAppendPending(logId);
+      echoDebugNoteFooterSkeleton(logId, false);
+    }
+    // P0: abandon hung RPCs + local in-flight registry so return can start fresh.
+    // Timeout timers were cleared above; without this, inFlightOffsets can pin forever.
+    if (softRefreshInFlightRef.current) {
+      softRefreshInFlightRef.current = false;
+      loadGenerationRef.current += 1;
+      // Offset-0 dedupe key normalizes limit (max 20); pageSize is sufficient.
+      cancelInFlightLoadItems?.(0, pageSize);
+    }
+    for (const key of Array.from(inFlightOffsetsRef.current.keys())) {
+      const [offsetRaw, limitRaw] = key.split(":");
+      const offset = Number(offsetRaw);
+      const limit = Number(limitRaw);
+      if (Number.isFinite(offset) && Number.isFinite(limit)) {
+        cancelInFlightLoadItems?.(offset, limit);
+      }
+    }
+    inFlightOffsetsRef.current.clear();
+    // H2 fix: do NOT clear noGrowthBlocked or emptyDisplayStreak on hide —
+    // tab switch must not silently bypass the empty-chain budget / anti-storm.
     if (itemsRef.current.length === 0) {
       initialLoadCompleteRef.current = false;
       setEmptySurfaceAwaitingInitialResponse(true);
     }
-  }, [isVisible]);
+  }, [
+    isVisible,
+    clearLoadingUi,
+    setExpectingPageLatch,
+    cancelInFlightLoadItems,
+    pageSize,
+    logId,
+  ]);
 
   // Component mount tracking (removed excessive logs)
   useEffect(() => {
@@ -949,6 +1570,75 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
     };
   }, [logId, initialOffset, initialItemsArray.length, DEBUG_PF]);
 
+  // DEV-only diagnostics registry (read-only snapshots; no behavior change).
+  useEffect(() => {
+    const unregister = registerEchoFeedDebug({
+      id: logId,
+      tabId,
+      surface: tabId === "home" ? "home" : tabId,
+      getIsVisible: () => isVisibleRef.current,
+      getSnapshot: () => {
+        const sentinel = sentinelRef.current;
+        let bottomDistancePx: number | null = null;
+        let sentinelNearEnd = false;
+        if (sentinel) {
+          try {
+            const rect = sentinel.getBoundingClientRect();
+            bottomDistancePx = Math.round(
+              document.documentElement.scrollHeight -
+                (window.scrollY + window.innerHeight)
+            );
+            const viewportBottom = window.innerHeight;
+            sentinelNearEnd =
+              rect.top < viewportBottom + 600 && rect.bottom > 0;
+          } catch {
+            bottomDistancePx = null;
+          }
+        }
+        const visible = isVisibleRef.current;
+        const footer = computeEchoFeedFooterState({
+          hasMore: hasMoreRef.current,
+          isVisible: visible,
+          isLoadingMore: loadingRef.current,
+          expectingPage: expectingPageRef.current,
+          noGrowthBlocked: noGrowthBlockedRef.current,
+          itemsLength: itemsRef.current.length,
+        });
+        echoDebugNoteFooter(logId, footer);
+        return {
+          feedId: logId,
+          tabId,
+          surface: tabId === "home" ? "home" : tabId,
+          visible,
+          hasMore: hasMoreRef.current,
+          offset: offsetRef.current,
+          loadGeneration: loadGenerationRef.current,
+          softRefreshInFlight: softRefreshInFlightRef.current,
+          inFlightOffsets: Array.from(inFlightOffsetsRef.current.keys()),
+          inFlightOffsetCount: inFlightOffsetsRef.current.size,
+          noGrowthBlocked: noGrowthBlockedRef.current,
+          emptyDisplayStreak: emptyDisplayStreakRef.current,
+          expectingPage: expectingPageRef.current,
+          isLoadingMore: loadingRef.current,
+          loadingLeaseOwnerGeneration: loadingLeaseRef.current.ownerGeneration,
+          sentinelPresent: Boolean(sentinel),
+          sentinelNearEnd,
+          observerAttached: Boolean(observerRef.current),
+          lastObserverEventAt: echoLastObserverAtRef.current,
+          lastRearmAt: echoLastRearmAtRef.current,
+          footer,
+          bottomDistancePx,
+          lastPageConsumedOffset: echoLastPageConsumedRef.current,
+          lastPageDeliveredCount: echoLastPageDeliveredRef.current,
+          lastBackendCount: echoLastBackendCountRef.current,
+          lastBackendCountAuthoritative: echoLastBackendCountAuthRef.current,
+          itemsLength: itemsRef.current.length,
+        };
+      },
+    });
+    return unregister;
+  }, [logId, tabId]);
+
   // [PHASE 2.3] Connection-aware configuration
   const {
     pageSize: connectionAwarePageSize,
@@ -960,12 +1650,15 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
     enablePauseOnSlow: true,
   });
 
-  // Adaptive buffer (existing hook for scroll speed awareness)
+  // Adaptive buffer: scroll-speed tracking only when visible + virtualized.
+  // Home uses enableVirtualScrolling={false}, so this avoids unused window
+  // scroll → setScrollSpeed re-renders that compete with tab navigation.
   const { bufferSize: adaptiveBufferSize } = useAdaptiveBuffer({
     minBuffer: 1,
     maxBuffer: 3,
     enableConnectionAware: true,
-    enableScrollSpeedAware: true,
+    enableScrollSpeedAware:
+      Boolean(isVisible) && enableVirtualScrolling,
   });
 
   // [PHASE 2.3] Determine actual pageSize (connection-aware + clamp)
@@ -987,23 +1680,376 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
   }, [bufferSize, adaptiveBufferSize, connectionAwareBufferSize]);
 
   // Load more items (defined before hooks that use it)
-  const loadMoreRef = useRef<(() => Promise<void>) | undefined>(undefined);
+  const loadMoreRef = useRef<
+    | ((demand?: { userDemanded?: boolean }) => Promise<void>)
+    | undefined
+  >(undefined);
 
-  const loadMore = useCallback(async () => {
+  /**
+   * Commit an already-accepted page into the list.
+   * Pagination (offset / hasMore / empty chains) must be applied by the caller
+   * before this — presentation chunking never advances cursors.
+   * Default: one-shot setItems. DEV Home flag: bounded staged chunks.
+   */
+  const commitAcceptedPageItems = useCallback(
+    (opts: {
+      pageItems: T[];
+      loadGeneration: number;
+      attemptId?: string;
+      offset?: number;
+      releaseLease: () => void;
+      onPresentationSettled?: () => void;
+    }) => {
+      const {
+        pageItems,
+        loadGeneration,
+        attemptId,
+        offset,
+        releaseLease,
+        onPresentationSettled,
+      } = opts;
+
+      /**
+       * Append presentation rows. When `sessionToken` is set (staged path),
+       * re-check token + visibility at the setState boundary so a scheduled
+       * startTransition cannot grow the list after hide.
+       */
+      const appendChunk = (
+        chunk: T[],
+        sessionToken?: number
+      ): boolean => {
+        if (sessionToken != null) {
+          if (
+            !shouldApplyStagedItemsAppend({
+              sessionToken,
+              activeToken: stagedSessionTokenRef.current,
+              visible: isVisibleRef.current,
+              mounted: mountedRef.current,
+            })
+          ) {
+            return false;
+          }
+        }
+        setItems((prev) => {
+          if (sessionToken != null) {
+            if (
+              !shouldApplyStagedItemsAppend({
+                sessionToken,
+                activeToken: stagedSessionTokenRef.current,
+                visible: isVisibleRef.current,
+                mounted: mountedRef.current,
+              })
+            ) {
+              return prev;
+            }
+          }
+          const merged = applyMountedPrune(
+            appendUniqueByPresentationKey(prev, chunk)
+          );
+          if (maxItems > 0 && merged.length >= maxItems) {
+            commitHasMore(false);
+          }
+          return merged;
+        });
+        return true;
+      };
+
+      const useStaged = shouldUseHomeFeedStagedPresentation({
+        enabled: isHomeFeedStagedPresentationEnabled(),
+        errorPresentation,
+        tabId,
+        pageItemCount: pageItems.length,
+      });
+
+      if (!useStaged) {
+        appendChunk(pageItems);
+        if (import.meta.env.DEV && pageItems.length > 0) {
+          echoDebugNotePageAppendPending(logId, {
+            delivered: pageItems.length,
+            loadGeneration,
+            offset: offset ?? 0,
+            prevItemsLength: itemsRef.current.length,
+            attemptId,
+          });
+        }
+        releaseLease();
+        onPresentationSettled?.();
+        return;
+      }
+
+      const sizes = planHomeFeedPresentationChunks(pageItems.length);
+      const chunks = sliceItemsIntoPresentationChunks(pageItems, sizes);
+      const token = ++stagedSessionTokenRef.current;
+      stagedPresentingRef.current = true;
+      const startedAt =
+        typeof performance !== "undefined" &&
+        typeof performance.now === "function"
+          ? performance.now()
+          : Date.now();
+      stagedPageAcceptedAtRef.current = startedAt;
+      stagedSessionBaseLengthRef.current = itemsRef.current.length;
+      stagedLastCommitLengthRef.current = itemsRef.current.length;
+      stagedPendingCommitsRef.current = [];
+
+      const noteChunkEnqueued = (
+        chunkIndex: number,
+        chunk: T[],
+        itemsLengthBefore: number
+      ) => {
+        const enqueuedAt =
+          typeof performance !== "undefined" &&
+          typeof performance.now === "function"
+            ? performance.now()
+            : Date.now();
+        const detail = {
+          attemptId,
+          chunkIndex,
+          chunkSize: chunk.length,
+          totalChunks: chunks.length,
+          remainingItems: chunks
+            .slice(chunkIndex + 1)
+            .reduce((n, c) => n + c.length, 0),
+          acceptToEnqueueMs: Math.round(enqueuedAt - startedAt),
+          signal: "state_enqueue_not_react_commit" as const,
+          staged: true,
+        };
+        if (import.meta.env.DEV) {
+          echoDebugNote("presentation_chunk_enqueued", detail, logId);
+          // Compatibility alias — same enqueue signal, not a React commit.
+          echoDebugNote("presentation_chunk_committed", detail, logId);
+          stagedPendingCommitsRef.current.push({
+            token,
+            chunkIndex,
+            chunkSize: chunk.length,
+            itemsLengthBefore,
+            pageAcceptedAt: startedAt,
+            enqueuedAt,
+            attemptId,
+            totalChunks: chunks.length,
+          });
+        }
+      };
+
+      const first = chunks[0] ?? [];
+      const prevLenBeforeFirst = itemsRef.current.length;
+      if (!appendChunk(first, token)) {
+        cancelStagedPresentation("visibility_or_unmount");
+        releaseLease();
+        return;
+      }
+      noteChunkEnqueued(0, first, prevLenBeforeFirst);
+      if (import.meta.env.DEV && first.length > 0) {
+        echoDebugNotePageAppendPending(logId, {
+          delivered: first.length,
+          loadGeneration,
+          offset: offset ?? 0,
+          prevItemsLength: prevLenBeforeFirst,
+          attemptId,
+        });
+      }
+      // Skeleton clears after first real rows; remaining chunks stay gated.
+      releaseLease();
+
+      if (chunks.length <= 1) {
+        stagedPresentingRef.current = false;
+        if (import.meta.env.DEV) {
+          echoDebugNote(
+            "presentation_complete",
+            {
+              attemptId,
+              chunks: chunks.length,
+              delivered: pageItems.length,
+              stagedMs: 0,
+              staged: true,
+            },
+            logId
+          );
+        }
+        onPresentationSettled?.();
+        return;
+      }
+
+      let nextIndex = 1;
+      /** Cumulative items length accounting for enqueued chunks (pre-commit). */
+      let enqueuedLengthCursor = prevLenBeforeFirst + first.length;
+
+      const pump = () => {
+        // Two animation-frame boundaries before the next chunk enqueues.
+        scheduleAfterAnimationFrames(
+          HOME_FEED_STAGED_FRAME_BOUNDARIES,
+          () => {
+            if (token !== stagedSessionTokenRef.current) return;
+            const run = () => {
+              if (token !== stagedSessionTokenRef.current) return;
+              if (!mountedRef.current || !isVisibleRef.current) {
+                cancelStagedPresentation("visibility_or_unmount");
+                return;
+              }
+              if (
+                !isTabActivationWorkReady({
+                  visible: isVisibleRef.current,
+                  activationReady: activationReadyRef.current,
+                })
+              ) {
+                // Tab reveal gate still closed — retry without advancing chunks.
+                pump();
+                return;
+              }
+              if (loadGeneration !== loadGenerationRef.current) {
+                cancelStagedPresentation("generation_mismatch");
+                return;
+              }
+              const chunk = chunks[nextIndex] ?? [];
+              const before = enqueuedLengthCursor;
+              if (!appendChunk(chunk, token)) {
+                cancelStagedPresentation("visibility_or_unmount");
+                return;
+              }
+              noteChunkEnqueued(nextIndex, chunk, before);
+              enqueuedLengthCursor += chunk.length;
+              nextIndex += 1;
+              if (nextIndex >= chunks.length) {
+                stagedPresentingRef.current = false;
+                if (import.meta.env.DEV) {
+                  const ended =
+                    typeof performance !== "undefined" &&
+                    typeof performance.now === "function"
+                      ? performance.now()
+                      : Date.now();
+                  echoDebugNote(
+                    "presentation_complete",
+                    {
+                      attemptId,
+                      chunks: chunks.length,
+                      delivered: pageItems.length,
+                      stagedMs: Math.round(ended - startedAt),
+                      staged: true,
+                    },
+                    logId
+                  );
+                }
+                onPresentationSettled?.();
+                return;
+              }
+              pump();
+            };
+            startTransition(run);
+          },
+          {
+            onSchedule: (id) => {
+              stagedRafIdsRef.current.push(id);
+            },
+          }
+        );
+      };
+      pump();
+    },
+    [
+      appendUniqueByPresentationKey,
+      applyMountedPrune,
+      cancelStagedPresentation,
+      commitHasMore,
+      errorPresentation,
+      logId,
+      maxItems,
+      tabId,
+    ]
+  );
+
+  const loadMore = useCallback(async (demand?: { userDemanded?: boolean }) => {
     // [FIX 3] Declare dedupeKey at top for finally block access
     const currentOffset = offsetRef.current;
     const dedupeKey = `${currentOffset}:${actualPageSize}`;
     let didMarkInFlight = false;
+    // DEV stall timeline: reuse IO/chain attemptId when present; else allocate.
+    const attemptId =
+      pendingLoadAttemptIdRef.current || allocateEchoFeedLoadAttemptId();
+    pendingLoadAttemptIdRef.current = null;
+    const visibleCount = itemsRef.current.length;
+    let leaseExpiredForAttempt = false;
+    let requestStartedAt: number | null = null;
+
+    // Drop anticipatory latch if we cannot start a lease (avoid stuck skeletons).
+    const clearExpectingIfIdle = () => {
+      if (!loadingRef.current) setExpectingPageLatch(false);
+    };
+
+    const noteLease = (
+      phase: "acquired" | "denied" | "expired" | "released",
+      extra?: Record<string, unknown>
+    ) => {
+      echoDebugNote(
+        "load_more_lease",
+        {
+          phase,
+          attemptId,
+          offset: currentOffset,
+          dedupeKey,
+          visibleCount,
+          ...extra,
+        },
+        logId
+      );
+    };
+
+    const noteBlocked = (
+      reason: string,
+      extra?: Record<string, unknown>
+    ) => {
+      echoDebugNote(
+        "load_more_blocked",
+        { reason, attemptId, offset: currentOffset, visibleCount, ...extra },
+        logId
+      );
+      noteLease("denied", { reason, ...extra });
+    };
+
+    echoDebugNote(
+      "load_more_requested",
+      {
+        attemptId,
+        offset: currentOffset,
+        dedupeKey,
+        visibleCount,
+        expecting: expectingPageRef.current,
+      },
+      logId
+    );
 
     // [STEP 1] Guard: Check visibility first
     if (!isVisibleRef.current) {
       if (DEBUG_PF) {
         console.log("[PF] loadMore blocked: not visible", { logId });
       }
+      noteBlocked("not_visible");
+      clearExpectingIfIdle();
       return;
     }
 
-    if (softRefreshInFlightRef.current) {
+    // N3a: defer IO/pagination until hidden→visible activation gate opens.
+    if (
+      !isTabActivationWorkReady({
+        visible: isVisibleRef.current,
+        activationReady: activationReadyRef.current,
+      })
+    ) {
+      noteBlocked("activation_deferred", { keepExpecting: true });
+      return;
+    }
+
+    // Home staged presentation still mounting accepted rows — do not overlap pages.
+    if (stagedPresentingRef.current) {
+      noteBlocked("staged_presenting", { keepExpecting: true });
+      return;
+    }
+
+    // H2: empty-display budget spent — only user "Load more" clears the block.
+    if (noGrowthBlockedRef.current) {
+      if (DEBUG_PF) {
+        console.log("[PF] loadMore blocked: noGrowthBlocked", { logId });
+      }
+      noteBlocked("no_growth_blocked");
+      clearExpectingIfIdle();
       return;
     }
 
@@ -1014,7 +2060,6 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
         itemsLen: itemsRef.current.length, // [FIX B] Use ref
         hasMore: hasMoreRef.current, // [FIX B] Use ref
         loadingRef: loadingRef.current,
-        isLoadingMore,
       });
     }
     // Double-check: Ensure initial load is complete before allowing subsequent loads
@@ -1024,31 +2069,58 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
           logId,
         });
       }
+      noteBlocked("initial_load_incomplete");
+      clearExpectingIfIdle();
       return; // Wait for initial load to complete
     }
 
-    // [PHASE 2.3] Pause loading on very slow connections
-    if (shouldPause) {
+    // Very slow connections skip 600px lookahead. A sentinel in the viewport
+    // or an explicit Load more still paginates.
+    const sentinel = sentinelRef.current;
+    const sentinelTop = sentinel
+      ? sentinel.getBoundingClientRect().top
+      : null;
+    const userReachedSentinel =
+      sentinelTop != null &&
+      sentinelTop <= window.innerHeight &&
+      (sentinel?.getBoundingClientRect().bottom ?? 0) > 0;
+    if (
+      shouldPauseFeedLookahead({
+        pauseLookahead: shouldPause,
+        sentinelTop,
+        viewportBottom: window.innerHeight,
+        userDemanded: Boolean(demand?.userDemanded) || userReachedSentinel,
+      })
+    ) {
       if (DEBUG_PF) {
         console.log("[PF] loadMore blocked: shouldPause", { logId });
       }
-      return; // Don't load more on very slow connections
+      noteBlocked("should_pause");
+      clearExpectingIfIdle();
+      return;
     }
 
-    // CRITICAL FIX: Prevent loadMore from firing with offset 0 if we already have items
-    // This prevents race condition where initial load and loadMore both fire with offset 0
-    if (offsetRef.current === 0 && itemsRef.current.length > 0) {
-      // [FIX B] Use ref
-      console.warn(
-        "[ProgressiveFeed] loadMore called with offset 0 but items exist - skipping to prevent duplicate loads"
-      );
+    // S2R-C Issue B: only block the pre-initial offset-0 race. After
+    // initialLoadComplete, offset 0 + existing items is a valid soft-refresh
+    // recovery cursor (inFlightOffsets + presentation-key dedupe prevent dupes).
+    if (
+      shouldBlockOffsetZeroLoadMore({
+        offset: offsetRef.current,
+        itemsLength: itemsRef.current.length,
+        initialLoadComplete: initialLoadCompleteRef.current,
+      })
+    ) {
       if (DEBUG_PF) {
-        console.log("[PF] loadMore blocked: offset=0 items>0", {
+        console.log("[PF] loadMore blocked: offset=0 before initial complete", {
           logId,
           offset: offsetRef.current,
-          itemsLen: itemsRef.current.length, // [FIX B] Use ref
+          itemsLen: itemsRef.current.length,
         });
       }
+      noteBlocked("offset_zero_pre_initial", {
+        offset: offsetRef.current,
+      });
+      clearExpectingIfIdle();
       return;
     }
 
@@ -1060,38 +2132,62 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
           dedupeKey,
         });
       }
+      noteBlocked("duplicate_in_flight", {
+        dedupeKey,
+        keepExpecting: true,
+      });
+      // Another request owns this offset — keep latch if that owner is loading.
       return;
     }
 
-    // Double-check loading state (prevent race conditions)
-    if (
-      loadingRef.current ||
-      isLoadingMore ||
-      !hasMoreRef.current // [FIX B] Use ref
-    ) {
+    // Phase 2C: loadingRef is authoritative. Closed-over isLoadingMore can lag
+    // after lease release and must not block (orphan expecting / skeleton).
+    // In-flight dedupe above still prevents duplicate next-page requests.
+    const loadingBlock = getProgressiveFeedLoadMoreLoadingBlock({
+      loadingRef: loadingRef.current,
+      hasMore: hasMoreRef.current,
+    });
+    if (loadingBlock) {
       if (DEBUG_PF) {
         console.log("[PF BLOCKED FLAGS] loadMore flags", {
           sentinelPresent: !!sentinelRef.current,
           initialLoadComplete: initialLoadCompleteRef.current,
           loadingRef: loadingRef.current,
-          isLoadingMoreState: isLoadingMore,
           hasMoreRef: hasMoreRef.current,
+          reason: loadingBlock.reason,
           offset: offsetRef.current,
           itemsLen: itemsRef.current.length,
         });
       }
+      noteBlocked(loadingBlock.reason, {
+        loadingRef: loadingRef.current,
+        hasMore: hasMoreRef.current,
+        clearExpecting: loadingBlock.clearExpecting,
+      });
+      if (loadingBlock.clearExpecting) {
+        clearExpectingIfIdle();
+      }
       return;
     }
 
-    // [FIX C] Mark this offset as in-flight (only after all guards pass)
-    inFlightOffsetsRef.current.add(dedupeKey);
-    didMarkInFlight = true;
+    // R1A: optional soft refresh must not block next-page loading.
+    // R1A.1: abandon only after hard guards pass so we never clear soft timeout
+    // without starting a next-page lease (or an owned in-flight).
+    if (softRefreshInFlightRef.current) {
+      abandonSoftRefreshForPagination();
+    }
 
-    // Fix: Ensure isLoadingMore and loadingRef stay in sync - set both together
-    loadingRef.current = true;
-    setIsLoadingMore(true);
     setError(null);
+    // Phase 2B: generation owns the pin before lease — timeout can release safely.
     const loadGeneration = ++loadGenerationRef.current;
+    claimInFlightOffset(
+      inFlightOffsetsRef.current,
+      dedupeKey,
+      loadGeneration
+    );
+    didMarkInFlight = true;
+    beginLoadingLease(loadGeneration);
+    noteLease("acquired", { loadGeneration });
 
     // [PWA FIX] Detect PWA context for longer timeout
     const isPWAValue = (() => {
@@ -1106,22 +2202,109 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
       }
     })();
 
-    // Safety timeout: Force reset loading state after timeout to prevent stuck state
-    // [FIX] Increased timeout for RPC calls which can be slow (30s for PWA, 25s for web)
-    // Longer timeout for PWA (30s) to account for slower network connections in PWA context
+    // S2R-C Issue C + Phase 2B: expire lease when current; always drop owned pin.
+    // Duration unchanged (30s PWA / 25s web). Does not set hasMore=false.
     const timeout = isPWAValue ? 30000 : 25000;
     let timeoutId: ReturnType<typeof setTimeout> | null = scheduleTimeout(
       () => {
-        if (loadingRef.current) {
-          console.warn(
-            `[ProgressiveFeed] loadMore: TIMEOUT${
-              isPWAValue ? " (PWA)" : ""
-            } - Request taking longer than ${timeout}ms. This usually indicates a slow network or database query.`
+        timeoutId = null;
+        const plan = planLoadMoreTimeoutCleanup({
+          requestGeneration: loadGeneration,
+          currentGeneration: loadGenerationRef.current,
+          leaseOwnerGeneration: loadingLeaseRef.current.ownerGeneration,
+          pinOwnerGeneration: inFlightOffsetsRef.current.get(dedupeKey),
+          didMarkInFlight,
+        });
+
+        if (plan.releasePin) {
+          if (
+            releaseInFlightOffsetIfOwner(
+              inFlightOffsetsRef.current,
+              dedupeKey,
+              loadGeneration
+            )
+          ) {
+            didMarkInFlight = false;
+          }
+        }
+
+        if (plan.releaseLease) {
+          const expired = expireFeedLoadingLease({
+            lease: loadingLeaseRef.current,
+            requestGeneration: loadGeneration,
+            currentGeneration: loadGenerationRef.current,
+          });
+          if (expired.released) {
+            loadGenerationRef.current = expired.nextGeneration;
+            clearLoadingUi();
+            leaseExpiredForAttempt = true;
+            noteLease("expired", {
+              loadGeneration,
+              timeoutMs: timeout,
+              kind: plan.kind,
+              nextGeneration: expired.nextGeneration,
+            });
+          }
+        }
+
+        // Cancel only while this timeout still owns the lease path (current).
+        // Superseded timeouts skip cancel so shared/joined offset-0 consumers stay safe.
+        if (plan.cancelRpc) {
+          cancelInFlightLoadItems?.(
+            activeRequestOffsetRef.current,
+            actualPageSize
           );
-          console.warn(
-            `[ProgressiveFeed] Request still in progress after timeout. Waiting for completion...`
+        }
+
+        console.warn(
+          `[ProgressiveFeed] loadMore: TIMEOUT${
+            isPWAValue ? " (PWA)" : ""
+          } (${plan.kind}) after ${timeout}ms; late results will be ignored.`
+        );
+        if (plan.kind === "current") {
+          consecutiveTimeoutsRef.current += 1;
+        }
+        if (
+          (plan.kind === "current" || plan.kind === "superseded_pin_only") &&
+          shouldReplaceTimedOutFeedLoad({
+            consecutiveTimeouts: consecutiveTimeoutsRef.current,
+          })
+        ) {
+          // Allow near-end pagination to resume after a hung request.
+          rearmNearEndObserver();
+        } else if (plan.kind === "current") {
+          setNoGrowthBlockedState(true);
+          echoDebugNote(
+            "no_growth_entered",
+            {
+              attemptId,
+              offset: activeRequestOffsetRef.current,
+              consecutiveTimeouts: consecutiveTimeoutsRef.current,
+            },
+            logId
           );
-          timeoutId = null;
+        }
+        echoDebugNote(
+          "load_more_timeout",
+          {
+            attemptId,
+            offset: currentOffset,
+            timeoutMs: timeout,
+            kind: plan.kind,
+            reason: plan.reason,
+            cancelRpc: plan.cancelRpc,
+            releasePin: plan.releasePin,
+            nextGeneration: plan.nextGeneration,
+            loadGeneration,
+            requestStarted: requestStartedAt != null,
+          },
+          logId
+        );
+
+        if (plan.kind === "current" || plan.kind === "superseded_pin_only") {
+          if (!loadingRef.current) {
+            setExpectingPageLatch(false);
+          }
         }
       },
       timeout
@@ -1132,6 +2315,18 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
       const loadWithRetry = async (
         attempt = 1
       ): Promise<T[] | OffsetAwareLoadResult<T>> => {
+        if (
+          !loadGenerationStillOwns(
+            loadGeneration,
+            loadGenerationRef.current,
+            mountedRef.current,
+          ) ||
+          !isVisibleRef.current
+        ) {
+          const retired = new Error("Retired feed load");
+          retired.name = "AbortError";
+          throw retired;
+        }
         try {
           logFetchStart(
             "ProgressiveFeed",
@@ -1139,11 +2334,19 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
             isVisibleRef.current,
             undefined
           );
+          activeRequestOffsetRef.current = offsetRef.current;
           // [PHASE 2.3] Use connection-aware pageSize
           return await loadItems(offsetRef.current, actualPageSize);
         } catch (error) {
-          // Retry up to 3 times with exponential backoff
+          // Retry only while this generation still owns the attempt.
           if (attempt < 3) {
+            if (shouldRetryOwnedFeedLoad({
+              attempt,
+              requestGeneration: loadGeneration,
+              currentGeneration: loadGenerationRef.current,
+              mounted: mountedRef.current,
+              visible: isVisibleRef.current,
+            })) {
             const delay = Math.pow(2, attempt) * 1000; // 2s, 4s, 8s
             console.warn(
               `[ProgressiveFeed] Load attempt ${attempt} failed, retrying in ${delay}ms:`,
@@ -1151,12 +2354,95 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
             );
             await new Promise((resolve) => setTimeout(resolve, delay));
             return loadWithRetry(attempt + 1);
+            }
           }
           throw error;
         }
       };
 
-      const loadResult = await loadWithRetry();
+      requestStartedAt =
+        typeof performance !== "undefined" &&
+        typeof performance.now === "function"
+          ? performance.now()
+          : Date.now();
+      echoDebugNote(
+        "feed_request_start",
+        {
+          attemptId,
+          requestId: attemptId,
+          offset: currentOffset,
+          limit: actualPageSize,
+          loadGeneration,
+          dedupeKey,
+          visibleCount,
+        },
+        logId
+      );
+
+      let loadResult: T[] | OffsetAwareLoadResult<T>;
+      let requestOutcome: "success" | "error" = "success";
+      let requestErrorName: string | null = null;
+      try {
+        loadResult = await loadWithRetry();
+        if (
+          !loadGenerationStillOwns(
+            loadGeneration,
+            loadGenerationRef.current,
+            mountedRef.current,
+          )
+        ) {
+          releaseLoadingLease(loadGeneration);
+          return;
+        }
+      } catch (err) {
+        requestOutcome = "error";
+        requestErrorName =
+          err instanceof Error ? err.name || "Error" : "unknown";
+        const executionMs = Math.round(
+          (typeof performance !== "undefined" &&
+          typeof performance.now === "function"
+            ? performance.now()
+            : Date.now()) - (requestStartedAt ?? 0)
+        );
+        echoDebugNote(
+          "feed_request_end",
+          {
+            attemptId,
+            requestId: attemptId,
+            offset: currentOffset,
+            loadGeneration,
+            executionMs,
+            outcome: "error",
+            errorName: requestErrorName,
+            lateAfterLeaseExpiry: leaseExpiredForAttempt,
+          },
+          logId
+        );
+        throw err;
+      }
+
+      {
+        const executionMs = Math.round(
+          (typeof performance !== "undefined" &&
+          typeof performance.now === "function"
+            ? performance.now()
+            : Date.now()) - (requestStartedAt ?? 0)
+        );
+        echoDebugNote(
+          "feed_request_end",
+          {
+            attemptId,
+            requestId: attemptId,
+            offset: currentOffset,
+            loadGeneration,
+            executionMs,
+            outcome: requestOutcome,
+            lateAfterLeaseExpiry: leaseExpiredForAttempt,
+          },
+          logId
+        );
+      }
+
       if (
         !loadGenerationStillOwns(
           loadGeneration,
@@ -1164,6 +2450,24 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
           mountedRef.current,
         )
       ) {
+        const discardDetail = {
+          attemptId,
+          reason: "generation_mismatch",
+          loadGeneration,
+          currentGeneration: loadGenerationRef.current,
+          lateAfterLeaseExpiry: leaseExpiredForAttempt,
+          visibleCount: itemsRef.current.length,
+        };
+        echoDebugNote("page_discarded", discardDetail, logId);
+        echoDebugNote("page_rejected", discardDetail, logId);
+        // S2R-C Issue A: release only our lease; never clear a newer owner's loading.
+        if (releaseFeedLoadingLeaseIfOwner(loadingLeaseRef.current, loadGeneration)) {
+          clearLoadingUi();
+          noteLease("released", {
+            loadGeneration,
+            reason: "generation_mismatch",
+          });
+        }
         return;
       }
 
@@ -1193,6 +2497,83 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
         count,
         countIsAuthoritative,
       });
+
+      // Filtered-empty pages still consumed raw rows. Scan forward inside the
+      // cycle cap before treating the feed as stuck. Ranking stays in loadItems.
+      const homeFilteredScan = errorPresentation === "home";
+      let scanPages = 1;
+      while (
+        shouldContinueFilteredEmptyScan({
+          enabled: homeFilteredScan,
+          pagesScanned: scanPages,
+          maxScanPages: HOME_FEED_CYCLE_MAX_SCAN_PAGES,
+          deliveredCount: pageItems.length,
+          consumedOffset: backendConsumed,
+          hasMore: nextHasMore,
+        })
+      ) {
+        if (
+          !loadGenerationStillOwns(
+            loadGeneration,
+            loadGenerationRef.current,
+            mountedRef.current,
+          ) ||
+          !isVisibleRef.current
+        ) {
+          return;
+        }
+        activeRequestOffsetRef.current = offsetRef.current;
+        const continued = await loadItems(offsetRef.current, actualPageSize);
+        if (
+          !loadGenerationStillOwns(
+            loadGeneration,
+            loadGenerationRef.current,
+            mountedRef.current,
+          )
+        ) {
+          echoDebugNote(
+            "page_discarded",
+            {
+              attemptId,
+              reason: "generation_mismatch",
+              loadGeneration,
+              currentGeneration: loadGenerationRef.current,
+            },
+            logId
+          );
+          return;
+        }
+        const norm = normalizeLoadResult(continued);
+        pageItems = norm.items;
+        backendConsumed = norm.consumedOffset;
+        count = norm.count;
+        countIsAuthoritative = norm.countIsAuthoritative;
+        __feedDiag = norm.__feedDiag ?? __feedDiag;
+        const continuedFrom = offsetRef.current;
+        nextOffset = continuedFrom + backendConsumed;
+        offsetRef.current = nextOffset;
+        nextHasMore = inferHasMoreAfterPage({
+          consumedOffsetThisPage: backendConsumed,
+          requestedLimit,
+          nextOffset,
+          count,
+          countIsAuthoritative,
+        });
+        scanPages += 1;
+        echoDebugNote(
+          "empty_page_chain",
+          {
+            attemptId,
+            pagesScanned: scanPages,
+            offset: continuedFrom,
+            consumed: backendConsumed,
+            delivered: pageItems.length,
+            nextOffset,
+            hasMore: nextHasMore,
+          },
+          logId
+        );
+      }
 
       // Phase 2B.2B: on genuine exhaustion, wrap into the next cycle and append.
       if (
@@ -1231,6 +2612,57 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
 
       const fetchedLen = pageItems.length;
       commitHasMore(nextHasMore);
+      echoDebugNote(
+        "page_accepted",
+        {
+          attemptId,
+          offset: oldOffset,
+          consumed: backendConsumed,
+          delivered: fetchedLen,
+          nextOffset,
+          hasMore: nextHasMore,
+          count: count ?? null,
+          visibleCountBefore: visibleCount,
+          visibleCountAfterEstimate: visibleCount + fetchedLen,
+          lateAfterLeaseExpiry: leaseExpiredForAttempt,
+        },
+        logId
+      );
+      if (import.meta.env.DEV && fetchedLen > 0) {
+        echoDebugNotePageAppendPending(logId, {
+          delivered: fetchedLen,
+          loadGeneration,
+          offset: oldOffset,
+          prevItemsLength: itemsRef.current.length,
+          attemptId,
+        });
+        const first = pageItems[0] as T & {
+          has_images?: boolean | null;
+          author_id?: string | null;
+        };
+        const hasImages = Boolean(first?.has_images);
+        let publishedCacheHit: boolean | null = null;
+        if (hasImages && first?.id) {
+          try {
+            publishedCacheHit = Boolean(
+              getPublishedMediaCache(
+                first.id,
+                publishedMediaViewerKey(null)
+              )?.items?.length
+            );
+          } catch {
+            publishedCacheHit = null;
+          }
+        }
+        echoDebugNotePageMediaSample(logId, {
+          sample: "first_delivered",
+          hasImages,
+          publishedCacheHit,
+          attemptId,
+        });
+      } else if (import.meta.env.DEV) {
+        echoDebugClearPageAppendPending(logId, loadGeneration);
+      }
       emitFeedStopDiag(nextHasMore, {
         requestedOffset: oldOffset,
         requestedLimit,
@@ -1255,34 +2687,122 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
       }
 
       if (fetchedLen === 0) {
-        loadingRef.current = false;
-        setIsLoadingMore(false);
+        emptyDisplayStreakRef.current += 1;
+        if (
+          filteredEmptyScanNeedsUserResume({
+            enabled: homeFilteredScan,
+            pagesScanned: scanPages,
+            maxScanPages: HOME_FEED_CYCLE_MAX_SCAN_PAGES,
+            deliveredCount: fetchedLen,
+            hasMore: nextHasMore,
+          })
+        ) {
+          if (releaseFeedLoadingLeaseIfOwner(loadingLeaseRef.current, loadGeneration)) {
+            clearLoadingUi();
+          }
+          setExpectingPageLatch(false);
+          setNoGrowthBlockedState(true);
+          echoDebugNote(
+            "no_growth_entered",
+            {
+              attemptId,
+              reason: "filtered_empty_scan_cap",
+              pagesScanned: scanPages,
+              offset: offsetRef.current,
+              visibleCount: itemsRef.current.length,
+            },
+            logId
+          );
+          return;
+        }
+        if (releaseFeedLoadingLeaseIfOwner(loadingLeaseRef.current, loadGeneration)) {
+          clearLoadingUi();
+          noteLease("released", {
+            loadGeneration,
+            reason: "empty_display_page",
+          });
+        }
         if (DEBUG_PF) {
           console.log("[PF] loadMore exit: displayed empty", {
             logId,
             nextOffset,
             hasMore: nextHasMore,
+            emptyStreak: emptyDisplayStreakRef.current,
           });
         }
         if (nextHasMore) {
+          const maxChains =
+            itemsRef.current.length > 0
+              ? MAX_EMPTY_DISPLAY_CHAINS
+              : MAX_CHAINED_LOADS;
+          // H2: keep expecting latch across chain gaps (lease already released).
+          setExpectingPageLatch(true);
           scheduleRaf(() => {
             if (
-              chainCountRef.current < MAX_CHAINED_LOADS &&
+              chainCountRef.current < maxChains &&
               hasMoreRef.current &&
               !loadingRef.current &&
               !softRefreshInFlightRef.current &&
               initialLoadCompleteRef.current
             ) {
               chainCountRef.current++;
-              loadMoreRef.current?.();
+              const childAttemptId = allocateEchoFeedLoadAttemptId();
+              echoDebugNote(
+                "empty_page_chain",
+                {
+                  attemptId: childAttemptId,
+                  parentAttemptId: attemptId,
+                  emptyStreak: emptyDisplayStreakRef.current,
+                  offset: offsetRef.current,
+                  chainCount: chainCountRef.current,
+                  maxChains,
+                  visibleCount: itemsRef.current.length,
+                },
+                logId
+              );
+              pendingLoadAttemptIdRef.current = childAttemptId;
+              void loadMoreRef.current?.();
+              // Phase 2C: orphan latch (expecting, no lease) → one sticky rearm.
+              if (!loadingRef.current && expectingPageRef.current) {
+                rearmNearEndObserver();
+              }
             } else {
               chainCountRef.current = 0;
+              // Stopped chaining with still-empty list — settle (no infinite skeleton).
+              if (itemsRef.current.length === 0) {
+                setEmptySurfaceAwaitingInitialResponse(false);
+                setExpectingPageLatch(false);
+              } else if (hasMoreRef.current) {
+                // Budget spent: recoverable footer, not false exhaustion or auto-storm.
+                setExpectingPageLatch(false);
+                setNoGrowthBlockedState(true);
+                echoDebugNote(
+                  "no_growth_entered",
+                  {
+                    attemptId,
+                    emptyStreak: emptyDisplayStreakRef.current,
+                    offset: offsetRef.current,
+                    visibleCount: itemsRef.current.length,
+                  },
+                  logId
+                );
+              } else {
+                setExpectingPageLatch(false);
+              }
             }
           });
+        } else if (itemsRef.current.length === 0) {
+          setEmptySurfaceAwaitingInitialResponse(false);
+          setExpectingPageLatch(false);
+        } else {
+          setExpectingPageLatch(false);
         }
       } else {
-        // [STEP 1 FIX] Add entire batch in ONE synchronous setItems update
-        // UI dedupe is separate — does NOT affect offset progression
+        emptyDisplayStreakRef.current = 0;
+        consecutiveTimeoutsRef.current = 0;
+        setNoGrowthBlockedState(false);
+        // Full page already accepted for offsets/hasMore — presentation may batch
+        // or (DEV Home) stage into bounded chunks. UI dedupe does not affect offset.
         if (timeoutId) {
           clearTimeout(timeoutId);
           timeoutId = null;
@@ -1299,38 +2819,19 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
           batchFetchActivitiesForPosts(idsNeedingActivities);
         }
 
-        // Phase 2B.2B: dedupe by presentation key so cycle-2 real IDs can append.
-        setItems((prev) => {
-          const merged = applyMountedPrune(
-            appendUniqueByPresentationKey(prev, pageItems)
-          );
-          if (maxItems > 0 && merged.length >= maxItems) {
-            commitHasMore(false);
-          }
-          if (DEBUG_PF) {
-            console.log("[FeedPipeline] ProgressiveFeed setItems", {
-              logId,
-              prevLen: prev.length,
-              fetchedLen: pageItems.length,
-              mergedLen: merged.length,
-            });
-          }
-          debugRsvpMerged(merged, "loadMore-append-merge", {
-            prevHadDebugId: prev.some((p) => p.id === DEBUG_RSVP_POST_ID),
-            fetchHadDebugId: pageItems.some(
-              (p) => p.id === DEBUG_RSVP_POST_ID
-            ),
-            appendedDebugId: pageItems.some(
-              (p) => p.id === DEBUG_RSVP_POST_ID
-            ),
-          });
-          return merged;
+        setEmptySurfaceAwaitingInitialResponse(false);
+
+        debugRsvpMerged(pageItems, "loadMore-append-merge", {
+          prevHadDebugId: itemsRef.current.some(
+            (p) => p.id === DEBUG_RSVP_POST_ID
+          ),
+          fetchHadDebugId: pageItems.some((p) => p.id === DEBUG_RSVP_POST_ID),
+          appendedDebugId: pageItems.some((p) => p.id === DEBUG_RSVP_POST_ID),
         });
-        loadingRef.current = false;
-        setIsLoadingMore(false);
 
         // [CHAIN] If sentinel still near bottom, chain loadMore (cap 1) without requiring scroll
         const tryChain = () => {
+          if (stagedPresentingRef.current) return;
           if (
             chainCountRef.current < MAX_CHAINED_LOADS &&
             hasMoreRef.current &&
@@ -1339,21 +2840,59 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
             !softRefreshInFlightRef.current &&
             initialLoadCompleteRef.current
           ) {
+            // Keep visual latch between lease release and next beginLoadingLease.
+            setExpectingPageLatch(true);
             chainCountRef.current++;
-            loadMoreRef.current?.();
+            void loadMoreRef.current?.();
+            // Phase 2C: orphan latch (expecting, no lease) → one sticky rearm.
+            if (!loadingRef.current && expectingPageRef.current) {
+              rearmNearEndObserver();
+            }
           } else {
             chainCountRef.current = 0;
+            if (!hasMoreRef.current) {
+              setExpectingPageLatch(false);
+            } else if (isSentinelNearBottom()) {
+              // Still near end with more pages — keep compact footer until IO/rearm loads.
+              setExpectingPageLatch(false);
+              setNearEnd(true);
+            } else {
+              setExpectingPageLatch(false);
+            }
+            // Sticky IO: re-arm so a still-intersecting sentinel can fire again.
+            rearmNearEndObserver();
           }
         };
-        scheduleRaf(() => scheduleRaf(tryChain));
 
-        // Update cache asynchronously (non-blocking) — parent compact-bounds snapshot
-        if (setCachedItems) {
-          scheduleTimeout(() => {
-            if (!mountedRef.current || !isVisibleRef.current) return;
-            setCachedItems(itemsRef.current);
-          }, 0);
-        }
+        commitAcceptedPageItems({
+          pageItems,
+          loadGeneration,
+          attemptId,
+          offset: oldOffset,
+          releaseLease: () => {
+            if (
+              releaseFeedLoadingLeaseIfOwner(
+                loadingLeaseRef.current,
+                loadGeneration
+              )
+            ) {
+              clearLoadingUi();
+              noteLease("released", {
+                loadGeneration,
+                reason: "page_appended",
+              });
+            }
+          },
+          onPresentationSettled: () => {
+            scheduleRaf(() => scheduleRaf(tryChain));
+            if (setCachedItems) {
+              scheduleTimeout(() => {
+                if (!mountedRef.current || !isVisibleRef.current) return;
+                setCachedItems(itemsRef.current);
+              }, 0);
+            }
+          },
+        });
       }
 
       // Rule 4 — No probe requests: end inferred from count/limit above
@@ -1365,24 +2904,56 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
           mountedRef.current,
         )
       ) {
+        if (releaseFeedLoadingLeaseIfOwner(loadingLeaseRef.current, loadGeneration)) {
+          clearLoadingUi();
+          noteLease("released", {
+            loadGeneration,
+            reason: "error_generation_mismatch",
+            lateAfterLeaseExpiry: leaseExpiredForAttempt,
+          });
+        }
         return;
       }
       if (
         shouldSurfaceFeedLoadError(err, {
           superseded: loadGeneration !== loadGenerationRef.current,
-          cancelled: !mountedRef.current,
+          cancelled: !mountedRef.current || !isVisibleRef.current,
         })
       ) {
         setError(err);
       }
+      releaseLoadingLease(loadGeneration);
       console.error("[ProgressiveFeed] Failed to load items:", err);
-      // Reset loading state on error
-      loadingRef.current = false;
-      setIsLoadingMore(false);
+      if (releaseFeedLoadingLeaseIfOwner(loadingLeaseRef.current, loadGeneration)) {
+        clearLoadingUi();
+        noteLease("released", {
+          loadGeneration,
+          reason: "request_error",
+          lateAfterLeaseExpiry: leaseExpiredForAttempt,
+        });
+      }
+      setExpectingPageLatch(false);
+      if (itemsRef.current.length === 0) {
+        setEmptySurfaceAwaitingInitialResponse(false);
+      }
     } finally {
-      // [FIX 3] Remove from in-flight set only if we actually added it
+      // Phase 2B: only drop the pin if this generation still owns it.
       if (didMarkInFlight) {
-        inFlightOffsetsRef.current.delete(dedupeKey);
+        releaseInFlightOffsetIfOwner(
+          inFlightOffsetsRef.current,
+          dedupeKey,
+          loadGeneration
+        );
+        didMarkInFlight = false;
+      }
+      // Safety: never leave our lease held after the request settles.
+      if (releaseFeedLoadingLeaseIfOwner(loadingLeaseRef.current, loadGeneration)) {
+        clearLoadingUi();
+        noteLease("released", {
+          loadGeneration,
+          reason: "finally",
+          lateAfterLeaseExpiry: leaseExpiredForAttempt,
+        });
       }
 
       // Clear timeout if it exists
@@ -1393,9 +2964,8 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
       if (DEBUG_PF) {
         console.log("[PF loadMore] finally", {
           offsetRef: offsetRef.current,
-          inFlightOffsetsRef: Array.from(inFlightOffsetsRef.current),
+          inFlightOffsetsRef: Array.from(inFlightOffsetsRef.current.keys()),
           loadingRef: loadingRef.current,
-          isLoadingMore,
         });
       }
       // [PASS 2 C] Post-load scheduling removed. Rely on IO + user scroll for more loads.
@@ -1404,19 +2974,40 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
     loadItems,
     maxItems,
     setCachedItems,
-    isLoadingMore,
     actualPageSize,
     shouldPause,
     scheduleTimeout,
     scheduleRaf,
     isSentinelNearBottom,
+    rearmNearEndObserver,
+    commitAcceptedPageItems,
     tabId,
     commitHasMore,
+    beginLoadingLease,
+    releaseLoadingLease,
+    clearLoadingUi,
     emitFeedStopDiag,
+    setExpectingPageLatch,
+    setNoGrowthBlockedState,
+    cancelInFlightLoadItems,
+    abandonSoftRefreshForPagination,
+    logId,
+    errorPresentation,
   ]);
 
   // Store loadMore in ref for use in other hooks
   loadMoreRef.current = loadMore;
+
+  /** H2: user-driven resume after empty-display chain budget (no auto RPC storm). */
+  const retryAfterNoGrowth = useCallback(() => {
+    if (!isVisibleRef.current || !hasMoreRef.current) return;
+    emptyDisplayStreakRef.current = 0;
+    chainCountRef.current = 0;
+    consecutiveTimeoutsRef.current = 0;
+    setNoGrowthBlockedState(false);
+    setExpectingPageLatch(true);
+    void loadMoreRef.current?.({ userDemanded: true });
+  }, [setExpectingPageLatch, setNoGrowthBlockedState]);
 
   // home-recovery-retry: same path as manual Retry. One attempt per epoch.
   useEffect(() => {
@@ -1424,11 +3015,24 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
     if (!homeRecoveryEpoch) return;
     if (homeRecoveryEpoch === consumedRecoveryEpochRef.current) return;
     if (!isVisible) return;
-    if (items.length > 0 || !error) return;
     consumedRecoveryEpochRef.current = homeRecoveryEpoch;
-    setError(null);
-    void loadMoreRef.current?.();
-  }, [homeRecoveryEpoch, isVisible, items.length, error, errorPresentation]);
+    if (items.length === 0 && error) {
+      setError(null);
+      void loadMoreRef.current?.({ userDemanded: true });
+      return;
+    }
+    // Resume eligible pagination once. Previously loaded posts stay put.
+    if (items.length > 0 && hasMoreRef.current && !noGrowthBlockedRef.current) {
+      rearmNearEndObserver();
+    }
+  }, [
+    homeRecoveryEpoch,
+    isVisible,
+    items.length,
+    error,
+    errorPresentation,
+    rearmNearEndObserver,
+  ]);
 
   // Virtual scrolling
   const virtualScrolling = useVirtualScrolling({
@@ -1565,9 +3169,7 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
       const performInitialLoad = () => {
         const initialLoadSize = calculateInitialLoadSize();
         const loadGeneration = ++loadGenerationRef.current;
-
-        loadingRef.current = true;
-        setIsLoadingMore(true);
+        beginLoadingLease(loadGeneration);
 
         logFetchStart("ProgressiveFeed", tabId, isVisible, undefined);
         loadItems(0, initialLoadSize)
@@ -1579,6 +3181,7 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
                 mountedRef.current,
               )
             ) {
+              releaseLoadingLease(loadGeneration);
               return;
             }
             const {
@@ -1607,6 +3210,19 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
               countIsAuthoritative,
             });
             commitHasMore(nextHasMore);
+            echoDebugNote(
+              "page_accepted",
+              {
+                offset: oldOffset,
+                consumed: consumedOffset,
+                delivered: fetchedLen,
+                nextOffset,
+                hasMore: nextHasMore,
+                count: count ?? null,
+                initial: true,
+              },
+              logId
+            );
             emitFeedStopDiag(nextHasMore, {
               requestedOffset: oldOffset,
               requestedLimit,
@@ -1631,7 +3247,38 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
             }
 
             if (fetchedLen > 0) {
+              if (import.meta.env.DEV) {
+                echoDebugNotePageAppendPending(logId, {
+                  delivered: fetchedLen,
+                  loadGeneration,
+                  offset: oldOffset,
+                  prevItemsLength: itemsRef.current.length,
+                });
+                const first = fetchedItems[0] as T & {
+                  has_images?: boolean | null;
+                };
+                const hasImages = Boolean(first?.has_images);
+                let publishedCacheHit: boolean | null = null;
+                if (hasImages && first?.id) {
+                  try {
+                    publishedCacheHit = Boolean(
+                      getPublishedMediaCache(
+                        first.id,
+                        publishedMediaViewerKey(null)
+                      )?.items?.length
+                    );
+                  } catch {
+                    publishedCacheHit = null;
+                  }
+                }
+                echoDebugNotePageMediaSample(logId, {
+                  sample: "first_delivered_initial",
+                  hasImages,
+                  publishedCacheHit,
+                });
+              }
               initialLoadCompleteRef.current = true;
+              setEmptySurfaceAwaitingInitialResponse(false);
 
               // Kick off batch activities fetch BEFORE setItems (feed returns first_image_url only; batch gets full carousel)
               const idsNeedingActivities = fetchedItems
@@ -1645,6 +3292,7 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
               }
 
               const tryChainInitial = () => {
+                if (stagedPresentingRef.current) return;
                 if (
                   chainCountRef.current < MAX_CHAINED_LOADS &&
                   hasMoreRef.current &&
@@ -1653,53 +3301,51 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
                   !softRefreshInFlightRef.current &&
                   initialLoadCompleteRef.current
                 ) {
+                  // Keep/renew expecting — a real follow-up loadMore is starting.
+                  setExpectingPageLatch(true);
                   chainCountRef.current++;
                   loadMoreRef.current?.();
                 } else {
                   chainCountRef.current = 0;
+                  // P0: initial lease left expecting=true; clear when no next request owns it.
+                  setExpectingPageLatch(false);
+                  rearmNearEndObserver();
                 }
               };
-              scheduleRaf(() => scheduleRaf(tryChainInitial));
 
-              setItems((prev) => {
-                const merged = applyMountedPrune(
-                  appendUniqueByPresentationKey(prev, fetchedItems)
-                );
-                if (DEBUG_PF) {
-                  console.log(
-                    "[FeedPipeline] ProgressiveFeed initialLoad setItems",
-                    {
-                      logId,
-                      prevLen: prev.length,
-                      fetchedLen: fetchedItems.length,
-                      mergedLen: merged.length,
-                    }
-                  );
-                }
-                debugRsvpMerged(merged, "initialLoad-append-merge", {
-                  prevHadDebugId: prev.some((p) => p.id === DEBUG_RSVP_POST_ID),
-                  fetchHadDebugId: fetchedItems.some(
-                    (p) => p.id === DEBUG_RSVP_POST_ID
-                  ),
-                  appendedDebugId: fetchedItems.some(
-                    (p) => p.id === DEBUG_RSVP_POST_ID
-                  ),
-                });
-                return merged;
+              debugRsvpMerged(fetchedItems, "initialLoad-append-merge", {
+                prevHadDebugId: itemsRef.current.some(
+                  (p) => p.id === DEBUG_RSVP_POST_ID
+                ),
+                fetchHadDebugId: fetchedItems.some(
+                  (p) => p.id === DEBUG_RSVP_POST_ID
+                ),
+                appendedDebugId: fetchedItems.some(
+                  (p) => p.id === DEBUG_RSVP_POST_ID
+                ),
               });
-              loadingRef.current = false;
-              setIsLoadingMore(false);
 
-              if (setCachedItems) {
-                scheduleTimeout(() => {
-                  if (!mountedRef.current || !isVisibleRef.current) return;
-                  setCachedItems(itemsRef.current);
-                }, 0);
-              }
-              initialLoadGuardRef.current = false;
+              commitAcceptedPageItems({
+                pageItems: fetchedItems,
+                loadGeneration,
+                offset: oldOffset,
+                releaseLease: () => {
+                  releaseLoadingLease(loadGeneration);
+                  // Allow remount/retry even if later presentation chunks cancel.
+                  initialLoadGuardRef.current = false;
+                },
+                onPresentationSettled: () => {
+                  scheduleRaf(() => scheduleRaf(tryChainInitial));
+                  if (setCachedItems) {
+                    scheduleTimeout(() => {
+                      if (!mountedRef.current || !isVisibleRef.current) return;
+                      setCachedItems(itemsRef.current);
+                    }, 0);
+                  }
+                },
+              });
             } else {
-              loadingRef.current = false;
-              setIsLoadingMore(false);
+              releaseLoadingLease(loadGeneration);
               initialLoadCompleteRef.current = true;
               initialLoadGuardRef.current = false;
               if (DEBUG_PF) {
@@ -1709,6 +3355,9 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
                 });
               }
               if (nextHasMore) {
+                // Zero displayed rows with more backend pages (e.g. unseen-first
+                // filtered the whole first page). Keep awaiting so we do not flash
+                // emptyMessage before chained loadMore settles.
                 scheduleRaf(() => scheduleRaf(() => {
                   if (
                     chainCountRef.current < MAX_CHAINED_LOADS &&
@@ -1717,10 +3366,21 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
                     !softRefreshInFlightRef.current &&
                     initialLoadCompleteRef.current
                   ) {
+                    setExpectingPageLatch(true);
                     chainCountRef.current++;
                     loadMoreRef.current?.();
+                  } else {
+                    chainCountRef.current = 0;
+                    setExpectingPageLatch(false);
+                    if (itemsRef.current.length === 0) {
+                      setEmptySurfaceAwaitingInitialResponse(false);
+                    }
                   }
                 }));
+              } else {
+                // Genuine successful empty first page.
+                setEmptySurfaceAwaitingInitialResponse(false);
+                setExpectingPageLatch(false);
               }
             }
           })
@@ -1732,6 +3392,8 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
                 mountedRef.current,
               )
             ) {
+              releaseLoadingLease(loadGeneration);
+              setExpectingPageLatch(false);
               return;
             }
             const errorMessage =
@@ -1760,11 +3422,12 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
               setError(err);
             }
             console.error("[ProgressiveFeed] Initial load failed:", err);
-            // On error, reset loading state immediately
-            loadingRef.current = false;
-            setIsLoadingMore(false);
+            releaseLoadingLease(loadGeneration);
+            setExpectingPageLatch(false);
             initialLoadCompleteRef.current = true;
             initialLoadGuardRef.current = false; // [DIAGNOSTIC] Reset guard on error
+            // Failures must not leave an indefinite skeleton; never mislabel as empty.
+            setEmptySurfaceAwaitingInitialResponse(false);
             if (DEBUG_PF) {
               console.log("[PF] initialLoad error", {
                 logId,
@@ -1774,12 +3437,11 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
           })
           .finally(() => {
             captureSoftBaselineEpoch();
-            // CRITICAL FIX: Don't reset loading state here — it's handled in `.then`/`.catch`
-            if (items.length === 0) {
+            // Do not clear emptySurfaceAwaitingInitialResponse here — a zero-display
+            // first page with hasMore still pending chain must keep the skeleton.
+            if (itemsRef.current.length === 0) {
               initialLoadCompleteRef.current = true;
             }
-            // First-load promise settled — allow zero-row feeds to exit loading and show emptyMessage.
-            setEmptySurfaceAwaitingInitialResponse(false);
           });
       };
 
@@ -1792,8 +3454,11 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
       } else {
         performInitialLoad();
       }
-    } else if (items.length > 0 || initialItems) {
-      // If we have items (from cache or initialItems), mark initial load as complete
+    } else if (
+      items.length > 0 ||
+      (Array.isArray(initialItems) && initialItems.length > 0)
+    ) {
+      // If we have items (from cache or non-empty initialItems), mark complete
       initialLoadCompleteRef.current = true;
       setEmptySurfaceAwaitingInitialResponse(false);
       if (backgroundRevalidateOnMount && !authoritativeHydratedSeed?.length) {
@@ -1820,19 +3485,93 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
       return;
     }
     if (!isVisible) return;
+    if (
+      !isTabActivationWorkReady({
+        visible: true,
+        activationReady: activationReadyRef.current,
+      })
+    ) {
+      // Hidden→visible gate still closed — soft refresh retries via
+      // activationResumeEpoch after double-rAF.
+      return;
+    }
     const ready =
       initialLoadCompleteRef.current || itemsRef.current.length > 0;
     if (!ready || softRefreshInFlightRef.current) return;
     if (skipOffsetZeroHeadReplace) {
       captureSoftBaselineEpoch();
+      echoDebugNote(
+        "soft_refresh_skipped",
+        { reason: "skip_offset_zero_head_replace" },
+        logId
+      );
+      return;
+    }
+
+    // R1A best-effort: skip optional mount soft refresh when already near end
+    // so pagination is not deferred behind an offset-0 revalidate.
+    if (isSentinelNearBottom()) {
+      captureSoftBaselineEpoch();
+      echoDebugNote(
+        "soft_refresh_skipped",
+        { reason: "near_end_defer" },
+        logId
+      );
       return;
     }
 
     let cancelled = false;
     softRefreshInFlightRef.current = true;
+    echoDebugNote(
+      "soft_refresh_start",
+      { loadGeneration: loadGenerationRef.current + 1 },
+      logId
+    );
+    // S2R-C Issue A: abandon any in-flight loadMore lease before bumping generation.
+    cancelStagedPresentation("soft_refresh");
+    clearFeedLoadingLease(loadingLeaseRef.current);
+    clearLoadingUi();
     const loadGeneration = ++loadGenerationRef.current;
+    setExpectingPageLatch(false);
+    setNoGrowthBlockedState(false);
 
     const runLimit = calculateInitialLoadSize();
+
+    // P0: soft refresh has no lease timeout today — bound it like loadMore so a
+    // hung offset-0 RPC cannot block pagination indefinitely.
+    const softIsPwa = (() => {
+      try {
+        return isPWA();
+      } catch {
+        return (
+          window.matchMedia("(display-mode: standalone)").matches ||
+          (window.navigator as { standalone?: boolean }).standalone === true
+        );
+      }
+    })();
+    const softTimeoutMs = softIsPwa ? 30000 : 25000;
+    let softTimeoutId: ReturnType<typeof setTimeout> | null = scheduleTimeout(
+      () => {
+        softTimeoutId = null;
+        softTimeoutIdRef.current = null;
+        if (cancelled) return;
+        if (loadGeneration !== loadGenerationRef.current) return;
+        cancelInFlightLoadItems?.(0, runLimit);
+        loadGenerationRef.current += 1;
+        softRefreshInFlightRef.current = false;
+        console.warn(
+          `[ProgressiveFeed] softRefresh: TIMEOUT after ${softTimeoutMs}ms; pagination unblocked.`
+        );
+        echoDebugNote(
+          "soft_refresh_timeout",
+          { softTimeoutMs },
+          logId
+        );
+        rearmNearEndObserver();
+      },
+      softTimeoutMs
+    );
+    softTimeoutIdRef.current = softTimeoutId;
 
     void (async () => {
       try {
@@ -1891,6 +3630,7 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
             nextOffset,
             __feedDiag,
           });
+          clearHiddenEngagementPending(hiddenEngagementPendingRef.current);
           setItems([]);
           if (setCachedItems) {
             scheduleTimeout(() => {
@@ -1969,6 +3709,12 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
           fetchedItems.filter((it) => !isDraftRow(it)).map((it) => it.id)
         );
 
+        // Soft-refresh head is server-fresh — drop pending so flush cannot overwrite it.
+        dropHiddenEngagementPendingForIds(
+          hiddenEngagementPendingRef.current,
+          backendIdsInHead
+        );
+
         setItems((prev) => {
           const seenFresh = new Set<string>();
           const prevById = new Map(prev.map((item) => [item.id, item]));
@@ -2009,6 +3755,11 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
         });
 
         captureSoftBaselineEpoch();
+        echoDebugNote(
+          "soft_refresh_done",
+          { returnedCount: fetchedLen, hasMore: hasMoreRef.current },
+          logId
+        );
 
         chainCountRef.current = 0;
         const tryChainSoft = () => {
@@ -2044,6 +3795,15 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
           setError(e);
         }
       } finally {
+        const timedOutId = softTimeoutId;
+        if (timedOutId != null) {
+          clearTimeout(timedOutId);
+          softTimeoutId = null;
+        }
+        // Only clear the shared ref if it still points at this soft's timeout.
+        if (timedOutId != null && softTimeoutIdRef.current === timedOutId) {
+          softTimeoutIdRef.current = null;
+        }
         if (
           loadGenerationStillOwns(
             loadGeneration,
@@ -2058,14 +3818,26 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
 
     return () => {
       cancelled = true;
+      const timedOutId = softTimeoutId;
+      if (timedOutId != null) {
+        clearTimeout(timedOutId);
+        softTimeoutId = null;
+      }
+      if (timedOutId != null && softTimeoutIdRef.current === timedOutId) {
+        softTimeoutIdRef.current = null;
+      }
     };
   }, [
     mergedSoftRefreshEpoch,
     isVisible,
+    activationResumeEpoch,
     items.length,
     loadItems,
     calculateInitialLoadSize,
     setCachedItems,
+    cancelInFlightLoadItems,
+    rearmNearEndObserver,
+    scheduleTimeout,
     tabId,
     onSoftRefreshStart,
     onSoftRefreshDone,
@@ -2073,11 +3845,30 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
     scheduleRaf,
     scheduleTimeout,
     isSentinelNearBottom,
+    clearLoadingUi,
     isDraftRow,
     commitHasMore,
     emitFeedStopDiag,
     skipOffsetZeroHeadReplace,
+    setExpectingPageLatch,
+    setNoGrowthBlockedState,
+    logId,
   ]);
+
+  // N3a: after activation gate opens, rearm IO so an already-intersecting
+  // sentinel can paginate without waiting for another scroll.
+  useEffect(() => {
+    if (activationResumeEpoch <= 0) return;
+    if (
+      !isTabActivationWorkReady({
+        visible: isVisibleRef.current,
+        activationReady: activationReadyRef.current,
+      })
+    ) {
+      return;
+    }
+    rearmNearEndObserver();
+  }, [activationResumeEpoch, rearmNearEndObserver]);
 
   // Safety check: Update offsetRef if initialItems prop changes after mount
   // This handles edge cases where initialItems changes without component remounting
@@ -2097,7 +3888,9 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
     }
   }, [initialItems, items.length, skipOffsetZeroHeadReplace]);
 
-  // Intersection Observer for lazy loading
+  // Intersection Observer for lazy loading.
+  // sentinelEpoch re-runs attach when the sentinel DOM appears after bootstrap
+  // (early-return loading tree had no sentinel while hasMore was already true).
   useEffect(() => {
     // [STEP 1] [FIX A] Guard: Don't set up observer if not visible
     if (!isVisible) {
@@ -2122,19 +3915,22 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
           enableLazyLoading,
           hasMore,
           hasSentinel: !!sentinelRef.current,
+          sentinelEpoch,
         });
       }
       return;
     }
     // [STEP 2] Scroll-stop early return removed - it disconnected IO and caused "skeleton until scroll"
 
-    // [FIX] Removed early return guard - refs don't trigger effect re-runs
-    // The initialLoadCompleteRef check is now only inside the IO callback (canLoad)
-    // This ensures IO attaches even if initialLoadCompleteRef is false initially
+    // The initialLoadCompleteRef check is only inside the IO callback (canLoad)
+    // so attach can succeed before initial load finishes; canLoad gates pagination.
 
-    // [CHAIN] Bottom-prefetch only: trigger when sentinel within 600px of viewport bottom
+    // [CHAIN] Bottom-prefetch only: trigger when sentinel within 600px of viewport bottom.
+    // Very slow connections pause that lookahead and arm the sentinel at the viewport.
     const rootMargin = "0px 0px 600px 0px";
+    const observerRootMargin = shouldPause ? "0px" : rootMargin;
     const threshold = 0;
+    const observedEl = sentinelRef.current;
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -2148,15 +3944,54 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
             hasMoreRef: hasMoreRef.current,
           });
         }
-        // Double-check: Ensure initial load is complete AND not currently loading
+        const intersecting = Boolean(entries[0]?.isIntersecting);
+        setNearEnd(intersecting);
+        echoLastObserverAtRef.current =
+          typeof performance !== "undefined" &&
+          typeof performance.now === "function"
+            ? performance.now()
+            : Date.now();
+        // Use loadingRef only — isLoadingMore state in this closure can go stale
+        // because the IO effect does not re-subscribe on loading UI updates.
+        // noGrowthBlocked: user must tap Load more (anti-storm after empty budget).
+        // R1A.1: soft refresh must not block canLoad — loadMore abandons soft.
+        const softRefresh = softRefreshInFlightRef.current;
+        const activationReady = isTabActivationWorkReady({
+          visible: isVisibleRef.current,
+          activationReady: activationReadyRef.current,
+        });
         const canLoad =
-          entries[0].isIntersecting &&
-          initialLoadCompleteRef.current && // Initial load must be complete
-          !loadingRef.current && // Primary check - ref is more reliable
-          !isLoadingMore && // Secondary check - state
-          !softRefreshInFlightRef.current &&
-          loadMoreRef.current &&
-          isVisibleRef.current; // [STEP 1] Check visibility
+          activationReady &&
+          !stagedPresentingRef.current &&
+          canProgressiveFeedObserverLoadMore({
+            intersecting,
+            loading: loadingRef.current,
+            hasMore: hasMoreRef.current,
+            noGrowthBlocked: noGrowthBlockedRef.current,
+            initialLoadComplete: initialLoadCompleteRef.current,
+            hasLoadMoreFn: Boolean(loadMoreRef.current),
+            isVisible: isVisibleRef.current,
+          });
+
+        const observerAttemptId = canLoad
+          ? allocateEchoFeedLoadAttemptId()
+          : "";
+        echoDebugNote(
+          "observer_fire",
+          {
+            intersecting,
+            canLoad: Boolean(canLoad),
+            softRefresh,
+            loading: loadingRef.current,
+            hasMore: hasMoreRef.current,
+            noGrowth: noGrowthBlockedRef.current,
+            expecting: expectingPageRef.current,
+            visibleCount: itemsRef.current.length,
+            offset: offsetRef.current,
+            ...(observerAttemptId ? { attemptId: observerAttemptId } : {}),
+          },
+          logId
+        );
 
         if (canLoad && loadMoreRef.current) {
           if (DEBUG_PF) {
@@ -2164,16 +3999,25 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
             console.log("[ProgressiveFeed] 📥 Loading more items...");
           }
           chainCountRef.current = 0; // Reset on user-triggered load
-          loadMoreRef.current();
+          // Latch pending UI before loadMore guards/lease (same turn as IO).
+          setExpectingPageLatch(true);
+          if (observerAttemptId) {
+            pendingLoadAttemptIdRef.current = observerAttemptId;
+          }
+          void loadMoreRef.current();
+          // Phase 2C: orphan latch (expecting, no lease) → one sticky rearm.
+          if (!loadingRef.current && expectingPageRef.current) {
+            rearmNearEndObserver();
+          }
         } else {
           if (DEBUG_PF) {
             console.log("[PF BLOCKED FLAGS] IO visible but blocked", {
-              isIntersecting: entries[0].isIntersecting,
+              isIntersecting: intersecting,
               sentinelPresent: !!sentinelRef.current,
               initialLoadComplete: initialLoadCompleteRef.current,
               loadingRef: loadingRef.current,
-              isLoadingMoreState: isLoadingMore,
               hasMoreRef: hasMoreRef.current,
+              noGrowthBlocked: noGrowthBlockedRef.current,
               offset: offsetRef.current,
               itemsLen: itemsRef.current.length,
             });
@@ -2183,17 +4027,17 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
       {
         // Use viewport root (null) when no external container provided (profile pages scroll window).
         root: externalContainerRef?.current ?? null,
-        rootMargin,
+        rootMargin: observerRootMargin,
         threshold,
       }
     );
 
     // [FIX A] Store observer in ref
     observerRef.current = observer;
-    observer.observe(sentinelRef.current);
+    observer.observe(observedEl);
 
     if (DEBUG_PF) {
-      console.log("[PF] IO attach", { logId });
+      console.log("[PF] IO attach", { logId, sentinelEpoch });
     }
 
     return () => {
@@ -2206,7 +4050,15 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
         observerRef.current = null;
       }
     };
-  }, [enableLazyLoading, hasMore, isVisible, externalContainerRef]);
+  }, [
+    enableLazyLoading,
+    hasMore,
+    isVisible,
+    externalContainerRef,
+    sentinelEpoch,
+    logId,
+    shouldPause,
+  ]);
 
   const feedItemShellClass = useCallback(
     (id: string) =>
@@ -2234,6 +4086,66 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
     enableVirtualScrolling,
     virtualScrolling.startIndex,
     virtualScrolling.endIndex,
+  ]);
+
+  const virtualPresentationMode =
+    Boolean(enableVirtualScrolling) && items.length > 50;
+
+  /**
+   * Phase 3B.3B: memoize mapped row presentation so visibility-only parent
+   * updates (isVisible / footer / IO) do not rebuild every Post node.
+   * Intentionally excludes isVisible — keep footer/sentinel outside this tree.
+   */
+  const presentedItemNodes = useMemo(() => {
+    if (virtualPresentationMode) {
+      return (
+        <div
+          style={{
+            height: virtualScrolling.totalHeight,
+            position: "relative",
+          }}
+        >
+          {itemsToRender.map((item, index) => {
+            const actualIndex = virtualScrolling.startIndex + index;
+            const rowKey = itemPresentationKey(item);
+            return (
+              <div
+                key={rowKey}
+                className={feedItemShellClass(item.id)}
+                style={{
+                  position: "absolute",
+                  top: virtualScrolling.getOffsetTop(actualIndex),
+                  width: "100%",
+                }}
+              >
+                {renderItem(item, actualIndex)}
+              </div>
+            );
+          })}
+        </div>
+      );
+    }
+    return (
+      <div className="feed-item-container">
+        {itemsToRender.map((item, index) => {
+          const rowKey = itemPresentationKey(item);
+          return (
+            <div key={rowKey} className={feedItemShellClass(item.id)}>
+              {renderItem(item, index)}
+            </div>
+          );
+        })}
+      </div>
+    );
+  }, [
+    virtualPresentationMode,
+    itemsToRender,
+    renderItem,
+    feedItemShellClass,
+    itemPresentationKey,
+    virtualScrolling.startIndex,
+    virtualScrolling.totalHeight,
+    virtualScrolling.getOffsetTop,
   ]);
 
   // Loading state (emptyMessage path requires !isLoading with zero items — see Phase C0)
@@ -2266,7 +4178,18 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
     );
   }
 
-  // Empty state
+  // Unresolved bootstrap / initial load: reuse existing skeleton (never false empty).
+  if (isLoading && items.length === 0 && loadingComponent) {
+    return (
+      <div className="w-full" aria-busy="true" aria-live="polite">
+        {loadingComponent}
+        {loadingComponent}
+        {loadingComponent}
+      </div>
+    );
+  }
+
+  // Empty state — only after a settled successful empty (awaiting cleared).
   if (!isLoading && items.length === 0) {
     if (emptySurface) {
       return <>{emptySurface}</>;
@@ -2303,56 +4226,64 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
         />
       ) : null}
 
-      {/* Items */}
-      {enableVirtualScrolling && items.length > 50 ? (
-        // Virtual scrolling mode
-        <div
-          style={{
-            height: virtualScrolling.totalHeight,
-            position: "relative",
-          }}
-        >
-          {itemsToRender.map((item, index) => {
-            const actualIndex = virtualScrolling.startIndex + index;
-            const rowKey = itemPresentationKey(item);
-            return (
-              <div
-                key={rowKey}
-                className={feedItemShellClass(item.id)}
-                style={{
-                  position: "absolute",
-                  top: virtualScrolling.getOffsetTop(actualIndex),
-                  width: "100%",
-                }}
-              >
-                {renderItem(item, actualIndex)}
-              </div>
-            );
-          })}
-        </div>
-      ) : (
-        // Normal mode (render all items with progressive animation)
-        // Note: renderItem should return elements with keys, we don't wrap in Fragment
-        <div className="feed-item-container">
-          {itemsToRender.map((item, index) => {
-            const rowKey = itemPresentationKey(item);
-            return (
-              <div key={rowKey} className={feedItemShellClass(item.id)}>
-                {renderItem(item, index)}
-              </div>
-            );
-          })}
-        </div>
-      )}
+      {/* Items — presentation memoized above; footer/sentinel stay outside */}
+      {presentedItemNodes}
 
-      {/* Loading skeleton for next item */}
-      {/* FIX: Only show skeleton if hasMore is true AND we're loading */}
-      {hasMore && isLoadingMore && loadingComponent && (
-        <div className="w-full">
-          {/* Single skeleton for next item (progressive) */}
-          {loadingComponent}
-        </div>
-      )}
+      {/* H2: pending footer — PostSkeleton only while expecting/in-flight; never bare near-end stub */}
+      {(() => {
+        const feedVisible = isVisible !== false;
+        const showPaginationFooter = shouldShowProgressiveFeedPaginationFooter({
+          hasMore,
+          isVisible: feedVisible,
+          loadMoreInFlight: isLoadingMore,
+          expectingPage,
+          noGrowthBlocked,
+        });
+        const showPendingSkeletons = shouldShowProgressiveFeedPendingSkeletons({
+          showFooter: showPaginationFooter,
+        });
+        const showNoGrowthRetry = shouldShowProgressiveFeedNoGrowthRetryFooter({
+          hasMore,
+          isVisible: feedVisible,
+          noGrowthBlocked,
+          itemsLength: items.length,
+        });
+        if (showNoGrowthRetry) {
+          return (
+            <div
+              className="w-full px-4 py-8 text-center"
+              data-pf-pagination-footer="no-growth-retry"
+              style={{ minHeight: PROGRESSIVE_FEED_PENDING_FOOTER_MIN_PX }}
+            >
+              <p className="text-sm text-[var(--text)]/70">
+                More posts may be available.
+              </p>
+              <button
+                type="button"
+                className="mt-4 inline-flex min-h-11 min-w-[10rem] items-center justify-center rounded-full bg-[var(--brand)] px-5 text-sm font-semibold text-[var(--brand-fg,var(--bg))]"
+                onClick={retryAfterNoGrowth}
+              >
+                Load more
+              </button>
+            </div>
+          );
+        }
+        if (!showPendingSkeletons || !loadingComponent) return null;
+        return (
+          <div
+            className="w-full"
+            aria-busy="true"
+            aria-live="polite"
+            data-pf-pagination-footer={
+              isLoadingMore ? "in-flight" : "expecting"
+            }
+            style={{ minHeight: PROGRESSIVE_FEED_PENDING_FOOTER_MIN_PX }}
+          >
+            {loadingComponent}
+            {loadingComponent}
+          </div>
+        );
+      })()}
 
       {/* "No more posts" — only when hasMore is false (filtered end, or wrap failed empty) */}
       {!hasMore && items.length > 0 && (
@@ -2370,9 +4301,8 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
       {/* Sentinel for intersection observer */}
       {enableLazyLoading && hasMore && (
         <div
-          ref={(el) => {
-            sentinelRef.current = el;
-          }}
+          ref={bindSentinelNode}
+          data-pf-sentinel="1"
           style={{ height: "1px", width: "100%" }}
         />
       )}

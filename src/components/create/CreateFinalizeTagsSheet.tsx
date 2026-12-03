@@ -14,7 +14,9 @@ import { PiX } from "react-icons/pi";
 import BottomDrawer from "../ui/BottomDrawer";
 import { glassPeoplePanelClass } from "../../lib/glassActionSheetStyles";
 import {
-  CREATE_FLOW_HASHTAG_MAX,
+  CREATE_POST_TAG_MAX,
+  canAcceptAnotherCreatePostTag,
+  createPostTagsOverLimitMessage,
   formatHashtagForDisplay,
   normalizeHashtagToken,
 } from "../../lib/createFlowLimits";
@@ -25,6 +27,8 @@ type Props = {
   onClose: () => void;
   onCommit: (tags: string[]) => void;
   tags: string[];
+  /** Edit mode: over-limit copy explains grandfathered posts. */
+  isEditMode?: boolean;
   advisoryHighlight?: boolean;
 };
 
@@ -58,7 +62,8 @@ function mergeNormalizedTokensIntoTags(prev: string[], rawTokens: string[]): str
   const next = [...prev];
   for (const raw of rawTokens) {
     const v = normalizeHashtagToken(raw);
-    if (!v || next.length >= CREATE_FLOW_HASHTAG_MAX) break;
+    // Do not truncate existing over-limit legacy lists — only refuse further adds.
+    if (!v || !canAcceptAnotherCreatePostTag(next.length)) break;
     if (!next.includes(v)) next.push(v);
   }
   return next;
@@ -69,6 +74,7 @@ export default function CreateFinalizeTagsSheet({
   onClose,
   onCommit,
   tags,
+  isEditMode = false,
   advisoryHighlight = false,
 }: Props) {
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -79,7 +85,11 @@ export default function CreateFinalizeTagsSheet({
   const [tagInput, setTagInput] = useState("");
   const [placeholderPulse, setPlaceholderPulse] = useState(false);
 
-  const atTagLimit = workingTags.length >= CREATE_FLOW_HASHTAG_MAX;
+  const atTagLimit = !canAcceptAnotherCreatePostTag(workingTags.length);
+  const overLimitMessage = createPostTagsOverLimitMessage({
+    count: workingTags.length,
+    isEditMode,
+  });
 
   useEffect(() => {
     return () => {
@@ -129,7 +139,7 @@ export default function CreateFinalizeTagsSheet({
     const v = normalizeHashtagToken(t);
     if (!v) return;
     setTags((prev) => {
-      if (prev.length >= CREATE_FLOW_HASHTAG_MAX) return prev;
+      if (!canAcceptAnotherCreatePostTag(prev.length)) return prev;
       return prev.includes(v) ? prev : [...prev, v];
     });
     setTagInput("");
@@ -303,7 +313,7 @@ export default function CreateFinalizeTagsSheet({
               spellCheck={false}
               placeholder={
                 atTagLimit
-                  ? `Max ${CREATE_FLOW_HASHTAG_MAX} tags`
+                  ? `Max ${CREATE_POST_TAG_MAX} tags`
                   : "Add tags people might search for"
               }
               className={[
@@ -315,6 +325,15 @@ export default function CreateFinalizeTagsSheet({
               style={{ fontSize: 16 }}
             />
           </form>
+          {overLimitMessage ? (
+            <p
+              className="mt-2 text-[11px] leading-snug text-amber-700/90 app-dark:text-amber-300/90"
+              role="status"
+              data-create-tags-over-limit="true"
+            >
+              {overLimitMessage}
+            </p>
+          ) : null}
         </div>
 
         <div className="shrink-0 px-3 pb-2.5 pt-1">

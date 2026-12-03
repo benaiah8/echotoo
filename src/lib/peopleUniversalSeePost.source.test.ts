@@ -4,8 +4,6 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { GROUP_VIDEO_SEEKER_SAFE_BOTTOM_PX } from "./people/groupPublishedMediaPresentation";
-
 const root = join(__dirname, "..");
 
 function read(rel: string): string {
@@ -41,10 +39,10 @@ describe("People universal See post + video/detail parity", () => {
   });
 
   it("3: Plans does not expose See post under anonymity rules", () => {
-    const plans = read("components/people/PeopleOpenPlanCandidateSlide.tsx");
+    const plans = read("components/people/PeopleOpenPlanFeedCard.tsx");
     expect(plans).not.toContain("onSeePost");
-    expect(plans).toContain("identityVisible={false}");
-    expect(plans).toContain("onOpenProfile={undefined}");
+    expect(plans).toContain('data-people-open-plan-anonymous="true"');
+    expect(plans).not.toContain("onOpenProfile");
     const body = read("pages/people/OpenPlanDeckBody.tsx");
     const card = read("components/people/PeopleOpenPlanFeedCard.tsx");
     expect(body).not.toContain("onSeePost");
@@ -53,14 +51,11 @@ describe("People universal See post + video/detail parity", () => {
   });
 
   it("4–6: Groups uses shared See post; no duplicates; same open path", () => {
-    const groups = read(
-      "components/people/PeopleGroupUpCandidatePresentation.tsx",
-    );
-    expect(groups).toContain("PeopleSeePostControl");
+    const groups = read("components/people/PeopleGroupUpFeedCard.tsx");
+    expect(groups).toContain('data-people-group-up-see-post="true"');
     expect(groups).not.toContain("data-people-group-see-post-slot");
     expect(groups).not.toContain("data-people-group-see-post-icon");
-    expect(groups).toContain("onSeePost?.()");
-    expect(groups).toContain("data-people-group-source-caption-hit");
+    expect(groups).toContain("onSeePost");
 
     const body = read("pages/people/GroupUpDeckBody.tsx");
     expect(body).toContain("handleSeePost");
@@ -81,17 +76,14 @@ describe("People universal See post + video/detail parity", () => {
     expect(overlay).toContain("navigateToPostDetailInApp");
   });
 
-  it("12–17: Groups poster-only; no inline scrubber prop; chrome inset unchanged", () => {
+  it("Groups list has no inline player; Detail scrubber default remains", () => {
     expect(
       existsSync(join(root, "components/people/PeopleGroupPublishedVideo.tsx")),
     ).toBe(false);
 
-    const surface = read(
-      "components/people/PeopleGroupPublishedMediaSurface.tsx",
-    );
-    expect(surface).toContain('data-people-group-video-playback="poster-only"');
-    expect(surface).not.toContain("PublishedVideoPlayer");
-    expect(surface).not.toContain("showScrubber");
+    const body = read("pages/people/GroupUpDeckBody.tsx");
+    expect(body).not.toContain("PublishedVideoPlayer");
+    expect(body).not.toContain("PeopleGroupPublishedMediaSurface");
 
     const player = read("components/detail/PublishedVideoPlayer.tsx");
     expect(player).not.toContain("showScrubber?: boolean");
@@ -101,12 +93,6 @@ describe("People universal See post + video/detail parity", () => {
       /showScrubber =\s*showChrome && \(!isListSurface \|\| listChromeRevealed\)/,
     );
 
-    expect(GROUP_VIDEO_SEEKER_SAFE_BOTTOM_PX).toBe(0);
-    const shell = read("components/people/PeopleGroupSourceMedia.tsx");
-    expect(shell).not.toContain("GROUP_VIDEO_SEEKER_SAFE_BOTTOM_PX");
-    expect(shell).toContain("paddingBottom: inset");
-    expect(shell).toContain('data-people-group-media-nav="prev"');
-    expect(shell).toContain("data-people-group-title-centered");
   });
 
   it("18–22: Feed/Profile/Detail scrubber default preserved; Plans/Duo cards unchanged", () => {
@@ -118,7 +104,7 @@ describe("People universal See post + video/detail parity", () => {
     expect(carousel).not.toContain("showScrubber={false}");
     expect(carousel).toContain("PublishedVideoPlayer");
 
-    const openPlan = read("components/people/PeopleOpenPlanCandidateSlide.tsx");
-    expect(openPlan).toContain("PeopleCanonicalCandidatePresentation");
+    const openPlan = read("components/people/PeopleOpenPlanFeedCard.tsx");
+    expect(openPlan).toContain('data-people-open-plan-feed-card="true"');
   });
 });

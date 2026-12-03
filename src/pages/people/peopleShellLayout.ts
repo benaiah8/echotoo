@@ -180,13 +180,29 @@ export const PEOPLE_SHELL_Z_ABOVE_BOTTOM_TAB = 45;
 export const PEOPLE_SHELL_BACK_USES_VIEWPORT_INSET = true;
 export const PEOPLE_SHELL_PROPORTIONAL_GEOMETRY = true;
 
-/** Flat People primary destinations (UI). Internal scopes stay my_plans / discover / open_plans / groups. */
+/**
+ * Flat People primary destinations (UI).
+ * Open Plans is the Discover → Plans segment, not a fourth tab.
+ * Internal scopes stay my_plans / discover / open_plans / groups.
+ */
 export const PEOPLE_FLAT_DESTINATION_ORDER = [
   "discover",
   "duo",
-  "plans",
   "groups",
 ] as const;
+
+/** Discover secondary control. Events is the Discover feed; Plans is Open Plans. */
+export const DISCOVER_SEGMENT_ORDER = ["today", "events", "plans"] as const;
+
+export type DiscoverFeedSegment = (typeof DISCOVER_SEGMENT_ORDER)[number];
+
+/** A retired primary "plans" tab resolves to Discover. The segment stays Plans. */
+export function peopleFlatDestinationFromLegacy(
+  value: string
+): PeopleFlatDestination {
+  if (value === "duo" || value === "groups") return value;
+  return "discover";
+}
 
 export type PeopleFlatDestination =
   (typeof PEOPLE_FLAT_DESTINATION_ORDER)[number];

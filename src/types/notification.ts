@@ -33,6 +33,8 @@ export interface NotificationWithActor extends Notification {
     username: string | null;
     display_name: string | null;
     avatar_url: string | null;
+    /** Stored Echo already on the actor profile. Not assigned when absent. */
+    echo_preset?: string | null;
   } | null;
   entity?: {
     id: string;

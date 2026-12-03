@@ -115,6 +115,7 @@ export default function Comment({
           >
             <Avatar
               url={comment.author?.avatar_url || null}
+              echoPreset={comment.author?.echo_preset}
               name={
                 comment.author?.display_name ||
                 comment.author?.username ||

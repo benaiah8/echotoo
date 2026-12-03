@@ -70,4 +70,49 @@ describe("inboxRowNavigateState backgroundLocation", () => {
       },
     ]);
   });
+
+  it("carries direct otherEchoPreset and group preview echoPreset", () => {
+    const direct = inboxRowNavigateState(
+      baseRow({
+        conversation_id: "d1",
+        kind: "direct",
+        other_user_id: "u-peer",
+        display_name: "Peer",
+        username: "peer",
+        avatar_url: null,
+        title: null,
+        member_count: null,
+        member_preview: null,
+        echo_preset: "preset:owl_04",
+      }),
+      { pathname: "/messages", search: "", hash: "", key: "k", state: null }
+    );
+    expect(direct.kind).toBe("direct");
+    expect(direct.otherEchoPreset).toBe("preset:owl_04");
+
+    const group = inboxRowNavigateState(
+      baseRow({
+        member_preview: [
+          {
+            user_id: "u1",
+            avatar_url: null,
+            display_name: "A",
+            username: "a",
+            joined_at: "2026-01-01T00:00:00Z",
+            echo_preset: "preset:owl_11",
+          },
+        ],
+      }),
+      { pathname: "/messages", search: "", hash: "", key: "k", state: null }
+    );
+    expect(group.memberPreview).toEqual([
+      {
+        userId: "u1",
+        avatarUrl: null,
+        displayName: "A",
+        username: "a",
+        echoPreset: "preset:owl_11",
+      },
+    ]);
+  });
 });

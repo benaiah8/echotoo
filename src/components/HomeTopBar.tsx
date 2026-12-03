@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   PiMagnifyingGlass,
   PiSlidersHorizontal,
@@ -6,6 +6,7 @@ import {
 } from "react-icons/pi";
 import Logo from "./ui/Logo";
 import HomeFiltersOverlay from "./home/HomeFiltersOverlay";
+import type { InterestPreferences } from "../lib/interestPreferences";
 import {
   buildHomeCompactFilterBarChips,
   hasNonShortcutHomeFilters,
@@ -13,6 +14,29 @@ import {
   type HomeDateFilterChip,
   type HomeViewMode,
 } from "../lib/homeVerticalFilters";
+import {
+  quietHomeFilterScrollMomentum,
+  shouldCommitHomeFilterPointerUp,
+  shouldIgnoreClickAfterHomeFilterPointer,
+  type HomeFilterPressOrigin,
+  type HomeFilterTriggerId,
+} from "../lib/homeFilterFirstTap";
+import {
+  clearHomeFiltersOpenGesture,
+  consumeHomeFiltersOpenGestureClick,
+  markHomeFiltersOpenGesture,
+} from "../lib/homeFiltersOpenGesture";
+import { echoDebugNoteFilterGesture } from "../lib/echoFeedDebug";
+import {
+  HOME_FILTER_CHIP_TAP_MOVE_THRESHOLD_PX,
+  HOME_FILTER_CLEAR_CONTROL_ID,
+  homeFilterChipControlId,
+  quietHomeFilterChipScrollMomentum,
+  shouldCommitHomeFilterChipPointerUp,
+  shouldIgnoreClickAfterHomeFilterChipPointer,
+  type HomeFilterChipBarControlId,
+  type HomeFilterChipBarPressOrigin,
+} from "../lib/homeFilterChipFirstTap";
 
 const TOP_BAR_MAX_WIDTH = 640;
 /** Compact filter pill max width (initial + sticky). Search bar keeps its own sizing. */
@@ -43,7 +67,7 @@ const chipButtonClass = (isSelected: boolean) =>
     isSelected
       ? [
           "bg-[var(--brand)] text-[var(--brand-ink)]",
-          "shadow-[0_2px_12px_rgba(0,0,0,0.35)]",
+          "shadow-sm",
           "border border-[color-mix(in_oklab,var(--brand-ink)_22%,transparent)]",
         ].join(" ")
       : [
@@ -121,11 +145,15 @@ export interface HomeTopBarProps {
   onSearchFocusChange?: (focused: boolean) => void;
   /** Explicit pointer/touch on the search field — clears post-exit focus ignore. */
   onSearchInputPointerDown?: () => void;
-  /** Resets date, type, friends, and search. */
+  /** Resets date, type, friends, search, and temporary Category tags. */
   onClearAllFilters: () => void;
   /** Optional; Home may omit while tags UI is unused (defaults to []). */
   selectedTags?: readonly string[];
   homeRefreshEpoch?: number;
+  /** Phase 3B — committed interest prefs (defaults while gate OFF). */
+  committedInterestPreferences?: InterestPreferences;
+  onApplyTemporaryTags?: (tags: string[]) => void;
+  onCommittedInterestPreferencesChange?: (prefs: InterestPreferences) => void;
 }
 
 export default function HomeTopBar({
@@ -158,6 +186,9 @@ export default function HomeTopBar({
   onClearAllFilters,
   selectedTags = [],
   homeRefreshEpoch = 0,
+  committedInterestPreferences,
+  onApplyTemporaryTags,
+  onCommittedInterestPreferencesChange,
 }: HomeTopBarProps) {
   const compactFilterChips = buildHomeCompactFilterBarChips({
     dateFilter,
@@ -175,6 +206,23 @@ export default function HomeTopBar({
   });
 
   const chipTrackRef = useRef<HTMLDivElement | null>(null);
+  /** F1: pointer-up first-tap for filter triggers (independent of BottomTab N1a). */
+  const filterPressOriginRef = useRef<HomeFilterPressOrigin | null>(null);
+  const lastFilterPointerTapAtRef = useRef(0);
+  /** T2: chip / Clear completed-tap (independent of F1 overlay-open clocks). */
+  const chipBarPressOriginRef = useRef<HomeFilterChipBarPressOrigin | null>(
+    null
+  );
+  const lastChipBarCommitAtRef = useRef<Map<HomeFilterChipBarControlId, number>>(
+    new Map()
+  );
+  /**
+   * One clock for the whole chip bar. A pointerup commit reorders active chips
+   * before the browser hit-tests the compatibility click, so that click can
+   * land on a different chip. Keyboard and AT clicks (detail 0) do not consult it.
+   */
+  const lastChipBarGestureAtRef = useRef(0);
+
   /** Keep newly active (left-grouped) chips visible after reorder. */
   useEffect(() => {
     const track = chipTrackRef.current;
@@ -186,31 +234,226 @@ export default function HomeTopBar({
     !homePostSearchActive || searchMode === "posts";
   const filtersOverlayOpen = filtersOpen && showPostFiltersChrome;
 
-  const handleCompactChipClick = (
-    chip: (typeof compactFilterChips)[number],
-  ) => {
-    switch (chip.kind) {
-      case "today":
-      case "date":
-        if (chip.customOccursOn) {
-          onToggleCustomDate(chip.customOccursOn);
-        } else if (chip.dateTarget) {
-          onToggleDateFilter(chip.dateTarget);
+  const clearFilterPressTracking = useCallback(() => {
+    filterPressOriginRef.current = null;
+  }, []);
+
+  const markChipBarGesture = useCallback(() => {
+    lastChipBarGestureAtRef.current = performance.now();
+  }, []);
+
+  const clearChipBarPressTracking = useCallback(() => {
+    chipBarPressOriginRef.current = null;
+  }, []);
+
+  const onChipBarPointerCancel = useCallback(() => {
+    if (chipBarPressOriginRef.current) markChipBarGesture();
+    clearChipBarPressTracking();
+  }, [clearChipBarPressTracking, markChipBarGesture]);
+
+  const onChipBarPointerLeave = useCallback(
+    (e: React.PointerEvent<HTMLButtonElement>) => {
+      const origin = chipBarPressOriginRef.current;
+      if (origin && origin.pointerId === e.pointerId) {
+        const dx = e.clientX - origin.x;
+        const dy = e.clientY - origin.y;
+        const limit = HOME_FILTER_CHIP_TAP_MOVE_THRESHOLD_PX;
+        if (dx * dx + dy * dy > limit * limit) {
+          markChipBarGesture();
         }
-        break;
-      case "events":
-        onToggleTypeFilter("hangouts");
-        break;
-      case "posts":
-        onToggleTypeFilter("experiences");
-        break;
-      case "friends":
-        onToggleFriends();
-        break;
-      default:
-        break;
+      }
+      clearChipBarPressTracking();
+    },
+    [clearChipBarPressTracking, markChipBarGesture]
+  );
+
+  const onFilterTriggerPointerDown = useCallback(
+    (trigger: HomeFilterTriggerId) =>
+      (e: React.PointerEvent<HTMLButtonElement>) => {
+        if (e.button !== 0) return;
+        quietHomeFilterScrollMomentum();
+        echoDebugNoteFilterGesture({
+          phase: "pointer_down",
+          trigger,
+        });
+        filterPressOriginRef.current = {
+          trigger,
+          x: e.clientX,
+          y: e.clientY,
+          pointerId: e.pointerId,
+        };
+      },
+    []
+  );
+
+  const onFilterTriggerPointerUp = useCallback(
+    (trigger: HomeFilterTriggerId) =>
+      (e: React.PointerEvent<HTMLButtonElement>) => {
+        const origin = filterPressOriginRef.current;
+        filterPressOriginRef.current = null;
+        if (
+          !shouldCommitHomeFilterPointerUp({
+            button: e.button,
+            origin,
+            trigger,
+            clientX: e.clientX,
+            clientY: e.clientY,
+            pointerId: e.pointerId,
+          })
+        ) {
+          return;
+        }
+        const pointerUpAt = performance.now();
+        lastFilterPointerTapAtRef.current = pointerUpAt;
+        // F4: explicit open vs close from current props — pointer owns the gesture.
+        const opening = !filtersOpen;
+        echoDebugNoteFilterGesture({
+          phase: "pointer_up",
+          trigger,
+          intent: opening ? "open" : "close",
+        });
+        onToggleFilters();
+        if (opening) {
+          markHomeFiltersOpenGesture();
+        } else {
+          clearHomeFiltersOpenGesture();
+        }
+      },
+    [onToggleFilters, filtersOpen]
+  );
+
+  const onFilterTriggerClick = useCallback(() => {
+    const nowMs = performance.now();
+    const lastPointer = lastFilterPointerTapAtRef.current;
+    const elapsedFromPointerUpMs =
+      lastPointer > 0 ? Math.round(nowMs - lastPointer) : null;
+    echoDebugNoteFilterGesture({
+      phase: "click_received",
+      elapsedFromPointerUpMs,
+    });
+    // F4: opening-gesture compatibility click — ignore regardless of wall-clock delay.
+    if (consumeHomeFiltersOpenGestureClick()) {
+      echoDebugNoteFilterGesture({
+        phase: "click_deduped",
+        reason: "open_gesture",
+        elapsedFromPointerUpMs,
+      });
+      return;
     }
-  };
+    if (shouldIgnoreClickAfterHomeFilterPointer(nowMs, lastPointer)) {
+      echoDebugNoteFilterGesture({
+        phase: "click_deduped",
+        reason: "time_dedupe",
+        elapsedFromPointerUpMs,
+      });
+      return;
+    }
+    // Keyboard / AT (or click without prior pointer commit).
+    echoDebugNoteFilterGesture({
+      phase: "click_committed",
+      source: "keyboard_or_click",
+    });
+    onToggleFilters();
+  }, [onToggleFilters]);
+
+  const handleCompactChipClick = useCallback(
+    (chip: (typeof compactFilterChips)[number]) => {
+      switch (chip.kind) {
+        case "today":
+        case "date":
+          if (chip.customOccursOn) {
+            onToggleCustomDate(chip.customOccursOn);
+          } else if (chip.dateTarget) {
+            onToggleDateFilter(chip.dateTarget);
+          }
+          break;
+        case "events":
+          onToggleTypeFilter("hangouts");
+          break;
+        case "posts":
+          onToggleTypeFilter("experiences");
+          break;
+        case "friends":
+          onToggleFriends();
+          break;
+        default:
+          break;
+      }
+    },
+    [
+      onToggleCustomDate,
+      onToggleDateFilter,
+      onToggleTypeFilter,
+      onToggleFriends,
+    ]
+  );
+
+  const onChipBarPointerDown = useCallback(
+    (controlId: HomeFilterChipBarControlId) =>
+      (e: React.PointerEvent<HTMLButtonElement>) => {
+        if (e.button !== 0) return;
+        quietHomeFilterChipScrollMomentum();
+        chipBarPressOriginRef.current = {
+          controlId,
+          x: e.clientX,
+          y: e.clientY,
+          pointerId: e.pointerId,
+        };
+      },
+    []
+  );
+
+  const onChipBarPointerUp = useCallback(
+    (controlId: HomeFilterChipBarControlId, action: () => void) =>
+      (e: React.PointerEvent<HTMLButtonElement>) => {
+        const origin = chipBarPressOriginRef.current;
+        chipBarPressOriginRef.current = null;
+        const committed = shouldCommitHomeFilterChipPointerUp({
+          button: e.button,
+          origin,
+          controlId,
+          clientX: e.clientX,
+          clientY: e.clientY,
+          pointerId: e.pointerId,
+        });
+        if (!committed) {
+          // Pan, or release on a different chip: do not let the trailing click select.
+          if (origin && origin.pointerId === e.pointerId) {
+            markChipBarGesture();
+          }
+          return;
+        }
+        const now = performance.now();
+        lastChipBarCommitAtRef.current.set(controlId, now);
+        markChipBarGesture();
+        action();
+      },
+    [markChipBarGesture]
+  );
+
+  const onChipBarClick = useCallback(
+    (controlId: HomeFilterChipBarControlId, action: () => void) =>
+      (e: React.MouseEvent<HTMLButtonElement>) => {
+        // detail 0 is keyboard / AT / element.click(). A pointer compatibility
+        // click has detail >= 1 and may hit whichever chip reordering left under
+        // the finger. One bar clock covers every chip, including Clear.
+        if (e.detail > 0) {
+          const now = performance.now();
+          const lastControl = lastChipBarCommitAtRef.current.get(controlId) ?? 0;
+          if (
+            shouldIgnoreClickAfterHomeFilterChipPointer(
+              now,
+              lastChipBarGestureAtRef.current
+            ) ||
+            shouldIgnoreClickAfterHomeFilterChipPointer(now, lastControl)
+          ) {
+            return;
+          }
+        }
+        action();
+      },
+    []
+  );
 
   const hidden = isHidden;
   /** Duration/easing follow `hidden` so hiding uses a longer window than showing. */
@@ -222,6 +465,12 @@ export default function HomeTopBar({
    * compact-pill / scroll-hide chrome so the still-mounted feed cannot bleed through.
    */
   const searchChrome = homePostSearchActive;
+  /**
+   * F1: while the filter overlay is open, snap chrome fully on-screen with no
+   * slide transition so a mid-reveal header is not painted under the scrim.
+   * Does not change z-index stacking vs the portal.
+   */
+  const snapChromeForFilters = filtersOverlayOpen;
   const [compactBlurActive, setCompactBlurActive] = useState(false);
 
   useEffect(() => {
@@ -245,21 +494,22 @@ export default function HomeTopBar({
     }ms`,
   ].join(", ");
   const transformClass =
-    searchChrome || !hidden
+    searchChrome || snapChromeForFilters || !hidden
       ? "translate-y-0 scale-100 origin-top"
       : "-translate-y-[110%] scale-[0.98] origin-top";
 
-  const chromeTransformTransition = searchChrome
-    ? {
-        transition: "none",
-        transitionProperty: "none" as const,
-        transitionDuration: "0ms",
-      }
-    : {
-        transitionProperty: "transform" as const,
-        transitionDuration: `${chromeMs}ms`,
-        transitionTimingFunction: chromeEase,
-      };
+  const chromeTransformTransition =
+    searchChrome || snapChromeForFilters
+      ? {
+          transition: "none",
+          transitionProperty: "none" as const,
+          transitionDuration: "0ms",
+        }
+      : {
+          transitionProperty: "transform" as const,
+          transitionDuration: `${chromeMs}ms`,
+          transitionTimingFunction: chromeEase,
+        };
 
   /** Opaque band under search field — matches overlay start (~58px + safe-area). */
   const searchBandHeight = "calc(58px + var(--safe-area-top-layout))";
@@ -414,7 +664,11 @@ export default function HomeTopBar({
                   type="button"
                   aria-label="Open filters"
                   data-tour-target="home-filter-trigger"
-                  onClick={onToggleFilters}
+                  onPointerDown={onFilterTriggerPointerDown("main")}
+                  onPointerUp={onFilterTriggerPointerUp("main")}
+                  onPointerCancel={clearFilterPressTracking}
+                  onPointerLeave={clearFilterPressTracking}
+                  onClick={onFilterTriggerClick}
                   className="relative shrink-0 w-9 h-9 rounded-full border border-[var(--border)] text-[var(--text)] flex items-center justify-center hover:bg-[color-mix(in_oklab,var(--text)_12%,transparent)]"
                 >
                   <PiSlidersHorizontal size={16} className="block" aria-hidden />
@@ -476,7 +730,7 @@ export default function HomeTopBar({
             data-tour-target="home-filters"
             className={[
               "relative inline-flex w-fit max-w-full flex-nowrap items-center",
-              "rounded-full",
+              "overflow-hidden rounded-full",
               "bg-[var(--glass-bg)] backdrop-blur-[var(--glass-blur)]",
               "border border-[var(--bottom-tab-border)]",
               "shadow-[0_2px_12px_rgba(0,0,0,0.10)]",
@@ -494,7 +748,11 @@ export default function HomeTopBar({
                 type="button"
                 aria-label="Open filters"
                 aria-pressed={filtersOpen || undefined}
-                onClick={onToggleFilters}
+                onPointerDown={onFilterTriggerPointerDown("compact")}
+                onPointerUp={onFilterTriggerPointerUp("compact")}
+                onPointerCancel={clearFilterPressTracking}
+                onPointerLeave={clearFilterPressTracking}
+                onClick={onFilterTriggerClick}
                 className={filterBarEndCapClass({
                   active: nonShortcutFiltersActive || filtersOpen,
                 })}
@@ -502,7 +760,7 @@ export default function HomeTopBar({
                 <PiSlidersHorizontal size={13} className="block" aria-hidden />
                 {nonShortcutFiltersActive ? (
                   <span
-                    className="absolute -top-px -right-px h-1.5 w-1.5 rounded-full bg-[var(--brand)]"
+                    className="absolute top-0.5 right-0.5 h-1.5 w-1.5 rounded-full bg-[var(--brand)]"
                     aria-hidden
                   />
                 ) : null}
@@ -517,23 +775,31 @@ export default function HomeTopBar({
                 "min-w-0 flex-1 overflow-x-auto overflow-y-hidden scroll-hide",
                 "[-webkit-overflow-scrolling:touch] [touch-action:pan-x]",
                 "[overscroll-behavior-x:contain]",
-                /* Soft edge fade so chips tuck under circular end caps */
-                "[mask-image:linear-gradient(to_right,transparent_0,black_8px,black_calc(100%-8px),transparent_100%)]",
-                "[-webkit-mask-image:linear-gradient(to_right,transparent_0,black_8px,black_calc(100%-8px),transparent_100%)]",
               ].join(" ")}
             >
               <div className="flex w-max flex-nowrap items-center gap-1 px-0.5 py-0.5">
-                {compactFilterChips.map((chip) => (
-                  <button
-                    key={chip.id}
-                    type="button"
-                    onClick={() => handleCompactChipClick(chip)}
-                    className={chipButtonClass(chip.active)}
-                    aria-pressed={chip.active || undefined}
-                  >
-                    {chip.label}
-                  </button>
-                ))}
+                {compactFilterChips.map((chip) => {
+                  const controlId = homeFilterChipControlId(chip.id);
+                  return (
+                    <button
+                      key={chip.id}
+                      type="button"
+                      onPointerDown={onChipBarPointerDown(controlId)}
+                      onPointerUp={onChipBarPointerUp(controlId, () =>
+                        handleCompactChipClick(chip)
+                      )}
+                      onPointerCancel={onChipBarPointerCancel}
+                      onPointerLeave={onChipBarPointerLeave}
+                      onClick={onChipBarClick(controlId, () =>
+                        handleCompactChipClick(chip)
+                      )}
+                      className={chipButtonClass(chip.active)}
+                      aria-pressed={chip.active || undefined}
+                    >
+                      {chip.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -548,7 +814,19 @@ export default function HomeTopBar({
                 <button
                   type="button"
                   aria-label="Clear filters"
-                  onClick={onClearAllFilters}
+                  onPointerDown={onChipBarPointerDown(
+                    HOME_FILTER_CLEAR_CONTROL_ID
+                  )}
+                  onPointerUp={onChipBarPointerUp(
+                    HOME_FILTER_CLEAR_CONTROL_ID,
+                    onClearAllFilters
+                  )}
+                  onPointerCancel={onChipBarPointerCancel}
+                  onPointerLeave={onChipBarPointerLeave}
+                  onClick={onChipBarClick(
+                    HOME_FILTER_CLEAR_CONTROL_ID,
+                    onClearAllFilters
+                  )}
                   className={filterBarEndCapClass({ destructive: true })}
                 >
                   <PiX
@@ -584,6 +862,12 @@ export default function HomeTopBar({
           onToggleFriends={onToggleFriends}
           onClearAllFilters={onClearAllFilters}
           homeRefreshEpoch={homeRefreshEpoch}
+          committedInterestPreferences={committedInterestPreferences}
+          appliedTemporaryTags={selectedTags}
+          onApplyTemporaryTags={onApplyTemporaryTags}
+          onCommittedInterestPreferencesChange={
+            onCommittedInterestPreferencesChange
+          }
         />
       </div>
     </>

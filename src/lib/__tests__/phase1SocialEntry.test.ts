@@ -82,16 +82,16 @@ describe("resolveGroupTapAction", () => {
     ).toBe("manage");
   });
 
-  it("count >0 → overlay", () => {
+  it("count >0 → overlay entry", () => {
     expect(
       resolveGroupTapAction({ ownsActiveGroup: false, discoverableCount: 2 })
     ).toBe("overlay");
   });
 
-  it("count 0 / no owner → create", () => {
+  it("count 0 / no owner → overlay entry (not direct create)", () => {
     expect(
       resolveGroupTapAction({ ownsActiveGroup: false, discoverableCount: 0 })
-    ).toBe("create");
+    ).toBe("overlay");
   });
 });
 

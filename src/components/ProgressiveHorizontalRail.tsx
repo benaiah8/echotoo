@@ -26,6 +26,16 @@ import { onPostChanged, onPostDeleted } from "../lib/postEvents";
 import { onBlockStatusChanged } from "../lib/blockStatusCache";
 import { applyPostPatch } from "../lib/applyPostPatch";
 import {
+  clearHiddenEngagementPending,
+  createHiddenEngagementPendingMap,
+  deleteHiddenEngagementPendingByAuthor,
+  deleteHiddenEngagementPendingPost,
+  dropHiddenEngagementPendingForIds,
+  enqueueHiddenEngagementPatch,
+  flushHiddenEngagementPatchesToItems,
+  isEngagementOnlyPostPatch,
+} from "../lib/hiddenFeedEngagementPatches";
+import {
   onProfileAuthorDisplayUpdated,
   patchPostAuthorForProfileUpdate,
 } from "../lib/profileAuthorSync";
@@ -38,6 +48,7 @@ import {
   shouldSurfaceFeedLoadError,
 } from "../lib/progressiveFeedErrorCopy";
 import { loadGenerationStillOwns } from "../lib/homeFeedRecovery";
+import { useHomeFeedHostVisible } from "../lib/homeFeedHostVisible";
 
 export interface ProgressiveHorizontalRailProps<T> {
   // Data loading
@@ -122,6 +133,12 @@ export default function ProgressiveHorizontalRail<T extends { id: string; author
   tabId = "unknown",
   suppressFilteredEmptyCard = false,
 }: ProgressiveHorizontalRailProps<T>) {
+  // Phase 3B.3B: Feed-scoped Home visibility wins when provider is present so
+  // injected rails suspend/rearm even if parent Post presentation is memoized.
+  const feedHostVisible = useHomeFeedHostVisible();
+  const effectiveVisible =
+    feedHostVisible !== null ? feedHostVisible : isVisible;
+
   // [FIX] Only use initialItems prop for initial state
   // Do NOT call getCachedItems() during render - it causes re-render loops
   // getCachedItems() is created with useCallback and gets new reference on every render
@@ -143,14 +160,32 @@ export default function ProgressiveHorizontalRail<T extends { id: string; author
   const [exitingPostIds, setExitingPostIds] = useState(() => new Set<string>());
   const deleteExitTimersRef = useRef<Map<string, number>>(new Map());
   const itemsRef = useRef<T[]>(initialItemsArray);
+  /** Engagement-only post:changed patches while Home tab is hidden (persistent tabs). */
+  const hiddenEngagementPendingRef = useRef(createHiddenEngagementPendingMap());
+  const hiddenEngagementSeqRef = useRef(0);
+  const wasVisibleForEngagementRef = useRef(effectiveVisible);
   useEffect(() => {
     itemsRef.current = items;
   }, [items]);
 
-  // [POST EVENTS] Patch rail items on save/like/follow so cards update immediately
+  // [POST EVENTS] Patch rail items on save/like/follow.
+  // When Home is hidden, coalesce engagement-only patches and skip setItems until visible.
   useEffect(() => {
     const cleanup = onPostChanged((e) => {
       const { postId, patch } = e.detail;
+      const seq = ++hiddenEngagementSeqRef.current;
+
+      if (!isVisibleRef.current && isEngagementOnlyPostPatch(patch)) {
+        const retained = new Set(itemsRef.current.map((item) => item.id));
+        enqueueHiddenEngagementPatch(
+          hiddenEngagementPendingRef.current,
+          postId,
+          patch,
+          { nextSeq: seq, retainedPostIds: retained }
+        );
+        return;
+      }
+
       setItems((prev) => {
         const next = prev.map((item) =>
           item.id !== postId
@@ -214,15 +249,39 @@ export default function ProgressiveHorizontalRail<T extends { id: string; author
   const shouldLoadRef = useRef(true);
   /** False after unmount — in-flight loads must not write cache/state (stale vs home refresh purge). */
   const aliveRef = useRef(true);
-  const isVisibleRef = useRef(isVisible);
-  isVisibleRef.current = isVisible;
+  const isVisibleRef = useRef(effectiveVisible);
+  isVisibleRef.current = effectiveVisible;
 
   useEffect(() => {
     aliveRef.current = true;
     return () => {
       aliveRef.current = false;
+      clearHiddenEngagementPending(hiddenEngagementPendingRef.current);
     };
   }, []);
+
+  // Hidden → visible: flush coalesced engagement patches once (no full rail reload).
+  useEffect(() => {
+    const visible = effectiveVisible;
+    const wasVisible = wasVisibleForEngagementRef.current;
+    wasVisibleForEngagementRef.current = visible;
+    if (!visible || wasVisible) return;
+    if (!hiddenEngagementPendingRef.current.size) return;
+
+    setItems((prev) => {
+      const next = flushHiddenEngagementPatchesToItems(
+        prev as Array<T & Record<string, unknown>>,
+        hiddenEngagementPendingRef.current
+      ) as T[];
+      if (next === prev) return prev;
+      if (setCachedItems) {
+        setTimeout(() => {
+          if (aliveRef.current) setCachedItems(next);
+        }, 0);
+      }
+      return next;
+    });
+  }, [effectiveVisible, setCachedItems]);
 
   useEffect(() => {
     const commitRemove = (postId: string) => {
@@ -246,6 +305,10 @@ export default function ProgressiveHorizontalRail<T extends { id: string; author
     };
 
     const cleanup = onPostDeleted((postId) => {
+      deleteHiddenEngagementPendingPost(
+        hiddenEngagementPendingRef.current,
+        postId
+      );
       if (!itemsRef.current.some((i) => i.id === postId)) return;
       if (deleteExitTimersRef.current.has(postId)) return;
 
@@ -273,6 +336,11 @@ export default function ProgressiveHorizontalRail<T extends { id: string; author
 
   useEffect(() => {
     const removeByAuthor = (blockedUserId: string) => {
+      deleteHiddenEngagementPendingByAuthor(
+        hiddenEngagementPendingRef.current,
+        blockedUserId,
+        itemsRef.current
+      );
       setItems((prev) => {
         const next = prev.filter((item) => item.author_id !== blockedUserId);
         if (next.length === prev.length) return prev;
@@ -347,7 +415,7 @@ export default function ProgressiveHorizontalRail<T extends { id: string; author
   const loadMoreRef = useRef<(() => Promise<void>) | undefined>(undefined);
 
   const loadMore = useCallback(async () => {
-    if (!isVisible) return;
+    if (!effectiveVisible) return;
     if (loadingRef.current || !hasMore || !shouldLoadRef.current) return;
     if (maxItems > 0 && items.length >= maxItems) {
       setHasMore(false);
@@ -360,7 +428,12 @@ export default function ProgressiveHorizontalRail<T extends { id: string; author
     const loadGeneration = ++loadGenerationRef.current;
 
     try {
-      logFetchStart("ProgressiveHorizontalRail", tabId, isVisible, undefined);
+      logFetchStart(
+        "ProgressiveHorizontalRail",
+        tabId,
+        effectiveVisible,
+        undefined
+      );
       const newItems = await loadItems(offsetRef.current, pageSize);
 
       if (
@@ -377,6 +450,11 @@ export default function ProgressiveHorizontalRail<T extends { id: string; author
       if (newItems.length === 0) {
         setHasMore(false);
       } else {
+        // Network rows are fresher — drop pending so flush cannot overwrite them.
+        dropHiddenEngagementPendingForIds(
+          hiddenEngagementPendingRef.current,
+          newItems.map((item) => item.id)
+        );
         setItems((prev) => {
           // Avoid duplicates - use Map to ensure uniqueness
           const itemsMap = new Map<string, T>();
@@ -441,7 +519,7 @@ export default function ProgressiveHorizontalRail<T extends { id: string; author
     maxItems,
     setCachedItems,
     getCachedItems,
-    isVisible,
+    effectiveVisible,
     tabId,
   ]);
 
@@ -452,7 +530,7 @@ export default function ProgressiveHorizontalRail<T extends { id: string; author
   useEffect(() => {
     if (!homeRecoveryEpoch) return;
     if (homeRecoveryEpoch === consumedRecoveryEpochRef.current) return;
-    if (!isVisible) return;
+    if (!effectiveVisible) return;
     if (items.length > 0 || !error) return;
     const timer = window.setTimeout(() => {
       if (!aliveRef.current || !isVisibleRef.current) return;
@@ -464,12 +542,12 @@ export default function ProgressiveHorizontalRail<T extends { id: string; author
       void loadMoreRef.current?.();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [homeRecoveryEpoch, isVisible, items.length, error]);
+  }, [homeRecoveryEpoch, effectiveVisible, items.length, error]);
 
-  // [FIX] Initial load - check cache ONCE on mount (or when isVisible turns true), not during render
-  // When isVisible is false (e.g. Home tab hidden on /u/me), skip to avoid duplicate get_feed_with_related_data
+  // [FIX] Initial load - check cache ONCE on mount (or when effectiveVisible turns true), not during render
+  // When hidden (e.g. Home tab on /u/me), skip to avoid duplicate get_feed_with_related_data
   useEffect(() => {
-    if (!isVisible) return;
+    if (!effectiveVisible) return;
     if (items.length > 0) return; // Already have items from initialItems prop
 
     let cancelled = false;
@@ -491,6 +569,10 @@ export default function ProgressiveHorizontalRail<T extends { id: string; author
               new Map(cached.map((item) => [item.id, item])).values()
             );
             if (cancelled || !aliveRef.current) return;
+            dropHiddenEngagementPendingForIds(
+              hiddenEngagementPendingRef.current,
+              deduplicated.map((item) => item.id)
+            );
             setItems(deduplicated);
             offsetRef.current = deduplicated.length;
             if (setCachedItems && aliveRef.current) {
@@ -508,6 +590,10 @@ export default function ProgressiveHorizontalRail<T extends { id: string; author
             new Map(initialItems.map((item) => [item.id, item])).values()
           );
           if (cancelled || !aliveRef.current) return;
+          dropHiddenEngagementPendingForIds(
+            hiddenEngagementPendingRef.current,
+            deduplicated.map((item) => item.id)
+          );
           setItems(deduplicated);
           offsetRef.current = deduplicated.length;
           loadingRef.current = false;
@@ -516,7 +602,12 @@ export default function ProgressiveHorizontalRail<T extends { id: string; author
         }
 
         // Step 3: No cache, load from API
-        logFetchStart("ProgressiveHorizontalRail", tabId, isVisible, undefined);
+        logFetchStart(
+          "ProgressiveHorizontalRail",
+          tabId,
+          effectiveVisible,
+          undefined
+        );
         const loadedItems = await loadItems(0, initialLoadSize);
         if (
           cancelled ||
@@ -533,6 +624,10 @@ export default function ProgressiveHorizontalRail<T extends { id: string; author
         // Deduplicate by ID
         const deduplicated = Array.from(
           new Map(loadedItems.map((item) => [item.id, item])).values()
+        );
+        dropHiddenEngagementPendingForIds(
+          hiddenEngagementPendingRef.current,
+          deduplicated.map((item) => item.id)
         );
         setItems(deduplicated);
 
@@ -567,16 +662,17 @@ export default function ProgressiveHorizontalRail<T extends { id: string; author
     };
 
     loadInitial();
-    // Re-run when isVisible turns true (e.g. user navigates to Home) so we load then
+    // Re-run when effectiveVisible turns true (e.g. user navigates to Home) so we load then
     // eslint-disable-next-line react-hooks/exhaustive-deps
     return () => {
       cancelled = true;
     };
-  }, [isVisible]);
+  }, [effectiveVisible]);
 
   // Intersection Observer for horizontal lazy loading
   useEffect(() => {
     const container = containerRef.current;
+    if (!effectiveVisible) return;
     if (!sentinelRef.current || !hasMore || !container) return;
     if (isStopped) return; // Don't load if scroll stopped
 
@@ -642,7 +738,14 @@ export default function ProgressiveHorizontalRail<T extends { id: string; author
     return () => {
       observer.disconnect();
     };
-  }, [hasMore, isStopped, loadMoreThreshold, containerRef, items.length]); // Added items.length to re-check when items change
+  }, [
+    effectiveVisible,
+    hasMore,
+    isStopped,
+    loadMoreThreshold,
+    containerRef,
+    items.length,
+  ]); // items.length: re-check when items change
 
   // Loading state
   const isLoading = externalLoading || (items.length === 0 && !error);

@@ -1,18 +1,21 @@
 /**
- * Event Duo join-success toast: Add note + remove/undo.
+ * Event Duo join-success toast: confirmation panel + Add note + Explore Duo + remove.
  * Shared by Feed, Post Detail, and People controls.
  */
 
-import type { ReactNode } from "react";
-import { PiNotePencil, PiTrashSimple } from "react-icons/pi";
+import { PiNotePencil, PiTrash } from "react-icons/pi";
 import { leavePairUp } from "../api/services/pairUp";
 import { openPairUpNote } from "./pairUpActiveOverlayStore";
 import { setOptimisticPairUpJoinState } from "./pairUpJoinStore";
+import { requestPeopleDuoOpen } from "./peopleDuoOpenIntentStore";
+import { requestPeopleTabSuccessPulse } from "./peopleTabSuccessPulseStore";
+import { retainedNavigate } from "./retainedTabRoute";
 import {
   dismissSocialActionToast,
   showSocialActionToast,
 } from "./showSocialActionToast";
 import { peopleUiCopy } from "../pages/people/peopleUiCopy";
+import { Paths } from "../router/Paths";
 import toast from "react-hot-toast";
 
 export function pairUpJoinToastId(postId: string): string {
@@ -24,25 +27,6 @@ export function dismissPairUpJoinToast(postId: string): void {
   dismissSocialActionToast(pairUpJoinToastId(postId));
 }
 
-/** Subtle italic lead + normal rest + single peace emoji. */
-function duoToastTitleNode(compact: boolean): ReactNode {
-  return (
-    <span className="inline-flex max-w-full items-baseline justify-center gap-1">
-      <em className="shrink-0 font-semibold italic tracking-[-0.01em]">
-        {peopleUiCopy.joinToastTitleLead}
-      </em>
-      {!compact && peopleUiCopy.joinToastTitleRest ? (
-        <span className="min-w-0 truncate font-medium opacity-90">
-          {peopleUiCopy.joinToastTitleRest}
-        </span>
-      ) : null}
-      <span className="shrink-0" aria-hidden>
-        {peopleUiCopy.joinToastTitleEmoji}
-      </span>
-    </span>
-  );
-}
-
 export function showPairUpJoinToast(
   postId: string,
   options?: { onLeft?: () => void }
@@ -50,20 +34,31 @@ export function showPairUpJoinToast(
   if (!postId) return;
   const id = pairUpJoinToastId(postId);
 
+  // Confirmed Duo interest only — toast is never shown on join failure.
+  requestPeopleTabSuccessPulse("duo");
+
   showSocialActionToast({
     id,
-    title: duoToastTitleNode(false),
-    titleCompact: duoToastTitleNode(true),
+    variant: "duo",
+    title: peopleUiCopy.joinToastTitle,
+    titleCompact: peopleUiCopy.joinToastTitleCompact,
     primaryAction: {
+      label: peopleUiCopy.joinToastExplore,
+      onClick: () => {
+        requestPeopleDuoOpen();
+        retainedNavigate(Paths.people);
+      },
+    },
+    secondaryAction: {
       label: peopleUiCopy.joinToastAddNote,
-      icon: <PiNotePencil size={14} aria-hidden />,
+      icon: <PiNotePencil size={18} aria-hidden />,
       onClick: () => {
         openPairUpNote(postId);
       },
     },
     dismissAction: {
       ariaLabel: peopleUiCopy.joinToastUndoAria,
-      icon: <PiTrashSimple size={15} aria-hidden />,
+      icon: <PiTrash size={18} aria-hidden />,
       onClick: () => {
         void (async () => {
           const revert = setOptimisticPairUpJoinState(postId, false);
@@ -76,6 +71,11 @@ export function showPairUpJoinToast(
           }
         })();
       },
+    },
+    disclosure: {
+      label: peopleUiCopy.joinToastHowLabel,
+      body: peopleUiCopy.joinToastHowBody,
+      closeAriaLabel: peopleUiCopy.joinToastHowCloseAria,
     },
   });
 }

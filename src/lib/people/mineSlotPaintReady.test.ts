@@ -7,6 +7,7 @@ import { join } from "node:path";
 import {
   applyMineStackImgNode,
   isMountedPhotoPaintReady,
+  isMountedPhotoShowingSrc,
   nextMineFrontPaintReady,
   reduceMineSlotPaintReady,
   shouldAcceptMountedFrontDecode,
@@ -69,6 +70,47 @@ describe("mineSlotPaintReady", () => {
       onReady: (_i, readyValue) => writes.push(readyValue),
     });
     expect(writes).toEqual([false, true]);
+  });
+
+  it("accepts a complete cached image and rejects a stale or broken one", () => {
+    const expected = "https://cdn.example/a.jpg";
+    const cached = {
+      complete: true,
+      naturalWidth: 640,
+      src: expected,
+      currentSrc: expected,
+      getAttribute: (name: string) => (name === "src" ? expected : null),
+    } as HTMLImageElement;
+    expect(isMountedPhotoShowingSrc(cached, expected)).toBe(true);
+
+    const broken = {
+      complete: true,
+      naturalWidth: 0,
+      src: expected,
+      currentSrc: expected,
+      getAttribute: (name: string) => (name === "src" ? expected : null),
+    } as HTMLImageElement;
+    expect(isMountedPhotoShowingSrc(broken, expected)).toBe(false);
+
+    const incomplete = {
+      complete: false,
+      naturalWidth: 640,
+      src: expected,
+      currentSrc: expected,
+      getAttribute: (name: string) => (name === "src" ? expected : null),
+    } as HTMLImageElement;
+    expect(isMountedPhotoShowingSrc(incomplete, expected)).toBe(false);
+
+    const next = "https://cdn.example/b.jpg";
+    const stale = {
+      complete: true,
+      naturalWidth: 640,
+      src: next,
+      currentSrc: expected,
+      getAttribute: (name: string) => (name === "src" ? next : null),
+    } as HTMLImageElement;
+    expect(isMountedPhotoShowingSrc(stale, next)).toBe(false);
+    expect(isMountedPhotoShowingSrc(cached, next)).toBe(false);
   });
 
   it("photo-set change can drop previous slot readiness", () => {

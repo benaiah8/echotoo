@@ -53,8 +53,13 @@ export type CreateScheduleCalendarBodyProps = {
    * Place Duo passes `rdp-theme--full-width` for fluid 7-column grid.
    */
   dayPickerClassName?: string;
-  /** Home filter calendar: event counts per Addis YMD (positive only shown). */
+  /** Filter calendar: day counts per Addis YMD (positive only shown). */
   homeDayEventCounts?: HomeDayEventCountsDisplay;
+  /**
+   * Accessible noun for count badges. Home = events; People = opportunities.
+   * Default `event` preserves Home / legacy callers.
+   */
+  dayCountNoun?: "event" | "opportunity";
   /** Fired when the user navigates to a different month. */
   onDisplayMonthChange?: (month: Date) => void;
 };
@@ -76,7 +81,10 @@ export type HomeDayEventCountsDisplay = {
   countsByYmd?: ReadonlyMap<string, number>;
 };
 
-function createDayButtonWithEventCount(countsState: HomeDayEventCountsDisplay) {
+function createDayButtonWithEventCount(
+  countsState: HomeDayEventCountsDisplay,
+  countNoun: "event" | "opportunity"
+) {
   return function DayButtonWithEventCount(props: DayButtonProps) {
     const { day, modifiers, children, className, ...buttonProps } = props;
     const ref = useRef<HTMLButtonElement>(null);
@@ -85,7 +93,15 @@ function createDayButtonWithEventCount(countsState: HomeDayEventCountsDisplay) {
     }, [modifiers.focused]);
 
     let badge: ReactNode = null;
-    if (
+    if (!day.outside && countsState.status === "loading") {
+      badge = (
+        <span
+          className="home-rdp-event-count home-rdp-event-count-skeleton pointer-events-none"
+          data-home-calendar-count-skeleton="true"
+          aria-hidden
+        />
+      );
+    } else if (
       countsState.status === "ready" &&
       countsState.countsByYmd &&
       !day.outside
@@ -93,8 +109,9 @@ function createDayButtonWithEventCount(countsState: HomeDayEventCountsDisplay) {
       const ymd = pickerDateToAddisYmd(day.date);
       const count = countsState.countsByYmd.get(ymd);
       if (typeof count === "number" && count > 0) {
+        const noun = count === 1 ? countNoun : `${countNoun}s`;
         const label =
-          count === 1 ? "1 event on this day" : `${count} events on this day`;
+          count === 1 ? `1 ${noun} on this day` : `${count} ${noun} on this day`;
         badge = (
           <span
             className="home-rdp-event-count pointer-events-none"
@@ -159,6 +176,7 @@ export default function CreateScheduleCalendarBody({
   showFooterControls = true,
   dayPickerClassName = "",
   homeDayEventCounts,
+  dayCountNoun = "event",
   onDisplayMonthChange,
 }: CreateScheduleCalendarBodyProps) {
   const isSinglePick = pickMode === "single";
@@ -314,8 +332,10 @@ export default function CreateScheduleCalendarBody({
 
   const dayPickerComponents = useMemo(() => {
     if (!homeDayEventCounts) return undefined;
-    return { DayButton: createDayButtonWithEventCount(homeDayEventCounts) };
-  }, [homeDayEventCounts]);
+    return {
+      DayButton: createDayButtonWithEventCount(homeDayEventCounts, dayCountNoun),
+    };
+  }, [homeDayEventCounts, dayCountNoun]);
 
   return (
     <div className="flex min-h-0 w-full flex-col gap-2.5">

@@ -144,11 +144,9 @@ describe("PostV4LocationReadOnly expandable location", () => {
 describe("Post Detail metadata shell styling remains intact", () => {
   it("Schedule/Date and Location keep border-only shells", () => {
     const body = read("src/components/detail/PostDetailBody.tsx");
-    const start = body.indexOf("{showScheduleBlock && (");
-    const end = body.indexOf(
-      "{!composeFinalizeShell && publishedCarrierSlot0Location",
-    );
-    const block = body.slice(start, end);
+    const start = body.indexOf("showScheduleBlock &&");
+    expect(start).toBeGreaterThan(-1);
+    const block = body.slice(start, start + 700);
     expect(block).toContain("rounded-xl border border-[var(--border)]/70");
     expect(block).toContain("bg-transparent");
 

@@ -56,7 +56,7 @@ describe("peopleFeedScrollUnderChrome", () => {
   });
 
   it("Discover / Plans / Groups wire scroller top clearance without doubling", () => {
-    expect(overlay).toContain("topChromePad={peopleFeedContentTopPad()}");
+    expect(overlay).toContain("topChromePad={discoverSegmentTopPad}");
     expect(plans).toContain("topChromePad={listTopChromePad}");
     expect(plans).toContain("peopleFeedContentTopPad()");
     expect(groups).toContain("topChromePad={listTopChromePad}");
@@ -69,13 +69,13 @@ describe("peopleFeedScrollUnderChrome", () => {
 
   it("loading/empty/error outside the list clear the nav", () => {
     expect(overlay).toMatch(
-      /showLoading[\s\S]*?paddingTop: peopleFeedContentTopPad\(\)/
+      /showLoading[\s\S]{0,500}discoverSegmentTopPad/
     );
     expect(overlay).toMatch(
-      /showError[\s\S]*?paddingTop: peopleFeedContentTopPad\(\)/
+      /showError[\s\S]{0,500}peopleFeedContentTopPad\(\)/
     );
     expect(overlay).toMatch(
-      /showEmpty[\s\S]*?paddingTop: peopleFeedContentTopPad\(\)/
+      /showEmpty[\s\S]{0,500}peopleFeedContentTopPad\(\)/
     );
     expect(plans).toContain("data-people-open-plans-initial-loading");
     expect(groups).toContain("data-people-group-up-initial-loading");

@@ -22,6 +22,11 @@ export type DuoCommentSnapshot = {
   viewerHasActivePairUp: boolean | null;
   /** This session confirmed delivery. A stale list false must not clear it. */
   confirmedBySend: boolean;
+  /**
+   * A lookup in this session found no comment. A list flag of false does not
+   * set this, because private comments are omitted from that flag.
+   */
+  absenceConfirmed: boolean;
 };
 
 const EMPTY_SNAPSHOT: DuoCommentSnapshot = {
@@ -30,6 +35,7 @@ const EMPTY_SNAPSHOT: DuoCommentSnapshot = {
   body: null,
   viewerHasActivePairUp: null,
   confirmedBySend: false,
+  absenceConfirmed: false,
 };
 
 const records = new Map<string, DuoCommentSnapshot>();
@@ -128,7 +134,8 @@ function write(key: string, next: DuoCommentSnapshot): void {
     prev.pending === next.pending &&
     prev.body === next.body &&
     prev.viewerHasActivePairUp === next.viewerHasActivePairUp &&
-    prev.confirmedBySend === next.confirmedBySend
+    prev.confirmedBySend === next.confirmedBySend &&
+    prev.absenceConfirmed === next.absenceConfirmed
   ) {
     return;
   }
@@ -171,6 +178,7 @@ export function applyDuoCommentListFlags(input: {
     body,
     viewerHasActivePairUp: pool,
     confirmedBySend,
+    absenceConfirmed: prev.absenceConfirmed,
   });
 }
 
@@ -213,6 +221,7 @@ export function markDuoCommentIdle(key: string): void {
     pending: false,
     body: null,
     confirmedBySend: false,
+    absenceConfirmed: true,
   });
 }
 

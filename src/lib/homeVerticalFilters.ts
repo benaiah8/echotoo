@@ -7,8 +7,51 @@ import type { FeedOptions } from "../api/queries/getPublicFeed";
 import { dataCache } from "./dataCache";
 import type { FilterType } from "./horizontalRailFilters";
 import { HOME_EVENT_TIMEZONE, HOME_FEED_FIRST_PAGE } from "./homeFeedConstants";
+import { homeFeedInterestCacheSegments } from "./homeFeedInterest";
 import { isTrueDefaultAllFeed } from "./homeMatchedOccurrence";
 import type { TodaySpotlightBaseOptions } from "./homeTodaySpotlight";
+
+/** Friends + interest segments for generateFeedKey `filters`. */
+function verticalFeedCacheFilters(
+  ctx: Pick<
+    HomeVerticalFilterContext,
+    | "friendsFilter"
+    | "interestedTags"
+    | "excludeTags"
+    | "includeUntagged"
+  >
+): string[] | undefined {
+  const interestSegs = homeFeedInterestCacheSegments({
+    interestedTags: ctx.interestedTags,
+    excludeTags: ctx.excludeTags,
+    includeUntagged: ctx.includeUntagged,
+  });
+  const filters = [
+    ...(ctx.friendsFilter ? (["friends"] as string[]) : []),
+    ...interestSegs,
+  ];
+  return filters.length > 0 ? filters : undefined;
+}
+
+function verticalFeedInterestArgs(
+  ctx: Pick<
+    HomeVerticalFilterContext,
+    "interestedTags" | "excludeTags" | "includeUntagged"
+  >
+): Pick<FeedOptions, "interestedTags" | "excludeTags" | "includeUntagged"> {
+  if (
+    ctx.interestedTags === undefined &&
+    ctx.excludeTags === undefined &&
+    ctx.includeUntagged === undefined
+  ) {
+    return {};
+  }
+  return {
+    interestedTags: ctx.interestedTags,
+    excludeTags: ctx.excludeTags,
+    includeUntagged: ctx.includeUntagged,
+  };
+}
 
 export type HomeDateFilter =
   | "none"
@@ -71,6 +114,14 @@ export type HomeVerticalFilterContext = {
   selectedTags: string[];
   viewerProfileId: string | null;
   friendsFilter: boolean;
+  /**
+   * Phase 3B interest prefs (only set when backend gate is ON).
+   * Omitted/undefined → legacy feed (no interest RPC args).
+   * Null matches FeedOptions: empty interest arrays are stored as null.
+   */
+  interestedTags?: string[] | null;
+  excludeTags?: string[] | null;
+  includeUntagged?: boolean | null;
 };
 
 export type HomeRailFilterContext = {
@@ -952,7 +1003,7 @@ export function buildHomeVerticalFirstPageFeedKeyOptions(
     type: getHomeFeedRpcType(ctx),
     q: ctx.feedSearchQ,
     tags: tagsForFeedOptions(ctx.selectedTags),
-    filters: verticalFriendsCacheFilters(ctx.friendsFilter),
+    filters: verticalFeedCacheFilters(ctx),
     limit: HOME_FEED_FIRST_PAGE,
     offset: 0,
     viewerProfileId: ctx.viewerProfileId,
@@ -973,6 +1024,7 @@ export function buildDateSpotlightBaseOptions(
     tags: tagsForFeedOptions(ctx.selectedTags),
     viewerProfileId: ctx.viewerProfileId || undefined,
     friendsOnly: ctx.friendsFilter || undefined,
+    ...verticalFeedInterestArgs(ctx),
   };
 }
 
@@ -1002,6 +1054,7 @@ export function buildVerticalLoadFeedOptions(
     occursTz: occurs.occursTz,
     occursFrom: occurs.occursFrom,
     occursTo: occurs.occursTo,
+    ...verticalFeedInterestArgs(ctx),
   };
 }
 
@@ -1019,12 +1072,23 @@ export function buildVerticalFeedOptionsProp(
   occursFrom: string | null;
   occursTo: string | null;
   friendsFilter: boolean;
+  /** Stable interest segment for ProgressiveFeed remount/key reset. */
+  interestKey?: string;
+  interestedTags?: string[] | null;
+  excludeTags?: string[] | null;
+  includeUntagged?: boolean | null;
 } {
   const occurs = buildHomeOccurrenceFields(
     ctx.dateFilter,
     now,
     ctx.customOccursOn
   );
+  const interest = verticalFeedInterestArgs(ctx);
+  const interestKey = homeFeedInterestCacheSegments({
+    interestedTags: interest.interestedTags,
+    excludeTags: interest.excludeTags,
+    includeUntagged: interest.includeUntagged,
+  }).join("|");
   return {
     type: getHomeFeedRpcType(ctx),
     q: ctx.feedSearchQ,
@@ -1035,6 +1099,8 @@ export function buildVerticalFeedOptionsProp(
     occursFrom: occurs.occursFrom,
     occursTo: occurs.occursTo,
     friendsFilter: ctx.friendsFilter,
+    interestKey: interestKey || undefined,
+    ...interest,
   };
 }
 
@@ -1109,6 +1175,9 @@ export function buildHomeVerticalFilterContext(params: {
   selectedTags: string[];
   viewerProfileId: string | null;
   friendsFilter: boolean;
+  interestedTags?: string[] | null;
+  excludeTags?: string[] | null;
+  includeUntagged?: boolean | null;
 }): HomeVerticalFilterContext {
   return {
     viewMode: params.viewMode,
@@ -1118,6 +1187,9 @@ export function buildHomeVerticalFilterContext(params: {
     selectedTags: params.selectedTags,
     viewerProfileId: params.viewerProfileId,
     friendsFilter: params.friendsFilter,
+    interestedTags: params.interestedTags,
+    excludeTags: params.excludeTags,
+    includeUntagged: params.includeUntagged,
   };
 }
 

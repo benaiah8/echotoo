@@ -34,13 +34,12 @@ export type PeopleFluidNavProps = {
   onBack: () => void;
   onSelectDuo: () => void;
   onSelectDiscover: () => void;
-  onSelectPlans: () => void;
   onSelectGroups: () => void;
 };
 
 /**
  * People flat primary nav — one frosted pill, one flex row:
- * [ ← ][ Duo ][ Discover ][ Plans ][ Groups ]
+ * [ ← ][ Duo ][ Discover ][ Groups ]
  */
 export default function PeopleFluidNav(props: PeopleFluidNavProps) {
   const gestureRef = useRef<{
@@ -57,7 +56,6 @@ export default function PeopleFluidNav(props: PeopleFluidNavProps) {
   const selectDestination = (id: PeopleFlatDestination) => {
     if (id === "duo") props.onSelectDuo();
     else if (id === "discover") props.onSelectDiscover();
-    else if (id === "plans") props.onSelectPlans();
     else props.onSelectGroups();
   };
 
@@ -215,9 +213,7 @@ export default function PeopleFluidNav(props: PeopleFluidNavProps) {
                   ? peopleUiCopy.shellDuo
                   : id === "discover"
                     ? peopleUiCopy.scopeDiscover
-                    : id === "plans"
-                      ? peopleUiCopy.scopeOpenPlans
-                      : peopleUiCopy.shellGroups;
+                    : peopleUiCopy.shellGroups;
               const selected =
                 id === "groups"
                   ? groupsPillState !== "inactive"

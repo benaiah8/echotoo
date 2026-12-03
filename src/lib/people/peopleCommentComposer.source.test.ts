@@ -70,10 +70,11 @@ describe("peopleCommentComposerWiring", () => {
     );
   });
 
-  it("send path uses shared_post only", () => {
+  it("send path uses send_duo_comment only", () => {
     const send = read("lib/people/peopleCommentComposerSend.ts");
-    expect(send).toContain("sendSharedPostMessage");
-    expect(send).toContain("getOrCreateDirectConversation");
+    expect(send).toContain("sendDuoComment");
+    expect(send).not.toContain("sendSharedPostMessage");
+    expect(send).not.toContain("getOrCreateDirectConversation");
     expect(send).toContain("DUO_COMMENT_ALREADY_SENT");
     expect(send).toContain("DUO_COMMENT_NOT_AVAILABLE");
     expect(send).not.toContain("sendMessage(");

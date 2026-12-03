@@ -5,7 +5,11 @@ import {
   deleteUncommittedProfilePhotoUpload,
   uploadPreparedProfilePhoto,
 } from "../api/services/mediaUpload";
-import { preparedProfilePhotoFromExport } from "../lib/prepareImageForUpload";
+import {
+  preparedProfilePhotoFromExport,
+  PROFILE_PHOTO_IMAGE_POLICY,
+} from "../lib/prepareImageForUpload";
+import { normalizeHeicOrHeifToBoundedJpeg } from "../lib/postImagePipeline";
 import {
   PROFILE_PHOTOS_MAX,
   uniqueOrderedProfilePhotos,
@@ -65,6 +69,10 @@ export function useProfilePhotoAddPipeline({
   const photoOpBusyRef = useRef(false);
   const cropSessionRef = useRef<ProfilePhotoAddCropQueue | null>(null);
   const cropObjectUrlRef = useRef<string | null>(null);
+  const cropNormalizeGenRef = useRef(0);
+  const commitBatchAddRef = useRef<
+    ((files: File[]) => Promise<void>) | null
+  >(null);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -110,20 +118,48 @@ export function useProfilePhotoAddPipeline({
   }, []);
 
   const resetAddSession = useCallback(() => {
+    cropNormalizeGenRef.current += 1;
     closeCropUi();
     cropSessionRef.current = null;
   }, [closeCropUi]);
 
   const openCropForFile = useCallback(
     (file: File) => {
-      closeCropUi();
-      const url = URL.createObjectURL(file);
-      cropObjectUrlRef.current = url;
-      if (!mountedRef.current) return;
-      setCropImageSrc(url);
-      setCropOpen(true);
+      const gen = ++cropNormalizeGenRef.current;
+      void (async () => {
+        let current: File | null = file;
+        while (current && gen === cropNormalizeGenRef.current) {
+          closeCropUi();
+          try {
+            const display = await normalizeHeicOrHeifToBoundedJpeg(
+              current,
+              PROFILE_PHOTO_IMAGE_POLICY,
+            );
+            if (gen !== cropNormalizeGenRef.current || !mountedRef.current) {
+              return;
+            }
+            const url = URL.createObjectURL(display);
+            cropObjectUrlRef.current = url;
+            setCropImageSrc(url);
+            setCropOpen(true);
+            return;
+          } catch (err) {
+            if (gen !== cropNormalizeGenRef.current) return;
+            safeSetError(mapMediaUploadError(err, "avatar"));
+            const session = cropSessionRef.current;
+            current = session ? shiftNextPendingFile(session) : null;
+          }
+        }
+        if (gen !== cropNormalizeGenRef.current) return;
+        const session = cropSessionRef.current;
+        const completed = session ? takeCompletedCrops(session) : [];
+        cropSessionRef.current = null;
+        if (completed.length > 0) {
+          void commitBatchAddRef.current?.(completed);
+        }
+      })();
     },
-    [closeCropUi],
+    [closeCropUi, safeSetError],
   );
 
   const beginPhotoOp = useCallback(() => {
@@ -233,6 +269,7 @@ export function useProfilePhotoAddPipeline({
     },
     [beginPhotoOp, endPhotoOp, profileId, safeSetError, userId],
   );
+  commitBatchAddRef.current = commitBatchAdd;
 
   const advanceAddCropQueueOrCommit = useCallback(() => {
     const session = cropSessionRef.current;

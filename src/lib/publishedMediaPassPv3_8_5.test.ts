@@ -36,7 +36,7 @@ function policy(
 describe("PASS PV3.8.5 — visibility hysteresis + auto-pause", () => {
   it("A–D: enter/exit thresholds and mid-band retain", () => {
     expect(PUBLISHED_LIST_VIDEO_ACTIVE_ENTER_RATIO).toBe(0.7);
-    expect(PUBLISHED_LIST_VIDEO_ACTIVE_EXIT_RATIO).toBe(0.4);
+    expect(PUBLISHED_LIST_VIDEO_ACTIVE_EXIT_RATIO).toBe(0.55);
     expect(PUBLISHED_LIST_VIDEO_VISIBILITY_RATIO).toBe(
       PUBLISHED_LIST_VIDEO_ACTIVE_ENTER_RATIO,
     );
@@ -51,7 +51,7 @@ describe("PASS PV3.8.5 — visibility hysteresis + auto-pause", () => {
       }).shouldOwnActive,
     ).toBe(true);
 
-    // B: 0.75 → 0.55 does NOT pause (hysteresis retain)
+    // B: 0.75 → 0.55 does NOT pause (hysteresis retain at EXIT)
     expect(
       policy({
         effectiveRatio: 0.55,
@@ -60,17 +60,23 @@ describe("PASS PV3.8.5 — visibility hysteresis + auto-pause", () => {
       }).shouldOwnActive,
     ).toBe(true);
 
-    // C: 0.55 → 0.41 does NOT pause
+    // C: below EXIT (e.g. 0.54 / former mid-band 0.41) releases
+    expect(
+      policy({
+        effectiveRatio: 0.54,
+        ownsPlayback: true,
+      }).shouldOwnActive,
+    ).toBe(false);
     expect(
       policy({
         effectiveRatio: 0.41,
         ownsPlayback: true,
       }).shouldOwnActive,
-    ).toBe(true);
+    ).toBe(false);
 
-    // D: ratio <0.40 auto-pauses / releases
+    // D: clearly below EXIT auto-pauses / releases
     const below = policy({
-      effectiveRatio: 0.39,
+      effectiveRatio: 0.5,
       ownsPlayback: true,
     });
     expect(below.belowActiveExit).toBe(true);
@@ -124,19 +130,19 @@ describe("PASS PV3.8.5 — visibility hysteresis + auto-pause", () => {
   });
 
   it("J–N: user-paused retain/release + manual play mid-band", () => {
-    // J: manually-paused retains while >=0.40
+    // J: manually-paused retains while >= EXIT (0.55)
     expect(
       policy({
-        effectiveRatio: 0.45,
+        effectiveRatio: 0.55,
         userPaused: true,
         ownsPlayback: true,
       }).shouldOwnActive,
     ).toBe(true);
 
-    // K: manually-paused may release once <0.40
+    // K: manually-paused may release once < EXIT
     expect(
       policy({
-        effectiveRatio: 0.35,
+        effectiveRatio: 0.54,
         userPaused: true,
         ownsPlayback: true,
       }).shouldOwnActive,

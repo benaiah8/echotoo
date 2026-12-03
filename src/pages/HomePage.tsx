@@ -7,7 +7,6 @@ import React, {
   useCallback,
 } from "react";
 import { useSelector, useDispatch } from "react-redux";
-import { useLocation } from "react-router-dom";
 import useScrollDirection, {
   type UseScrollDirectionOptions,
 } from "../hooks/useScrollDirection";
@@ -18,6 +17,7 @@ import ProfileSearchResults from "../components/profile/ProfileSearchResults";
 import HomeHangoutSection from "../sections/home/HomeHangoutSection";
 import HomePostsSection from "../sections/home/HomePostsSection";
 import {
+  cancelPublicFeedOptimizedInFlight,
   getPublicFeed,
   getPublicFeedOptimized,
   getPublicFeedOptimizedWithCount,
@@ -26,7 +26,10 @@ import {
 import { supabase } from "../lib/supabaseClient";
 import { getViewerId } from "../api/services/follows";
 import { Paths } from "../router/Paths";
-import { useTabActive } from "../router/PersistentTabContainer.new";
+import {
+  useTabActive,
+  useTabShellVisible,
+} from "../router/PersistentTabContainer.new";
 import WelcomeModal from "../components/ui/WelcomeModal";
 import HomeTour from "../components/homeTour/HomeTour";
 import { dataCache } from "../lib/dataCache";
@@ -71,11 +74,26 @@ import {
 import {
   applyHomeBrowseScrollRestore,
   getHomeBrowseScrollPosition,
+  isDocumentReloadNavigation,
+  isHomeBrowseReloadScrollInitActive,
+  isStaleHomeBrowseScrollRestore,
+  planHomeBrowseReloadInitFeedKeyScroll,
+  planHomeFilterScrollToTop,
   resolveHomeBrowseScrollYForLeave,
   resolveHomeBrowseScrollYForRestore,
   saveHomeBrowseScrollPosition,
+  shouldCompleteHomeBrowseReloadScrollInit,
+  shouldRestoreHomeBrowseScrollFromStorageOnMount,
   shouldTrackHomeBrowseWindowScroll,
 } from "../lib/homeBrowseScrollPosition";
+import {
+  isHomeReloadScrollDebugEnabled,
+  noteHomeBrowseFeedKeyChange,
+  noteHomeBrowseScrollTo,
+  noteHomeReloadScrollGate,
+  noteHomeStoredScrollRestoreAttempt,
+  startHomeReloadScrollDebug,
+} from "../lib/homeBrowseScrollReloadDebug";
 import { useHomePullToRefresh } from "../hooks/useHomePullToRefresh";
 import { useOverlayBackgroundScrollLock } from "../hooks/useOverlayBackgroundScrollLock";
 import { dispatchBottomTabPeek } from "../lib/bottomTabPeek";
@@ -89,6 +107,8 @@ import {
   type HomeRecoveryPublish,
 } from "../lib/homeFeedRecovery";
 import { isPostDetailRoutePath } from "../lib/inviteOverlayHistory";
+import { usePostDetailRouteOpen } from "../lib/retainedTabRoute";
+import { tabTransitionNoteRetainedRender } from "../lib/tabTransitionDebug";
 import {
   applyHomeFilterTransition,
   buildHomeVerticalFilterContext,
@@ -111,6 +131,22 @@ import {
   type HomeFilterAction,
   type HomeVerticalFilterContext,
 } from "../lib/homeVerticalFilters";
+import { getMyInterestPreferences } from "../api/services/interestPreferences";
+import type { InterestPreferences } from "../lib/interestPreferences";
+import { isHomeInterestPrefsBackendEnabled } from "../lib/homeInterestPrefsGate";
+import {
+  echoDebugNoteAppListener,
+  echoDebugNoteFilterGesture,
+  echoDebugNoteFilterOverlay,
+  echoDebugSetFilterContext,
+  sanitizeEchoFilterIdentity,
+} from "../lib/echoFeedDebug";
+import { clearHomeFiltersOpenGesture } from "../lib/homeFiltersOpenGesture";
+import {
+  homeFeedInterestOptionsFromCommitted,
+  inactiveHomeInterestPreferences,
+} from "../lib/homeInterestPrefsIntegration";
+import { onInterestPreferencesCommitted } from "../lib/interestPreferencesEvents";
 
 /** Synthetic history marker while Home search shell is open (browser / iOS swipe back). */
 const HOME_SEARCH_HISTORY_MARKER = "homeSearchShell";
@@ -138,17 +174,28 @@ const onIdle = (cb: () => void, timeout = 600) => {
   }
 };
 
-export default function HomePage() {
-  const location = useLocation();
+function HomePage() {
+  tabTransitionNoteRetainedRender("home");
+  const postDetailSignal = usePostDetailRouteOpen();
+  const postDetailRouteOpen =
+    postDetailSignal &&
+    isPostDetailRoutePath(
+      typeof window !== "undefined" ? window.location.pathname : ""
+    );
   // [FIX] Use parent tab active status from PersistentTabContainer - single source of truth
   // Stops background fetches when Home tab is display:none (e.g. on Notifications)
   const isHomeTabActive = useTabActive("home");
   const isHomeVisible = isHomeTabActive;
+  /** Visual Home panel (CSS display). Create cover hides it with the URL tab. */
+  const isHomeShellVisible = useTabShellVisible("home");
 
   // At top: main bar is full-width flush; scrolled: pill shape. Hysteresis prevents flicker at boundary.
+  // Suspend while Home tab is display:none keep-alive so scroll work does not compete with other tabs.
   const [isAtTop, setIsAtTop] = useState(true);
   const atTopRef = useRef(true);
   useEffect(() => {
+    if (!isHomeTabActive) return;
+
     const check = () => {
       const y = window.scrollY;
       const cur = atTopRef.current;
@@ -160,10 +207,11 @@ export default function HomePage() {
         setIsAtTop(true);
       }
     };
+    // Remeasure immediately on reactivation (post scroll restore / leave).
     check();
     window.addEventListener("scroll", check, { passive: true });
     return () => window.removeEventListener("scroll", check);
-  }, []);
+  }, [isHomeTabActive]);
 
   const [viewMode, setViewMode] = useState<"all" | "hangouts" | "experiences">(
     "all"
@@ -176,7 +224,18 @@ export default function HomePage() {
     useState("");
   /** Settled zero posts in search overlay — drives Search users ripple. */
   const [searchPostsEmptyActive, setSearchPostsEmptyActive] = useState(false);
-  const [selectedTags] = useState<string[]>([]);
+  /** Session-only Category filter (OR) — never overwrites saved preferences. */
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [committedInterestPrefs, setCommittedInterestPrefs] =
+    useState<InterestPreferences>(() => inactiveHomeInterestPreferences());
+  /**
+   * When the backend gate is ON, withhold the main Feed until prefs RPC succeeds
+   * so empty defaults cannot briefly (or permanently after error) expose excluded posts.
+   * Gate OFF / signed-out: ready immediately.
+   */
+  const [interestPrefsReady, setInterestPrefsReady] = useState(
+    () => !isHomeInterestPrefsBackendEnabled()
+  );
   const [dateFilter, setDateFilter] = useState<HomeDateFilter>(
     INITIAL_HOME_DATE_FILTER
   );
@@ -244,7 +303,14 @@ export default function HomePage() {
   }, [homePostSearchActive]);
 
   const handleHomeSearchModeChange = useCallback((mode: "posts" | "users") => {
-    if (mode === "users") setFiltersOpen(false);
+    if (mode === "users") {
+      clearHomeFiltersOpenGesture();
+      echoDebugNoteFilterGesture({
+        phase: "close_intent",
+        reason: "search",
+      });
+      setFiltersOpen(false);
+    }
     setSearchMode(mode);
     if (homeSearchScrollRef.current) {
       homeSearchScrollRef.current.scrollTop = 0;
@@ -289,6 +355,11 @@ export default function HomePage() {
     setHomeSearchShellOpen(false);
     setSearch("");
     setSearchMode("posts");
+    clearHomeFiltersOpenGesture();
+    echoDebugNoteFilterGesture({
+      phase: "close_intent",
+      reason: "search",
+    });
     setFiltersOpen(false);
     setHomeSearchFocused(false);
   }, [blurHomeSearchInput]);
@@ -301,6 +372,11 @@ export default function HomePage() {
 
   const handleHomeSearchBackAction = useCallback(() => {
     if (filtersOpenRef.current) {
+      clearHomeFiltersOpenGesture();
+      echoDebugNoteFilterGesture({
+        phase: "close_intent",
+        reason: "search",
+      });
       setFiltersOpen(false);
       return;
     }
@@ -310,7 +386,7 @@ export default function HomePage() {
   const engageHomeSearchBack =
     isHomeTabActive &&
     homeSearchShellOpen &&
-    !isPostDetailRoutePath(location.pathname);
+    !postDetailRouteOpen;
 
   /** One synthetic history entry while search is open. Listeners removed before any cleanup pop. */
   useEffect(() => {
@@ -362,7 +438,10 @@ export default function HomePage() {
     };
   }, [engageHomeSearchBack, handleHomeSearchBackAction]);
 
-  const scrollDir = useScrollDirection(HOME_SCROLL_CHROME_OPTS);
+  const scrollDir = useScrollDirection({
+    ...HOME_SCROLL_CHROME_OPTS,
+    enabled: isHomeTabActive,
+  });
   const isHidden = scrollDir === "down";
 
   const pinHomeTopBar =
@@ -375,7 +454,16 @@ export default function HomePage() {
   const effectiveHomeAtTop = homePostSearchActive ? true : isAtTop;
 
   useEffect(() => {
-    if (effectiveHomeTopHidden && !forceRevealHeader) setFiltersOpen(false);
+    if (effectiveHomeTopHidden && !forceRevealHeader) {
+      if (filtersOpenRef.current) {
+        clearHomeFiltersOpenGesture();
+        echoDebugNoteFilterGesture({
+          phase: "close_intent",
+          reason: "chrome_hidden",
+        });
+      }
+      setFiltersOpen(false);
+    }
   }, [effectiveHomeTopHidden, forceRevealHeader]);
 
   useEffect(() => {
@@ -440,6 +528,53 @@ export default function HomePage() {
     };
   }, [isHomeVisible]);
 
+  // Phase 3B/3N — load committed prefs once per authenticated viewer when gate ON.
+  useEffect(() => {
+    if (!isHomeInterestPrefsBackendEnabled()) {
+      setCommittedInterestPrefs(inactiveHomeInterestPreferences());
+      setInterestPrefsReady(true);
+      return;
+    }
+    if (!viewerProfileId) {
+      setCommittedInterestPrefs(inactiveHomeInterestPreferences());
+      setInterestPrefsReady(true);
+      return;
+    }
+    let cancelled = false;
+    setInterestPrefsReady(false);
+    (async () => {
+      try {
+        const prefs = await getMyInterestPreferences();
+        if (!cancelled) {
+          setCommittedInterestPrefs(prefs);
+          setInterestPrefsReady(true);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          handleError(err, "HomeInterestPreferencesLoad", true);
+          setInterestPrefsReady(false);
+          setError(getErrorMessage(err));
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [viewerProfileId]);
+
+  const interestFeedFields = useMemo(() => {
+    // Fail closed: never treat unloaded defaults as authoritative exclusions.
+    if (!interestPrefsReady) return {};
+    const opts = homeFeedInterestOptionsFromCommitted(committedInterestPrefs);
+    if (!opts) return {};
+    return {
+      interestedTags: opts.interestedTags ?? undefined,
+      excludeTags: opts.excludeTags ?? undefined,
+      includeUntagged:
+        opts.includeUntagged === undefined ? undefined : opts.includeUntagged,
+    };
+  }, [committedInterestPrefs, interestPrefsReady]);
+
   const browseFilterCtx = useMemo(
     () =>
       buildHomeVerticalFilterContext({
@@ -449,8 +584,17 @@ export default function HomePage() {
         selectedTags,
         viewerProfileId,
         friendsFilter,
+        ...interestFeedFields,
       }),
-    [viewMode, dateFilter, customOccursOn, selectedTags, viewerProfileId, friendsFilter]
+    [
+      viewMode,
+      dateFilter,
+      customOccursOn,
+      selectedTags,
+      viewerProfileId,
+      friendsFilter,
+      interestFeedFields,
+    ]
   );
 
   const searchFilterCtx = useMemo(
@@ -463,8 +607,18 @@ export default function HomePage() {
         selectedTags,
         viewerProfileId,
         friendsFilter,
+        ...interestFeedFields,
       }),
-    [viewMode, dateFilter, customOccursOn, feedSearchQ, selectedTags, viewerProfileId, friendsFilter]
+    [
+      viewMode,
+      dateFilter,
+      customOccursOn,
+      feedSearchQ,
+      selectedTags,
+      viewerProfileId,
+      friendsFilter,
+      interestFeedFields,
+    ]
   );
 
   // tweak these if your actual header/footer heights differ (floating top bar + quick chips + gradient)
@@ -477,9 +631,37 @@ export default function HomePage() {
   const latestScrollRef = useRef(0);
   /** Skip the next key/tab restore after an intentional top reset (PTR / filter / re-tap). */
   const skipBrowseScrollRestoreRef = useRef(false);
-  const wasHomeTabActiveForScrollRef = useRef(isHomeTabActive);
+  /**
+   * Document reload detection is fixed for this JS lifetime (once per full load).
+   * Tab returns must not re-run reload-to-top.
+   */
+  const homeDocumentIsReloadRef = useRef<boolean | null>(null);
+  if (homeDocumentIsReloadRef.current === null) {
+    homeDocumentIsReloadRef.current = isDocumentReloadNavigation();
+  }
+  /** True after reload-to-top has pinned at least once this document load. */
+  const homeReloadTopAppliedRef = useRef(false);
+  /**
+   * Document-reload scroll init: stays active across interest/filter feed-key
+   * hydration. Released once by shouldCompleteHomeBrowseReloadScrollInit —
+   * not on the first mount/key pass alone (N3b gap).
+   */
+  const homeReloadScrollInitCompleteRef = useRef(
+    !Boolean(homeDocumentIsReloadRef.current)
+  );
+  /**
+   * Block mount/key storage restore while reload init is active (and briefly
+   * after pin-to-top). Cleared when reload init completes — not on first skip.
+   */
+  const blockStoredMountRestoreOnceRef = useRef(
+    Boolean(homeDocumentIsReloadRef.current)
+  );
+  /** Tracks shell visibility (not URL lifecycle) for leave/restore edges. */
+  const wasHomeShellVisibleForScrollRef = useRef(isHomeShellVisible);
   const homePostSearchActiveRef = useRef(homePostSearchActive);
   homePostSearchActiveRef.current = homePostSearchActive;
+  const isHomeShellVisibleRef = useRef(isHomeShellVisible);
+  isHomeShellVisibleRef.current = isHomeShellVisible;
 
   /** Browse first-page cache key — never includes search `q`. */
   const browseVerticalFirstPageFeedKeyOptions = useMemo(
@@ -491,6 +673,10 @@ export default function HomePage() {
     () => dataCache.generateFeedKey(browseVerticalFirstPageFeedKeyOptions),
     [browseVerticalFirstPageFeedKeyOptions]
   );
+  const browseFeedCacheKeyRef = useRef(browseFeedCacheKey);
+  browseFeedCacheKeyRef.current = browseFeedCacheKey;
+  /** Bumped synchronously on filter-to-top so older restore callbacks cannot win. */
+  const browseScrollRestoreGenRef = useRef(0);
 
   const searchVerticalFirstPageFeedKeyOptions = useMemo(
     () => buildHomeVerticalFirstPageFeedKeyOptions(searchFilterCtx),
@@ -509,6 +695,63 @@ export default function HomePage() {
   const getSavedScrollPosition = useCallback((key: string): number => {
     return getHomeBrowseScrollPosition(key);
   }, []);
+
+  const browseCacheKeyFor = useCallback(
+    (state: {
+      viewMode: "all" | "hangouts" | "experiences";
+      dateFilter: HomeDateFilter;
+      customOccursOn: string | null;
+      friendsFilter: boolean;
+      selectedTags: string[];
+      interestFields?: {
+        interestedTags?: string[] | null;
+        excludeTags?: string[] | null;
+        includeUntagged?: boolean | null;
+      };
+    }) => {
+      const ctx = buildHomeVerticalFilterContext({
+        viewMode: state.viewMode,
+        dateFilter: state.dateFilter,
+        customOccursOn: state.customOccursOn,
+        selectedTags: state.selectedTags,
+        viewerProfileId,
+        friendsFilter: state.friendsFilter,
+        ...state.interestFields,
+      });
+      return dataCache.generateFeedKey(
+        buildHomeVerticalFirstPageFeedKeyOptions(ctx)
+      );
+    },
+    [viewerProfileId]
+  );
+
+  /**
+   * F3: register filter-to-top before the feed key updates.
+   * Zeros the incoming key, bumps the restore generation, and scrolls now
+   * so a later key-restore cannot replay a deep Y onto the new feed.
+   */
+  const commitFilterScrollToTop = useCallback(
+    (nextKey: string, forceEvenIfUnchanged = false) => {
+      if (
+        !planHomeFilterScrollToTop({
+          currentKey: browseFeedCacheKeyRef.current,
+          nextKey,
+          forceEvenIfUnchanged,
+        })
+      ) {
+        return;
+      }
+      browseScrollRestoreGenRef.current += 1;
+      latestScrollRef.current = 0;
+      skipBrowseScrollRestoreRef.current = true;
+      saveScrollPosition(nextKey, 0);
+      if (homeSearchScrollRef.current) {
+        homeSearchScrollRef.current.scrollTop = 0;
+      }
+      window.scrollTo({ top: 0, behavior: "auto" });
+    },
+    [saveScrollPosition]
+  );
 
   const scrollHomeFeedToTop = useCallback(() => {
     if (homeSearchScrollRef.current) {
@@ -592,17 +835,35 @@ export default function HomePage() {
   const applyHomeFilterAction = useCallback(
     (action: HomeFilterAction) => {
       const next = applyHomeFilterTransition(homeFilterStateRef.current, action);
+      const nextKey = browseCacheKeyFor({
+        ...next,
+        selectedTags,
+        interestFields: interestFeedFields,
+      });
+      commitFilterScrollToTop(nextKey);
       setDateFilter(next.dateFilter);
       setCustomOccursOn(next.customOccursOn);
       setViewMode(next.viewMode);
       setFriendsFilter(next.friendsFilter);
+      echoDebugSetFilterContext(
+        sanitizeEchoFilterIdentity({
+          surface: "home",
+          type: next.viewMode,
+          dateMode: next.dateFilter,
+          occursOnPresent: Boolean(next.customOccursOn),
+          friendsOnly: Boolean(next.friendsFilter),
+          tagCount: selectedTags.length,
+          interestKeyPresent: Boolean(interestFeedFields),
+        })
+      );
       // Keep full-screen filters open so users can combine multiple filters.
-      scheduleScrollHomeFeedToTop();
     },
-    [scheduleScrollHomeFeedToTop]
+    [browseCacheKeyFor, commitFilterScrollToTop, interestFeedFields, selectedTags]
   );
 
   const handleCloseHomeFilters = useCallback(() => {
+    // Overlay already emitted close_intent with a specific dismiss reason.
+    clearHomeFiltersOpenGesture();
     setFiltersOpen(false);
   }, []);
 
@@ -616,14 +877,64 @@ export default function HomePage() {
     setCustomOccursOn(cleared.customOccursOn);
     setViewMode(cleared.viewMode);
     setFriendsFilter(cleared.friendsFilter);
+    setSelectedTags([]);
     setHomeSearchShellOpen(false);
     setSearch("");
     setSearchMode("posts");
     // Keep filters overlay open so Clear resets without dismissing (Done closes).
     blurHomeSearchInput();
     setHomeSearchFocused(false);
-    scheduleScrollHomeFeedToTop();
-  }, [scheduleScrollHomeFeedToTop, blurHomeSearchInput]);
+    const nextKey = browseCacheKeyFor({
+      ...cleared,
+      selectedTags: [],
+      interestFields: interestFeedFields,
+    });
+    // Clear already returns Home to the top, including a no-op clear.
+    commitFilterScrollToTop(nextKey, true);
+  }, [browseCacheKeyFor, blurHomeSearchInput, commitFilterScrollToTop, interestFeedFields]);
+
+  const handleApplyTemporaryTags = useCallback((tags: string[]) => {
+    const nextTags = [...tags];
+    const nextKey = browseCacheKeyFor({
+      ...homeFilterStateRef.current,
+      selectedTags: nextTags,
+      interestFields: interestFeedFields,
+    });
+    commitFilterScrollToTop(nextKey);
+    setSelectedTags(nextTags);
+  }, [browseCacheKeyFor, commitFilterScrollToTop, interestFeedFields]);
+
+  const handleCommittedInterestPreferencesChange = useCallback(
+    (prefs: InterestPreferences) => {
+      const opts = homeFeedInterestOptionsFromCommitted(prefs);
+      const nextKey = browseCacheKeyFor({
+        ...homeFilterStateRef.current,
+        selectedTags,
+        interestFields: opts
+          ? {
+              interestedTags: opts.interestedTags ?? undefined,
+              excludeTags: opts.excludeTags ?? undefined,
+              includeUntagged:
+                opts.includeUntagged === undefined
+                  ? undefined
+                  : opts.includeUntagged,
+            }
+          : undefined,
+      });
+      commitFilterScrollToTop(nextKey);
+      setCommittedInterestPrefs(prefs);
+      setInterestPrefsReady(true);
+      setError(null);
+    },
+    [browseCacheKeyFor, commitFilterScrollToTop, selectedTags]
+  );
+
+  // Post-menu interest overlay save → refresh committed prefs / cache identity.
+  useEffect(() => {
+    return onInterestPreferencesCommitted((prefs) => {
+      handleCommittedInterestPreferencesChange(prefs);
+    });
+  }, [handleCommittedInterestPreferencesChange]);
 
   const handleToggleDateFilter = useCallback(
     (target: HomeDateFilterChip) => {
@@ -776,6 +1087,7 @@ export default function HomePage() {
         selectedTags: [],
         viewerProfileId: viewerProfileIdRef.current,
         friendsFilter: false,
+        ...interestFeedFields,
       });
       const result = await buildUnseenHomeReplacementPage({
         pageSize: HOME_FEED_FIRST_PAGE,
@@ -835,7 +1147,7 @@ export default function HomePage() {
     } finally {
       homeReplaceInFlightRef.current = false;
     }
-  }, [currentUserId]);
+  }, [currentUserId, interestFeedFields]);
 
   useEffect(() => {
     const onRefreshRequest = (e: Event) => {
@@ -887,7 +1199,9 @@ export default function HomePage() {
       if (!publish || !isHomeTabActiveRef.current) {
         return { filteredSoftRefresh: false };
       }
-      if (publish.emptyErrorRetry) setHomeRecoveryEpoch(publish.epoch);
+      if (publish.emptyErrorRetry || publish.resumePagination) {
+        setHomeRecoveryEpoch(publish.epoch);
+      }
       return {
         filteredSoftRefresh:
           publish.filteredSoftRefresh && !browseIsTrueDefaultAllRef.current,
@@ -947,6 +1261,7 @@ export default function HomePage() {
             recoveryRef.current = step.state;
             if (commit(step.publish).filteredSoftRefresh) setHomeFeedSoftRefreshEpoch((n) => n + 1);
           });
+          echoDebugNoteAppListener("home_resume");
           const appState = await App.addListener(
             "appStateChange",
             ({ isActive }) => {
@@ -957,6 +1272,7 @@ export default function HomePage() {
               }).state;
             },
           );
+          echoDebugNoteAppListener("home_appStateChange");
           if (!cancelled) {
             removeResume = () => {
               void handle.remove();
@@ -992,7 +1308,9 @@ export default function HomePage() {
     });
     recoveryRef.current = step.state;
     if (!step.publish) return;
-    if (step.publish.emptyErrorRetry) setHomeRecoveryEpoch(step.publish.epoch);
+    if (step.publish.emptyErrorRetry || step.publish.resumePagination) {
+      setHomeRecoveryEpoch(step.publish.epoch);
+    }
     if (
       step.publish.filteredSoftRefresh &&
       !browseIsTrueDefaultAllRef.current
@@ -1009,7 +1327,7 @@ export default function HomePage() {
     enabled:
       isHomeTabActive &&
       !homePostSearchActive &&
-      !isPostDetailRoutePath(location.pathname) &&
+      !postDetailRouteOpen &&
       !showInfoModal,
     onCommit: () => {
       window.dispatchEvent(
@@ -1022,15 +1340,97 @@ export default function HomePage() {
   });
 
   /**
-   * Save browse Y when Home becomes inactive; restore when it becomes active.
+   * DEV-only: start Home reload-scroll ownership observation (no behavior change).
+   * Flag: localStorage DBG_HOME_RELOAD_SCROLL=1
+   */
+  useLayoutEffect(() => {
+    if (!isHomeReloadScrollDebugEnabled()) return;
+    startHomeReloadScrollDebug({
+      pathname:
+        typeof window !== "undefined" ? window.location.pathname : "/",
+      isReload: Boolean(homeDocumentIsReloadRef.current),
+      feedKey: browseFeedCacheKey,
+    });
+    noteHomeBrowseFeedKeyChange(browseFeedCacheKey);
+  }, [browseFeedCacheKey, postDetailRouteOpen]);
+
+  /**
+   * Cold document reload: pin Home to top for the current browse key while
+   * reload scroll init is active (covers interest/filter key hydration).
+   * Zeros only the current key — not a sweep of all home_scroll entries.
+   * Does not re-run after init completes (Profile↔Home / tab return safe).
+   */
+  useLayoutEffect(() => {
+    const reloadInitActive = isHomeBrowseReloadScrollInitActive({
+      isDocumentReload: Boolean(homeDocumentIsReloadRef.current),
+      initComplete: homeReloadScrollInitCompleteRef.current,
+    });
+    if (!reloadInitActive) return;
+    if (homePostSearchActive || !isHomeShellVisible) {
+      noteHomeReloadScrollGate({
+        applied: false,
+        reason: homePostSearchActive ? "search_active" : "shell_hidden",
+        feedKey: browseFeedCacheKey,
+        shellVisible: isHomeShellVisible,
+        searchActive: homePostSearchActive,
+      });
+      return;
+    }
+    const plan = planHomeBrowseReloadInitFeedKeyScroll({ reloadInitActive });
+    if (!plan.pinCurrentKeyToTop) return;
+    homeReloadTopAppliedRef.current = true;
+    blockStoredMountRestoreOnceRef.current = plan.blockStorageRestore;
+    browseScrollRestoreGenRef.current += 1;
+    latestScrollRef.current = 0;
+    skipBrowseScrollRestoreRef.current = true;
+    saveScrollPosition(browseFeedCacheKey, 0);
+    noteHomeReloadScrollGate({
+      applied: true,
+      reason: "reload_to_top",
+      feedKey: browseFeedCacheKey,
+      shellVisible: isHomeShellVisible,
+      searchActive: homePostSearchActive,
+    });
+    noteHomeStoredScrollRestoreAttempt({
+      source: "reload_gate",
+      targetY: 0,
+      feedKey: browseFeedCacheKey,
+      applied: true,
+    });
+    noteHomeBrowseScrollTo({
+      source: "reload_gate",
+      targetY: 0,
+      feedKey: browseFeedCacheKey,
+    });
+    if (homeSearchScrollRef.current) {
+      homeSearchScrollRef.current.scrollTop = 0;
+    }
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }, [
+    browseFeedCacheKey,
+    homePostSearchActive,
+    isHomeShellVisible,
+    interestPrefsReady,
+    saveScrollPosition,
+  ]);
+
+  /**
+   * Save browse Y when Home leaves the shell; restore when it becomes shell-visible.
+   * Shell visibility follows the shown tab, including while Create covers the shell.
    * Uses latestScrollRef (captured while visible) so collapsed window.scrollY≈0
    * after display:none cannot overwrite a valid position.
    */
   useLayoutEffect(() => {
-    const wasActive = wasHomeTabActiveForScrollRef.current;
-    const nowActive = isHomeTabActive;
+    const wasVisible = wasHomeShellVisibleForScrollRef.current;
+    const nowVisible = isHomeShellVisible;
+    const reloadInitActive = isHomeBrowseReloadScrollInitActive({
+      isDocumentReload: Boolean(homeDocumentIsReloadRef.current),
+      initComplete: homeReloadScrollInitCompleteRef.current,
+    });
 
-    if (wasActive && !nowActive) {
+    if (wasVisible && !nowVisible) {
+      // Invalidate in-flight restore rAFs from a prior shell reveal (supersede).
+      browseScrollRestoreGenRef.current += 1;
       if (!homePostSearchActiveRef.current) {
         const y = resolveHomeBrowseScrollYForLeave({
           latestY: latestScrollRef.current,
@@ -1041,8 +1441,18 @@ export default function HomePage() {
       }
     }
 
-    if (!wasActive && nowActive) {
-      if (
+    if (!wasVisible && nowVisible) {
+      if (reloadInitActive) {
+        noteHomeStoredScrollRestoreAttempt({
+          source: "shell",
+          targetY: 0,
+          feedKey: browseFeedCacheKey,
+          blocked: true,
+          applied: false,
+        });
+        // Keep skip until mount/reload gate consume during init — do not open
+        // a warm restore edge mid reload-init.
+      } else if (
         !homePostSearchActiveRef.current &&
         !skipBrowseScrollRestoreRef.current
       ) {
@@ -1050,8 +1460,30 @@ export default function HomePage() {
           latestY: latestScrollRef.current,
           storedY: getSavedScrollPosition(browseFeedCacheKey),
         });
+        noteHomeStoredScrollRestoreAttempt({
+          source: "shell",
+          targetY: target,
+          feedKey: browseFeedCacheKey,
+          blocked: false,
+          applied: target > 0,
+        });
         if (target > 0) {
+          const generation = browseScrollRestoreGenRef.current;
           const apply = () => {
+            if (
+              isStaleHomeBrowseScrollRestore({
+                scheduledGeneration: generation,
+                currentGeneration: browseScrollRestoreGenRef.current,
+              }) ||
+              skipBrowseScrollRestoreRef.current
+            ) {
+              return -1;
+            }
+            noteHomeBrowseScrollTo({
+              source: "shell_restore",
+              targetY: target,
+              feedKey: browseFeedCacheKey,
+            });
             const applied = applyHomeBrowseScrollRestore(target);
             if (applied >= 0) {
               latestScrollRef.current = applied;
@@ -1065,28 +1497,124 @@ export default function HomePage() {
             requestAnimationFrame(apply);
           });
         }
+      } else {
+        noteHomeStoredScrollRestoreAttempt({
+          source: "shell",
+          targetY: 0,
+          feedKey: browseFeedCacheKey,
+          blocked: true,
+          applied: false,
+        });
       }
-      skipBrowseScrollRestoreRef.current = false;
+      if (!reloadInitActive) {
+        skipBrowseScrollRestoreRef.current = false;
+      }
     }
 
-    wasHomeTabActiveForScrollRef.current = nowActive;
+    wasHomeShellVisibleForScrollRef.current = nowVisible;
   }, [
-    isHomeTabActive,
+    isHomeShellVisible,
     browseFeedCacheKey,
     getSavedScrollPosition,
     saveScrollPosition,
   ]);
 
-  // Restore scroll on mount / browse-key change — never while search or hidden.
-  useEffect(() => {
-    if (homePostSearchActive || !isHomeTabActive) return;
-    if (skipBrowseScrollRestoreRef.current) {
+  // Restore scroll on mount / browse-key change — never while search or shell-hidden.
+  // Filter-to-top is applied here before paint so the new feed does not mount deep.
+  // Document reload init: storage restore stays suppressed across key hydration.
+  useLayoutEffect(() => {
+    if (homePostSearchActive || !isHomeShellVisible) return;
+    noteHomeBrowseFeedKeyChange(browseFeedCacheKey);
+    const generation = browseScrollRestoreGenRef.current;
+    const reloadInitActive = isHomeBrowseReloadScrollInitActive({
+      isDocumentReload: Boolean(homeDocumentIsReloadRef.current),
+      initComplete: homeReloadScrollInitCompleteRef.current,
+    });
+    const reloadPlan = planHomeBrowseReloadInitFeedKeyScroll({
+      reloadInitActive,
+    });
+    if (reloadPlan.blockStorageRestore) {
+      blockStoredMountRestoreOnceRef.current = true;
+    }
+
+    if (skipBrowseScrollRestoreRef.current || reloadPlan.pinCurrentKeyToTop) {
+      noteHomeStoredScrollRestoreAttempt({
+        source: "skip_top",
+        targetY: 0,
+        feedKey: browseFeedCacheKey,
+        applied: true,
+      });
+      noteHomeBrowseScrollTo({
+        source: "mount_skip_top",
+        targetY: 0,
+        feedKey: browseFeedCacheKey,
+      });
+      if (homeSearchScrollRef.current) {
+        homeSearchScrollRef.current.scrollTop = 0;
+      }
+      window.scrollTo({ top: 0, behavior: "auto" });
+      latestScrollRef.current = 0;
+      saveScrollPosition(browseFeedCacheKey, 0);
       skipBrowseScrollRestoreRef.current = false;
+      // Keep storage block for the whole reload-init window (N3b).
+      if (!reloadInitActive) {
+        blockStoredMountRestoreOnceRef.current = false;
+      }
       return;
     }
+    if (
+      !shouldRestoreHomeBrowseScrollFromStorageOnMount({
+        blockStoredRestore: blockStoredMountRestoreOnceRef.current,
+      })
+    ) {
+      noteHomeStoredScrollRestoreAttempt({
+        source: "mount",
+        targetY: getSavedScrollPosition(browseFeedCacheKey),
+        feedKey: browseFeedCacheKey,
+        blocked: true,
+        applied: false,
+      });
+      if (!reloadInitActive) {
+        blockStoredMountRestoreOnceRef.current = false;
+      }
+      return;
+    }
+    blockStoredMountRestoreOnceRef.current = false;
     const savedY = getSavedScrollPosition(browseFeedCacheKey);
+    noteHomeStoredScrollRestoreAttempt({
+      source: "mount",
+      targetY: savedY,
+      feedKey: browseFeedCacheKey,
+      blocked: false,
+      applied: savedY > 0,
+    });
     if (savedY > 0) {
       requestAnimationFrame(() => {
+        if (
+          isStaleHomeBrowseScrollRestore({
+            scheduledGeneration: generation,
+            currentGeneration: browseScrollRestoreGenRef.current,
+          }) ||
+          skipBrowseScrollRestoreRef.current ||
+          isHomeBrowseReloadScrollInitActive({
+            isDocumentReload: Boolean(homeDocumentIsReloadRef.current),
+            initComplete: homeReloadScrollInitCompleteRef.current,
+          })
+        ) {
+          noteHomeStoredScrollRestoreAttempt({
+            source: "mount",
+            targetY: savedY,
+            feedKey: browseFeedCacheKey,
+            blocked: true,
+            applied: false,
+          });
+          return;
+        }
+        noteHomeBrowseScrollTo({
+          source: "mount_stored_restore",
+          targetY: savedY,
+          feedKey: browseFeedCacheKey,
+        });
         const applied = applyHomeBrowseScrollRestore(savedY);
         if (applied >= 0) {
           latestScrollRef.current = applied;
@@ -1097,15 +1625,54 @@ export default function HomePage() {
     browseFeedCacheKey,
     getSavedScrollPosition,
     homePostSearchActive,
-    isHomeTabActive,
+    interestPrefsReady,
+    isHomeShellVisible,
+    saveScrollPosition,
   ]);
 
-  // Track scroll while Home browse is visible; ignore shared window scroll when hidden.
+  /**
+   * End reload scroll init once interest prefs are ready and Home browse is
+   * shell-visible (no timer). Runs after mount/key pin so the same layout pass
+   * cannot restore a deep stored Y. After release, warm tab-return / normal key
+   * restore use the usual paths; reload forcing does not resume.
+   */
+  useLayoutEffect(() => {
+    if (!homeDocumentIsReloadRef.current) return;
+    if (homeReloadScrollInitCompleteRef.current) return;
+    if (
+      !shouldCompleteHomeBrowseReloadScrollInit({
+        interestPrefsReady,
+        homeShellVisible: isHomeShellVisible,
+        homePostSearchActive,
+      })
+    ) {
+      return;
+    }
+    if (!homeReloadTopAppliedRef.current) return;
+    // Final pin for the settled key before releasing ownership.
+    latestScrollRef.current = 0;
+    saveScrollPosition(browseFeedCacheKey, 0);
+    if (homeSearchScrollRef.current) {
+      homeSearchScrollRef.current.scrollTop = 0;
+    }
+    window.scrollTo({ top: 0, behavior: "auto" });
+    homeReloadScrollInitCompleteRef.current = true;
+    blockStoredMountRestoreOnceRef.current = false;
+    skipBrowseScrollRestoreRef.current = false;
+  }, [
+    browseFeedCacheKey,
+    homePostSearchActive,
+    interestPrefsReady,
+    isHomeShellVisible,
+    saveScrollPosition,
+  ]);
+
+  // Track scroll while Home browse is shell-visible; ignore shared window scroll when hidden.
   useEffect(() => {
     const onScroll = () => {
       if (
         !shouldTrackHomeBrowseWindowScroll({
-          isHomeTabActive: isHomeTabActiveRef.current,
+          isHomeTabActive: isHomeShellVisibleRef.current,
           homePostSearchActive: homePostSearchActiveRef.current,
         })
       ) {
@@ -1118,7 +1685,7 @@ export default function HomePage() {
       window.removeEventListener("scroll", onScroll);
       if (
         shouldTrackHomeBrowseWindowScroll({
-          isHomeTabActive: isHomeTabActiveRef.current,
+          isHomeTabActive: isHomeShellVisibleRef.current,
           homePostSearchActive: homePostSearchActiveRef.current,
         })
       ) {
@@ -1145,6 +1712,7 @@ export default function HomePage() {
 
   useEffect(() => {
     if (!filtersOpen) setForceRevealHeader(false);
+    echoDebugNoteFilterOverlay(filtersOpen);
   }, [filtersOpen]);
 
   // Full-screen filters dismiss via header close / Escape / Android back (HomeFiltersOverlay).
@@ -1154,26 +1722,60 @@ export default function HomePage() {
   const handleFilterClick = useCallback(() => {
     if (homePostSearchActive && searchMode === "users") return;
     if (effectiveHomeTopHidden) {
+      echoDebugNoteFilterGesture({
+        phase: "open_intent",
+        reason: "force_open",
+        chromeHidden: true,
+      });
       setForceRevealHeader(true);
       setFiltersOpen(true);
-      // nudge the page up a bit so the fixed header is visible
+      // F1: instant nudge (no smooth) so header can snap fully visible with the overlay.
       window.scrollTo({
         top: Math.max(window.scrollY - (HEADER_HEIGHT + 8), 0),
-        behavior: "smooth",
+        behavior: "auto",
       });
-    } else {
-      setFiltersOpen((v) => !v);
+      return;
     }
-  }, [effectiveHomeTopHidden, homePostSearchActive, searchMode]);
+    // F4: explicit open/close (no functional toggle race with delayed click).
+    if (filtersOpen) {
+      clearHomeFiltersOpenGesture();
+      echoDebugNoteFilterGesture({
+        phase: "close_intent",
+        reason: "filters_control",
+      });
+      setFiltersOpen(false);
+    } else {
+      echoDebugNoteFilterGesture({
+        phase: "open_intent",
+        reason: "open",
+        chromeHidden: false,
+      });
+      setFiltersOpen(true);
+    }
+  }, [
+    effectiveHomeTopHidden,
+    filtersOpen,
+    homePostSearchActive,
+    searchMode,
+  ]);
 
   /** Home Tour: open filter UI only — never toggle chips / search / viewMode. */
   const onOpenTourFilters = useCallback(() => {
     if (homePostSearchActive && searchMode === "users") return;
+    echoDebugNoteFilterGesture({
+      phase: "open_intent",
+      reason: "programmatic",
+    });
     setForceRevealHeader(true);
     setFiltersOpen(true);
   }, [homePostSearchActive, searchMode]);
 
   const onCloseTourFilters = useCallback(() => {
+    clearHomeFiltersOpenGesture();
+    echoDebugNoteFilterGesture({
+      phase: "close_intent",
+      reason: "programmatic",
+    });
     setFiltersOpen(false);
   }, []);
 
@@ -1527,6 +2129,16 @@ export default function HomePage() {
     [loadVerticalHomePosts, browseFilterCtx]
   );
 
+  /** P0: abort hung browse RPC so ProgressiveFeed retries do not rejoin it. */
+  const cancelBrowsePostsInFlight = useCallback(
+    (offset: number, limit: number) => {
+      cancelPublicFeedOptimizedInFlight(
+        buildVerticalLoadFeedOptions(browseFilterCtx, { offset, limit })
+      );
+    },
+    [browseFilterCtx]
+  );
+
   const wrapTrueDefaultAllCycle = useCallback(
     async (limit: number) => {
       if (!isTrueDefaultAllVerticalFeed(browseFilterCtx)) return null;
@@ -1545,6 +2157,7 @@ export default function HomePage() {
         selectedTags: [],
         viewerProfileId: viewerProfileIdRef.current,
         friendsFilter: false,
+        ...interestFeedFields,
       });
 
       try {
@@ -1608,6 +2221,15 @@ export default function HomePage() {
     (offset: number, limit: number) =>
       loadVerticalHomePosts(searchFilterCtx, feedSearchQ, offset, limit),
     [loadVerticalHomePosts, searchFilterCtx, feedSearchQ]
+  );
+
+  const cancelSearchPostsInFlight = useCallback(
+    (offset: number, limit: number) => {
+      cancelPublicFeedOptimizedInFlight(
+        buildVerticalLoadFeedOptions(searchFilterCtx, { offset, limit })
+      );
+    },
+    [searchFilterCtx]
   );
 
   const getCachedHomePosts = useCallback((cacheKey: string) => {
@@ -1710,36 +2332,57 @@ export default function HomePage() {
 
       {searchMode === "posts" ? (
         <div className="w-full max-w-[640px] mx-auto px-[var(--gutter)] [&>div]:!mt-0">
-          <HomePostsSection
-            key={`home-posts-search-${searchFeedCacheKey}-e${homeRefreshEpoch}`}
-            suppressBrowseRails
-            viewMode={viewMode}
-            hasActiveFilters={hasActiveFilters}
-            tagFallbackItems={tagFallbackItems}
-            tagFallbackLoading={tagFallbackLoading}
-            showTagFallback={showTagFallback}
-            selectedTags={selectedTags}
-            isVisible={isHomeVisible}
-            tabId="home"
-            useProgressiveFeed={true}
-            loadItems={searchPostsLoadItems}
-            initialItems={searchVerticalWarmInitialItems}
-            getCachedItems={searchPostsGetCachedItems}
-            setCachedItems={searchPostsSetCachedItems}
-            feedOptions={buildVerticalFeedOptionsProp(searchFilterCtx)}
-            backgroundRevalidateOnMount
-            softRefreshEpoch={homeFeedSoftRefreshEpoch}
-            dateFilter={dateFilter}
-            customOccursOn={customOccursOn}
-            explicitContentFilters={explicitContentFilters}
-            onHomeFilterAction={applyHomeFilterAction}
-            onBackToFeed={clearAllHomeFilters}
-            searchQuery={search}
-            onSearchPostsEmptyActiveChange={handleSearchPostsEmptyActiveChange}
-            railLoadItems={railLoadItems}
-            railGetCachedItems={railGetCachedItems}
-            railSetCachedItems={railSetCachedItems}
-          />
+          {!interestPrefsReady ? (
+            <div
+              className="flex justify-center py-8"
+              role="status"
+              aria-live="polite"
+            >
+              {error ? (
+                <p className="px-4 text-center text-sm text-[var(--text)]/80">
+                  {error}
+                </p>
+              ) : (
+                <span
+                  className="inline-block h-7 w-7 rounded-full border-2 border-[#F7D047]/30 border-t-[#F7D047] animate-spin"
+                  aria-hidden
+                />
+              )}
+            </div>
+          ) : (
+            <HomePostsSection
+              key={`home-posts-search-${searchFeedCacheKey}-e${homeRefreshEpoch}`}
+              suppressBrowseRails
+              viewMode={viewMode}
+              hasActiveFilters={hasActiveFilters}
+              tagFallbackItems={tagFallbackItems}
+              tagFallbackLoading={tagFallbackLoading}
+              showTagFallback={showTagFallback}
+              selectedTags={selectedTags}
+              isVisible={isHomeVisible}
+              tabId="home"
+              useProgressiveFeed={true}
+              loadItems={searchPostsLoadItems}
+              cancelInFlightLoadItems={cancelSearchPostsInFlight}
+              initialItems={searchVerticalWarmInitialItems}
+              getCachedItems={searchPostsGetCachedItems}
+              setCachedItems={searchPostsSetCachedItems}
+              feedOptions={buildVerticalFeedOptionsProp(searchFilterCtx)}
+              backgroundRevalidateOnMount
+              enableMountedPrune
+              softRefreshEpoch={homeFeedSoftRefreshEpoch}
+              dateFilter={dateFilter}
+              customOccursOn={customOccursOn}
+              explicitContentFilters={explicitContentFilters}
+              onHomeFilterAction={applyHomeFilterAction}
+              onBackToFeed={clearAllHomeFilters}
+              searchQuery={search}
+              onSearchPostsEmptyActiveChange={handleSearchPostsEmptyActiveChange}
+              railLoadItems={railLoadItems}
+              railGetCachedItems={railGetCachedItems}
+              railSetCachedItems={railSetCachedItems}
+            />
+          )}
         </div>
       ) : null}
     </>
@@ -1804,6 +2447,12 @@ export default function HomePage() {
           onToggleFriends={handleToggleFriends}
           onClearAllFilters={clearAllHomeFilters}
           homeRefreshEpoch={homeRefreshEpoch}
+          selectedTags={selectedTags}
+          committedInterestPreferences={committedInterestPrefs}
+          onApplyTemporaryTags={handleApplyTemporaryTags}
+          onCommittedInterestPreferencesChange={
+            handleCommittedInterestPreferencesChange
+          }
         />
 
         {/* Browse stays mounted; search is an opaque overlay. */}
@@ -1837,65 +2486,92 @@ export default function HomePage() {
           ) : null}
 
           <div className="w-full max-w-[640px] mx-auto px-0">
-            <HomePostsSection
-              key={
-                browseIsTrueDefaultAll
-                  ? `home-posts-${browseFeedCacheKey}`
-                  : `home-posts-${browseFeedCacheKey}-e${homeRefreshEpoch}`
-              }
-              suppressBrowseRails={explicitContentFilters}
-              viewMode={viewMode}
-              hasActiveFilters={browseHasActiveFilters}
-              tagFallbackItems={tagFallbackItems}
-              tagFallbackLoading={tagFallbackLoading}
-              showTagFallback={showTagFallback}
-              selectedTags={selectedTags}
-              isVisible={isHomeVisible && !homePostSearchActive}
-              tabId="home"
-              useProgressiveFeed={true}
-              loadItems={browsePostsLoadItems}
-              initialItems={browseVerticalWarmInitialItemsStamped}
-              getCachedItems={browsePostsGetCachedItems}
-              setCachedItems={browsePostsSetCachedItems}
-              feedOptions={buildVerticalFeedOptionsProp(browseFilterCtx)}
-              backgroundRevalidateOnMount={!browseIsTrueDefaultAll}
-              skipOffsetZeroHeadReplace={browseIsTrueDefaultAll}
-              continuousCycling={browseIsTrueDefaultAll}
-              onCycleWrap={
-                browseIsTrueDefaultAll ? wrapTrueDefaultAllCycle : undefined
-              }
-              listReplaceRevision={
-                browseIsTrueDefaultAll ? homeListReplaceRevision : 0
-              }
-              listReplaceItems={
-                browseIsTrueDefaultAll
-                  ? homeListReplaceItems ?? undefined
-                  : undefined
-              }
-              listReplaceBackendOffset={
-                browseIsTrueDefaultAll
-                  ? homeListReplaceBackendOffset
-                  : undefined
-              }
-              listReplaceCount={
-                browseIsTrueDefaultAll ? homeListReplaceCount : undefined
-              }
-              listReplaceCountIsAuthoritative={
-                browseIsTrueDefaultAll
-                  ? homeListReplaceCountIsAuthoritative
-                  : undefined
-              }
-              softRefreshEpoch={homeFeedSoftRefreshEpoch}
-              homeRecoveryEpoch={homePostSearchActive ? 0 : homeRecoveryEpoch}
-              dateFilter={dateFilter}
-              customOccursOn={customOccursOn}
-              explicitContentFilters={explicitContentFilters}
-              onHomeFilterAction={applyHomeFilterAction}
-              onBackToFeed={clearAllHomeFilters}
-              railLoadItems={railLoadItems}
-              railGetCachedItems={railGetCachedItems}
-              railSetCachedItems={railSetCachedItems}
-            />
+            {!interestPrefsReady ? (
+              <div
+                className="flex justify-center py-10"
+                role="status"
+                aria-live="polite"
+                aria-label={
+                  error
+                    ? "Interest preferences failed to load"
+                    : "Loading interest preferences"
+                }
+              >
+                {error ? (
+                  <p className="px-4 text-center text-sm text-[var(--text)]/80">
+                    {error}
+                  </p>
+                ) : (
+                  <span
+                    className="inline-block h-7 w-7 rounded-full border-2 border-[#F7D047]/30 border-t-[#F7D047] animate-spin"
+                    aria-hidden
+                  />
+                )}
+              </div>
+            ) : (
+              <HomePostsSection
+                key={
+                  browseIsTrueDefaultAll
+                    ? `home-posts-${browseFeedCacheKey}`
+                    : `home-posts-${browseFeedCacheKey}-e${homeRefreshEpoch}`
+                }
+                suppressBrowseRails={explicitContentFilters}
+                viewMode={viewMode}
+                hasActiveFilters={browseHasActiveFilters}
+                tagFallbackItems={tagFallbackItems}
+                tagFallbackLoading={tagFallbackLoading}
+                showTagFallback={showTagFallback}
+                selectedTags={selectedTags}
+                isVisible={isHomeVisible && !homePostSearchActive}
+                tabId="home"
+                useProgressiveFeed={true}
+                loadItems={browsePostsLoadItems}
+                cancelInFlightLoadItems={cancelBrowsePostsInFlight}
+                initialItems={browseVerticalWarmInitialItemsStamped}
+                getCachedItems={browsePostsGetCachedItems}
+                setCachedItems={browsePostsSetCachedItems}
+                feedOptions={buildVerticalFeedOptionsProp(browseFilterCtx)}
+                backgroundRevalidateOnMount={!browseIsTrueDefaultAll}
+                skipOffsetZeroHeadReplace={browseIsTrueDefaultAll}
+                continuousCycling={browseIsTrueDefaultAll}
+                // P3B: bound DOM for filtered browse too; cycle wrap stays default-All only.
+                enableMountedPrune
+                onCycleWrap={
+                  browseIsTrueDefaultAll ? wrapTrueDefaultAllCycle : undefined
+                }
+                listReplaceRevision={
+                  browseIsTrueDefaultAll ? homeListReplaceRevision : 0
+                }
+                listReplaceItems={
+                  browseIsTrueDefaultAll
+                    ? homeListReplaceItems ?? undefined
+                    : undefined
+                }
+                listReplaceBackendOffset={
+                  browseIsTrueDefaultAll
+                    ? homeListReplaceBackendOffset
+                    : undefined
+                }
+                listReplaceCount={
+                  browseIsTrueDefaultAll ? homeListReplaceCount : undefined
+                }
+                listReplaceCountIsAuthoritative={
+                  browseIsTrueDefaultAll
+                    ? homeListReplaceCountIsAuthoritative
+                    : undefined
+                }
+                softRefreshEpoch={homeFeedSoftRefreshEpoch}
+                homeRecoveryEpoch={homePostSearchActive ? 0 : homeRecoveryEpoch}
+                dateFilter={dateFilter}
+                customOccursOn={customOccursOn}
+                explicitContentFilters={explicitContentFilters}
+                onHomeFilterAction={applyHomeFilterAction}
+                onBackToFeed={clearAllHomeFilters}
+                railLoadItems={railLoadItems}
+                railGetCachedItems={railGetCachedItems}
+                railSetCachedItems={railSetCachedItems}
+              />
+            )}
           </div>
         </div>
 
@@ -1928,3 +2604,5 @@ export default function HomePage() {
     </>
   );
 }
+
+export default React.memo(HomePage);

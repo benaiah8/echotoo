@@ -5,6 +5,8 @@ import { supabase } from "../lib/supabaseClient";
 import { dbg, dumpAuthEnv, summarizeAuthUrl } from "../lib/authDebug";
 import { isNativeApp } from "../lib/storage/utils/capacitorDetection";
 import { persistProviderProfileDefaultsAfterSignIn } from "../lib/persistProviderProfileDefaults";
+import { resolveAuthFinishPath } from "../lib/authContentReturnPath";
+import { appHomePath } from "../lib/webAppRouting";
 
 /** Native WebView: `setSession` sometimes resolves before the session is readable via `getSession`. */
 async function authCallbackPollObservableSession(
@@ -60,15 +62,21 @@ export default function AuthCallback() {
       return id;
     };
 
-    const finish = (path = "/", reason = "unspecified") => {
+    const finish = (
+      fallbackPath = appHomePath(),
+      reason = "unspecified"
+    ) => {
+      // Shared hangout/experience return (sessionStorage); else existing default.
+      const path = resolveAuthFinishPath(fallbackPath);
       dbg("AuthCallback:finish", {
         path,
+        fallbackPath,
         reason,
         skippedAlreadyFinished: finished,
         cancelled,
       });
       if (cancelled || finished) return;
-      window.history.replaceState({}, "", "/"); // clean address bar
+      window.history.replaceState({}, "", path); // clean OAuth params; keep return dest
       finished = true;
       nav(path, { replace: true });
     };
@@ -103,7 +111,7 @@ export default function AuthCallback() {
           ...summarizeAuthUrl(window.location.href),
         });
         if (!cancelled) setError(errorMsg);
-        schedule(() => finish("/", "provider_error_delayed"), 3000);
+        schedule(() => finish(appHomePath(), "provider_error_delayed"), 3000);
         return;
       }
 
@@ -119,7 +127,7 @@ export default function AuthCallback() {
         await persistProviderProfileDefaultsAfterSignIn(s0.session.user);
         if (cancelled) return;
         void closeNativeOAuthBrowserBackup();
-        return finish("/", "session_already_present");
+        return finish(appHomePath(), "session_already_present");
       }
 
       // 2a) Capacitor implicit flow: tokens in hash (access_token, refresh_token)
@@ -152,7 +160,7 @@ export default function AuthCallback() {
               await persistProviderProfileDefaultsAfterSignIn(data.session.user);
               if (cancelled) return;
               void closeNativeOAuthBrowserBackup();
-              return finish("/", "hash_session_success");
+              return finish(appHomePath(), "hash_session_success");
             }
             // No error but session not in payload yet (seen on Android) — observe via getSession.
             if (
@@ -175,7 +183,7 @@ export default function AuthCallback() {
                 }
                 if (cancelled) return;
                 void closeNativeOAuthBrowserBackup();
-                return finish("/", "hash_poll_success");
+                return finish(appHomePath(), "hash_poll_success");
               }
             }
             if (error) {
@@ -184,7 +192,7 @@ export default function AuthCallback() {
                 error.message
               );
               if (!cancelled) setError(`Sign-in error: ${error.message}`);
-              schedule(() => finish("/", "hash_setSession_error"), 5000);
+              schedule(() => finish(appHomePath(), "hash_setSession_error"), 5000);
               return;
             }
           } catch (e: unknown) {
@@ -194,7 +202,7 @@ export default function AuthCallback() {
             );
             const msg = e instanceof Error ? e.message : "Unknown error";
             if (!cancelled) setError(`Sign-in error: ${msg}`);
-            schedule(() => finish("/", "hash_setSession_exception"), 3000);
+            schedule(() => finish(appHomePath(), "hash_setSession_exception"), 3000);
             return;
           }
         }
@@ -229,7 +237,7 @@ export default function AuthCallback() {
             await persistProviderProfileDefaultsAfterSignIn(data.session.user);
             if (cancelled) return;
             void closeNativeOAuthBrowserBackup();
-            return finish("/", "exchange_success");
+            return finish(appHomePath(), "exchange_success");
           }
           if (error) {
             const suggestedRedirect = `${window.location.origin}/auth/callback`;
@@ -257,7 +265,7 @@ export default function AuthCallback() {
                 `Sign-in error: ${error.message}. Check console for redirect URL to add to Supabase.`
               );
             }
-            schedule(() => finish("/", "exchange_error_delayed"), 5000);
+            schedule(() => finish(appHomePath(), "exchange_error_delayed"), 5000);
             return;
           }
         } catch (e: unknown) {
@@ -267,7 +275,7 @@ export default function AuthCallback() {
           );
           const msg = e instanceof Error ? e.message : "Unknown error";
           if (!cancelled) setError(`Sign-in error: ${msg}`);
-          schedule(() => finish("/", "exchange_exception_delayed"), 3000);
+          schedule(() => finish(appHomePath(), "exchange_exception_delayed"), 3000);
           return;
         }
       }
@@ -287,7 +295,7 @@ export default function AuthCallback() {
           ).finally(() => {
             if (cancelled) return;
             void closeNativeOAuthBrowserBackup();
-            finish("/", "onAuthStateChange_session");
+            finish(appHomePath(), "onAuthStateChange_session");
           });
         }
       });
@@ -303,7 +311,7 @@ export default function AuthCallback() {
         if (!cancelled) {
           setError("Sign-in is taking longer than expected. Redirecting...");
         }
-        schedule(() => finish("/", "timeout_fallback_delayed"), 2000);
+        schedule(() => finish(appHomePath(), "timeout_fallback_delayed"), 2000);
       }, 5000);
     };
 

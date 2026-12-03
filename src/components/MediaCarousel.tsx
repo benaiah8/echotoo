@@ -1,11 +1,22 @@
 // Optimized media carousel: Swiper inline carousel, fullscreen lightbox with thumbnails
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { Swiper, SwiperSlide } from "swiper/react";
 import { Autoplay } from "swiper/modules";
 import type { Swiper as SwiperType } from "swiper";
 import "swiper/swiper.css";
 import { imgUrlPublic } from "../lib/img";
 import {
+  isPublishedListVideoHostEligibleForMedia,
+  isPublishedVideoObscuredByOverlay,
+  subscribePublishedListVideoHostRegistration,
+  subscribePublishedVideoObscuringOverlay,
   usePublishedMultiMediaFrame,
   type PublishedMediaItem,
   type PublishedMultiMediaFramePolicy,
@@ -35,6 +46,12 @@ type Props = {
    * Default true for detail/modal carousels that omit this prop.
    */
   hostVisible?: boolean;
+  /**
+   * Stable list host id (Phase A.2). When set, autoplay/IO also require that host
+   * to be registered — works without Post rememo on visibility flips.
+   * Omit for Detail/Create (fail-open).
+   */
+  listVideoHostId?: string | null;
   /**
    * Optional controlled slide (`images` index). Finalize media manager only.
    * Omit everywhere else — feed/detail stay uncontrolled.
@@ -70,6 +87,7 @@ export default function MediaCarousel({
   interactiveDots = true,
   showDots = true,
   hostVisible = true,
+  listVideoHostId = null,
   activeIndex,
   onActiveIndexChange,
   framePolicy = "default",
@@ -79,6 +97,17 @@ export default function MediaCarousel({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [index, setIndex] = useState(0);
   const [failedImages, setFailedImages] = useState<Set<number>>(new Set());
+
+  const hostEligible = useSyncExternalStore(
+    subscribePublishedListVideoHostRegistration,
+    () => isPublishedListVideoHostEligibleForMedia(listVideoHostId),
+    () => true,
+  );
+  const obscuredByOverlay = useSyncExternalStore(
+    subscribePublishedVideoObscuringOverlay,
+    isPublishedVideoObscuredByOverlay,
+    () => false,
+  );
 
   const handleImageError = (originalIndex: number) => {
     console.warn(
@@ -258,7 +287,12 @@ export default function MediaCarousel({
   }, [swiperInstanceKey]);
 
   const allowPlayback =
-    shouldAutoplay && hostVisible && docVisible && inViewport;
+    shouldAutoplay &&
+    hostVisible &&
+    hostEligible &&
+    !obscuredByOverlay &&
+    docVisible &&
+    inViewport;
 
   useEffect(() => {
     if (!shouldAutoplay || !swiperReady) return;
@@ -268,8 +302,21 @@ export default function MediaCarousel({
     else swiper.autoplay.stop();
   }, [allowPlayback, shouldAutoplay, swiperReady, swiperInstanceKey]);
 
+  // Autoplay viewport IO only while the list host is eligible (registered +
+  // hostVisible) and no obscuring overlay covers the feed. Clear inViewport on
+  // tear-down so reactivation waits for a fresh IO/rAF measure.
   useEffect(() => {
-    if (!shouldAutoplay || !containerRef.current || !swiperReady) return;
+    if (
+      !hostVisible ||
+      !hostEligible ||
+      obscuredByOverlay ||
+      !shouldAutoplay ||
+      !containerRef.current ||
+      !swiperReady
+    ) {
+      setInViewport(false);
+      return;
+    }
     const el = containerRef.current;
 
     const syncFromRect = () => {
@@ -288,8 +335,18 @@ export default function MediaCarousel({
     observer.observe(el);
     requestAnimationFrame(syncFromRect);
 
-    return () => observer.disconnect();
-  }, [shouldAutoplay, swiperReady, swiperInstanceKey]);
+    return () => {
+      observer.disconnect();
+      setInViewport(false);
+    };
+  }, [
+    hostVisible,
+    hostEligible,
+    obscuredByOverlay,
+    shouldAutoplay,
+    swiperReady,
+    swiperInstanceKey,
+  ]);
 
   const nonAutoplayRewind = !shouldAutoplay && multiSlide;
 

@@ -67,8 +67,10 @@ describe("leave_pair_up + Discover window migration", () => {
 
     const hook = read("src/hooks/usePairUpCandidates.ts");
     const hardFnAt = hook.indexOf("const hardRefresh = useCallback");
+    const hardFnEnd = hook.indexOf("const loadMore = useCallback", hardFnAt);
     expect(hardFnAt).toBeGreaterThanOrEqual(0);
-    const hardFn = hook.slice(hardFnAt, hardFnAt + 5500);
+    expect(hardFnEnd).toBeGreaterThan(hardFnAt);
+    const hardFn = hook.slice(hardFnAt, hardFnEnd);
     expect(hardFn).toContain("clearDiscoverCommentRetention()");
     expect(hardFn).toContain("uniqueByOpportunityId");
     expect(hardFn).toContain("shouldFetchDiscoverHardRefreshBoostPage");

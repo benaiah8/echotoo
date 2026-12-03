@@ -61,6 +61,27 @@ export type DmPushInput = {
   groupName?: string;
 };
 
+export const DUO_COMMENT_PUSH_PREVIEW_MAX = 200;
+
+/**
+ * Tray text for a Duo comment the recipient is already allowed to read.
+ * Returns null unless the stored message is a Duo shared_post, so callers
+ * keep the existing outbox text. Does not inspect notification copy.
+ */
+export function duoCommentPushPreview(input: {
+  messageKind: string | null | undefined;
+  origin: string | null | undefined;
+  note: string | null | undefined;
+}): string | null {
+  if ((input.messageKind ?? "").trim() !== "shared_post") return null;
+  if ((input.origin ?? "").trim() !== "duo") return null;
+  const note = (input.note ?? "").trim().replace(/\s+/g, " ");
+  if (!note) return null;
+  const chars = Array.from(note);
+  if (chars.length <= DUO_COMMENT_PUSH_PREVIEW_MAX) return note;
+  return chars.slice(0, DUO_COMMENT_PUSH_PREVIEW_MAX).join("");
+}
+
 export function buildDmFcmPayload(input: DmPushInput): FcmDataPayload {
   const preview = trim(input.body, 200) ?? "New message";
   const senderName = trim(input.senderName);

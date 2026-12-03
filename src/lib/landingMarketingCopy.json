@@ -1,0 +1,153 @@
+{
+  "brand": "EchoToo",
+  "h1": "Find people. Make plans. Go out.",
+  "heroSupport": "Discover what's happening, find people to go with, and turn online discovery into real-world plans — friends, activity partners, groups, and social outings that actually happen.",
+  "aboutHeading": "About & vision",
+  "aboutBody": "EchoToo helps people spend less time endlessly scrolling and more time meeting people, building connections, and experiencing life together. Think of it as a social-discovery companion for going out and having fun — discovering activities, finding company, and making plans that leave the screen.",
+  "howHeading": "How EchoToo works",
+  "howSupport": "Four simple steps from discovery to showing up in real life.",
+  "featuresHeading": "Features built for going out",
+  "featuresSupport": "Grounded tools for discovery, company, plans, and conversation — Events for what’s happening, Posts for what’s worth sharing.",
+  "audiencesHeading": "Who EchoToo is for",
+  "audiencesSupport": "Inclusive, welcoming spaces for people who want company for real life — not another endless feed.",
+  "faqHeading": "Frequently asked questions",
+  "downloadHeading": "Get EchoToo",
+  "downloadSupport": "Download for iPhone or Android, or open the interactive web app right away.",
+  "openWebAppLabel": "Open Web App",
+  "nav": [
+    { "href": "#features", "label": "Features" },
+    { "href": "#how-it-works", "label": "How It Works" },
+    { "href": "#about", "label": "About" },
+    { "href": "#download", "label": "Download" },
+    { "href": "#contact", "label": "Contact" }
+  ],
+  "steps": [
+    {
+      "step": "1",
+      "title": "Discover what's happening",
+      "body": "Browse Events and Posts near you — meetups, invites, places worth sharing, and ideas for going out."
+    },
+    {
+      "step": "2",
+      "title": "Find people to go with",
+      "body": "Use Duo, Group Up, and Open Plans to find company for activities, join groups, or invite someone along."
+    },
+    {
+      "step": "3",
+      "title": "Connect and make plans",
+      "body": "Message, comment, and coordinate so plans move from 'maybe' to a real time and place."
+    },
+    {
+      "step": "4",
+      "title": "Show up and enjoy",
+      "body": "Spend less time endlessly scrolling — and more time meeting people and experiencing life together."
+    }
+  ],
+  "features": [
+    {
+      "id": "discover",
+      "title": "Discover",
+      "body": "A home feed built for going out — explore what's around you and find plans worth showing up for."
+    },
+    {
+      "id": "duo",
+      "title": "Duo / Pair Up",
+      "body": "Find someone to do something with — activity partners and one-to-one connections for real outings."
+    },
+    {
+      "id": "group-up",
+      "title": "Group Up",
+      "body": "Join or create small groups around shared interests and plans, then request to take part."
+    },
+    {
+      "id": "open-plans",
+      "title": "Open Plans",
+      "body": "Have an idea but need company? Open Plans help you find people ready to join what you're doing."
+    },
+    {
+      "id": "events",
+      "title": "Events",
+      "body": "See what's happening — meetups with friends, invites you can accept, and plans you can drop into or share."
+    },
+    {
+      "id": "posts",
+      "title": "Posts",
+      "body": "Share places you like, recommendations, things you did, and multi-stop ideas worth experiencing."
+    },
+    {
+      "id": "messaging",
+      "title": "Comments & messaging",
+      "body": "Talk through the details in comments and messages so plans stay clear before you head out."
+    }
+  ],
+  "audiences": [
+    "New to a city and looking for people to meet",
+    "Wanting to make friends through shared activities",
+    "Looking for activity partners for hobbies and outings",
+    "Open to social outings that could lead to dating, naturally",
+    "Eager to join local groups and communities",
+    "Have an event or plan but need someone to go with"
+  ],
+  "faq": [
+    {
+      "q": "What is EchoToo?",
+      "a": "EchoToo is a social-discovery app for finding people, making plans, and going out — built around Events, Posts, Duo, Group Up, Open Plans, and messaging."
+    },
+    {
+      "q": "How do I meet new people using EchoToo?",
+      "a": "Discover what's happening near you, connect through Duo or Group Up, join Open Plans, and message to coordinate. The goal is real-world plans — not endless scrolling."
+    },
+    {
+      "q": "Can I find someone to attend events with?",
+      "a": "Yes. Duo, Group Up, and Open Plans are designed to help you find company for activities and events, then make a concrete plan together."
+    },
+    {
+      "q": "What is Duo?",
+      "a": "Duo (Pair Up) helps you find someone to do something with — a one-to-one way to meet activity partners and make plans to go out."
+    },
+    {
+      "q": "How does Group Up work?",
+      "a": "Group Up lets you browse and request to join small groups organized around shared interests and plans, so you can take part with others."
+    },
+    {
+      "q": "What are Open Plans?",
+      "a": "Open Plans are for when you have something in mind and want company. Others can discover the plan and connect if they're interested in joining."
+    },
+    {
+      "q": "Is EchoToo a dating app?",
+      "a": "No. EchoToo is not exclusively a dating app and does not claim automated romantic matchmaking. People use it to make friends, find activity partners, join groups, and enjoy social outings — including connections that may become romantic naturally."
+    },
+    {
+      "q": "Can I use EchoToo in a browser?",
+      "a": "Yes. You can open the interactive web app from this site, or download EchoToo for iPhone and Android from the official store listings."
+    },
+    {
+      "q": "Where can I download it?",
+      "a": "Download EchoToo from the App Store and Google Play using the official links on this page, or open the web app directly."
+    }
+  ],
+  "store": {
+    "appStoreUrl": "https://apps.apple.com/app/id6764676789",
+    "playStoreUrl": "https://play.google.com/store/apps/details?id=com.echotoo.app",
+    "appStoreLabel": "App Store",
+    "playStoreLabel": "Google Play"
+  },
+  "social": [
+    {
+      "href": "https://www.instagram.com/echotoo_app/",
+      "label": "Instagram"
+    },
+    {
+      "href": "https://www.tiktok.com/@echotoo_app",
+      "label": "TikTok"
+    }
+  ],
+  "seo": {
+    "title": "EchoToo — Meet New People, Find Events & Make Plans",
+    "description": "Meet new people, discover local events, find someone to go with, and make real-world plans. Explore Duo, Group Up and Open Plans with EchoToo.",
+    "canonical": "https://www.echotoo.com/",
+    "siteName": "EchoToo",
+    "image": "https://www.echotoo.com/icons/icon-512.png",
+    "robots": "index,follow"
+  }
+}

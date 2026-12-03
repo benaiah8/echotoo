@@ -141,6 +141,10 @@ describe("Groups primary-scope transition parity", () => {
     const transition = read("pages/people/PeopleDuoModeTransition.tsx");
     expect(transition).toContain("PeoplePrimaryScope");
     expect(transition).toContain("data-people-primary-scope-transition");
+    expect(transition).toContain("key={visualScope}");
+    expect(transition).not.toContain('phase === "in" ? "in" : "show"');
+    expect(transition).toContain('transform: "none"');
+    expect(transition).toContain('motionActive ? "will-change-transform" : ""');
   });
 
   it("7–9: Group session state owned by overlay; browseTab key only on Groups body", () => {
@@ -151,19 +155,18 @@ describe("Groups primary-scope transition parity", () => {
     expect(overlay).toContain("toggleGroupsYoursBrowse");
     // Primary destination does not change on Yours toggle.
     expect(overlay).toContain("selectGroupsMode");
-    expect(overlay).toContain("toggleGroupsYoursBrowse()");
+    expect(overlay).toContain("refreshActiveMainTabRef.current()");
+    expect(overlay).not.toContain("toggleGroupsYoursBrowse()");
   });
 
   it("10–14: Duo/Discover/Plans path + cards/media/actions/pagination untouched", () => {
     expect(duoModeTransitionDirection("my_plans", "discover")).toBe(1);
     expect(duoModeTransitionDirection("discover", "open_plans")).toBe(1);
 
-    const media = read(
-      "components/people/PeopleGroupPublishedMediaSurface.tsx",
-    );
-    expect(media).toContain("data-people-group-published-media");
-
     const body = read("pages/people/GroupUpDeckBody.tsx");
+    expect(body).toContain("PeopleGroupUpFeedCard");
+    expect(body).not.toContain("PeopleGroupPublishedMediaSurface");
+
     expect(body).toContain("requestGroupUp");
     expect(body).toContain("groupUpRowMatchesBrowseTab");
     expect(body).not.toContain("pageSize");

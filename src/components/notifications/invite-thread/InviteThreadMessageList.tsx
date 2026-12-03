@@ -64,6 +64,7 @@ function InviteNoteBubbleRow({
               <Avatar
                 variant="default"
                 url={senderAvatarUrl}
+                echoPreset={senderPreview?.echo_preset}
                 name={senderName}
                 size={30}
                 tightLineBox
@@ -228,6 +229,7 @@ export default function InviteThreadMessageList({
                       <Avatar
                         variant="default"
                         url={senderAvatarUrl}
+                        echoPreset={senderPreview?.echo_preset}
                         name={senderName}
                         size={30}
                         tightLineBox

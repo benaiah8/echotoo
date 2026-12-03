@@ -39,6 +39,7 @@ vi.mock("../showGroupUpRequestToast", () => ({
 import { requestGroupUp } from "../../api/services/groupUp";
 import {
   __resetGroupUpSourceListCacheForTests,
+  getGroupUpSourceListEntry,
   setGroupUpSourceListPage,
 } from "../groupUpSourceListCache";
 import type { SourceGroupRow } from "../social/sourceGroupTypes";
@@ -273,16 +274,25 @@ describe("Source Group Request flights account safety", () => {
   });
 
   it("13: optimistic pending still applied on request", async () => {
-    requestGroupUpMock.mockResolvedValue({
-      id: "r1",
-      status: "pending",
-    } as never);
+    let resolveReq!: (v: { id: string; status: string }) => void;
+    requestGroupUpMock.mockReturnValue(
+      new Promise((r) => {
+        resolveReq = r;
+      }) as never
+    );
     __applySourceGroupRequestAuthForTests("u-a");
-    await runSourceGroupRequest({
+    const pending = runSourceGroupRequest({
       sourcePostId: "src-1",
       row: makeRow("o1"),
     });
-    expect(requestGroupUpMock).toHaveBeenCalledWith("o1");
+    expect(getGroupUpSourceListEntry("src-1")?.rows[0].viewer_state).toBe(
+      "pending"
+    );
+    expect(getGroupUpSourceListEntry("src-1")?.rows[0].request_id).toBeNull();
+    expect(requestGroupUpMock).toHaveBeenCalledWith("o1", undefined);
+    resolveReq({ id: "r1", status: "pending" });
+    await pending;
+    expect(getGroupUpSourceListEntry("src-1")?.rows[0].request_id).toBe("r1");
   });
 });
 

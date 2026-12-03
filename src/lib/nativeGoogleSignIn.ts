@@ -1,5 +1,8 @@
 import { SocialLogin } from "@capgo/capacitor-social-login";
-import { logGoogleAuth } from "./googleAuthCaptureDiag";
+import {
+  extractGoogleAuthSafeErrorFields,
+  logGoogleAuth,
+} from "./googleAuthCaptureDiag";
 import { isAndroid, isIOS, isNativeApp } from "./storage/utils/capacitorDetection";
 
 let initializePromise: Promise<void> | null = null;
@@ -40,7 +43,30 @@ async function ensureGoogleSignInInitialized(): Promise<void> {
       google.iOSServerClientId = webClientId;
     }
 
-    initializePromise = SocialLogin.initialize({ google });
+    if (isIOS()) {
+      logGoogleAuth("init_started", { platform: "ios" });
+    }
+    const pending = SocialLogin.initialize({ google }).then(
+      () => {
+        if (isIOS()) {
+          logGoogleAuth("init_completed", { platform: "ios", ok: true });
+        }
+      },
+      (err: unknown) => {
+        // iOS only: a failed init must not stick for the process lifetime.
+        // Android keeps the rejected promise, matching the previous behavior.
+        if (isIOS()) {
+          initializePromise = null;
+          logGoogleAuth("init_failed", {
+            platform: "ios",
+            ok: false,
+            ...extractGoogleAuthSafeErrorFields(err, false),
+          });
+        }
+        throw err;
+      },
+    );
+    initializePromise = pending;
   }
   await initializePromise;
 }

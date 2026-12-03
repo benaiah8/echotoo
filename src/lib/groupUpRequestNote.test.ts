@@ -273,6 +273,35 @@ describe("Group Up request note composer", () => {
     expect(html).not.toContain("display_name");
   });
 
+  it("matches Discover preventScroll focus for textarea and label taps", () => {
+    const src = readFileSync(
+      resolve(__dirname, "../components/people/GroupUpRequestNoteComposer.tsx"),
+      "utf8"
+    );
+    const discover = readFileSync(
+      resolve(
+        __dirname,
+        "../components/people/PeopleCommentComposerOverlay.tsx"
+      ),
+      "utf8"
+    );
+    expect(src).toContain("focus({ preventScroll: true })");
+    expect(src).toContain("handleTextareaPointerDown");
+    expect(src).toContain("handleLabelPointerDown");
+    expect(src).toContain("document.activeElement === el");
+    expect(src).toContain("e.preventDefault()");
+    expect(src).toContain('htmlFor="group-up-request-note-input"');
+    expect(src).toContain("onPointerDown={handleLabelPointerDown}");
+    expect(src).toContain("onPointerDown={handleTextareaPointerDown}");
+    expect(src).toContain("closeBlocked = busy || exitHold");
+    expect(src).toContain("if (closeBlocked) return");
+    expect(src).toContain("GROUP_UP_REQUEST_NOTE_MAX");
+    expect(src).toContain("liftWithKeyboard");
+    // Discover remains the reference implementation and is untouched by this fix.
+    expect(discover).toContain("focus({ preventScroll: true })");
+    expect(discover).toContain("handleTextareaPointerDown");
+  });
+
   it("submits one trimmed note and keeps the draft after a failure", async () => {
     const flight = { current: false };
     const calls: string[] = [];

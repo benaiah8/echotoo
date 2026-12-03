@@ -13,6 +13,17 @@ import {
   isIOS,
   isNativeApp,
 } from "./lib/storage/utils/capacitorDetection";
+import { registerEchoPhotoNormalizeDiagnostic } from "./lib/devEchoPhotoNormalize";
+import {
+  installEchoFeedDebug,
+  sanitizeEchoDebugKey,
+  setEchoFeedRpcDebugProvider,
+  setEchoRequestDebugProvider,
+} from "./lib/echoFeedDebug";
+import "./lib/homeBrowseScrollReloadDebug";
+import "./lib/people/discoverLoadPresentationDebug";
+import { requestManager } from "./lib/requestManager";
+import { getFeedRpcInFlightDebugKeys } from "./api/queries/getPublicFeed";
 
 function applyNativeIOSViewportLock() {
   if (!isNativeApp() || !isIOS()) return;
@@ -26,6 +37,45 @@ function applyNativeIOSViewportLock() {
 }
 
 applyNativeIOSViewportLock();
+registerEchoPhotoNormalizeDiagnostic();
+
+if (import.meta.env.DEV) {
+  setEchoRequestDebugProvider(() => {
+    const snap = requestManager.getDebugSnapshot();
+    const sanitizeEntry = (e: {
+      key: string;
+      priority: string;
+      status: string;
+      queuedAt: number | null;
+      startedAt: number | null;
+      endedAt: number | null;
+      queueWaitMs: number | null;
+      executionMs: number | null;
+      sharedHits: number;
+      errorName?: string;
+    }) => ({
+      ...e,
+      key: sanitizeEchoDebugKey(e.key),
+    });
+    return {
+      executingCount: snap.executingCount,
+      maxConcurrent: snap.maxConcurrent,
+      pendingCount: snap.pendingCount,
+      queued: {
+        high: snap.queuedHigh,
+        medium: snap.queuedMedium,
+        low: snap.queuedLow,
+      },
+      executingKeys: snap.executingKeys.map(sanitizeEchoDebugKey),
+      pendingKeys: snap.pendingKeys.map(sanitizeEchoDebugKey),
+      queuedKeys: snap.queuedKeys.map(sanitizeEchoDebugKey),
+      active: snap.active.map(sanitizeEntry),
+      recent: snap.recent.map(sanitizeEntry),
+    };
+  });
+  setEchoFeedRpcDebugProvider(() => getFeedRpcInFlightDebugKeys());
+  installEchoFeedDebug();
+}
 
 // Initialize storage manager before app starts
 initializeDefaultStorage();

@@ -200,6 +200,7 @@ export default function LikeNotificationGroup({
                           <Avatar
                             variant="default"
                             url={notification.actor?.avatar_url || undefined}
+                            echoPreset={notification.actor?.echo_preset}
                             name={
                               notification.actor?.display_name ||
                               notification.actor?.username ||

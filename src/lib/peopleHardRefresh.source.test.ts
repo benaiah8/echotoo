@@ -64,7 +64,9 @@ describe("People hard refresh", () => {
     const hook = read("hooks/usePairUpCandidates.ts");
     expect(hook).toContain("const hardRefresh = useCallback");
     const hardAt = hook.indexOf("const hardRefresh = useCallback");
-    const hardFn = hook.slice(hardAt, hardAt + 5500);
+    const hardEnd = hook.indexOf("const loadMore = useCallback", hardAt);
+    expect(hardEnd).toBeGreaterThan(hardAt);
+    const hardFn = hook.slice(hardAt, hardEnd);
     expect(hardFn).toContain("uniqueByOpportunityId(");
     expect(hardFn).toContain("accumulated");
     expect(hardFn).toContain("force: true");
@@ -239,7 +241,11 @@ describe("People hard refresh", () => {
 
   it("19–24: PTR reuse + gesture safety source contracts", () => {
     const overlay = read("pages/people/MatchDeckOverlay.tsx");
-    expect(overlay).toContain("useHomePullToRefresh");
+    expect(overlay).toContain("PeoplePullRefreshIndicator");
+    expect(overlay).not.toContain("useHomePullToRefresh");
+    expect(read("components/people/PeoplePullRefreshIndicator.tsx")).toContain(
+      "useHomePullToRefresh"
+    );
     expect(overlay).toContain("data-people-ptr-surface");
     expect(overlay).toContain("peopleTabsCovered");
     expect(overlay).toContain("acquirePullToRefreshBlock");

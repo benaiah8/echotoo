@@ -1,6 +1,6 @@
 /**
  * Create Finalize canvas — committed hashtags below Date/Location meta.
- * Display-only chips; tap opens the existing Tags sheet (no per-chip remove).
+ * Display-only chips (tag editing is publish-time Add Discovery Tags only).
  */
 import { formatHashtagForDisplay } from "../../lib/createFlowLimits";
 
@@ -10,19 +10,16 @@ const chipClass =
 
 type Props = {
   tags: string[];
-  onClick: () => void;
 };
 
-export default function CreateFinalizeCanvasTagsRow({ tags, onClick }: Props) {
+export default function CreateFinalizeCanvasTagsRow({ tags }: Props) {
   if (tags.length === 0) return null;
 
   return (
-    <button
-      type="button"
+    <div
       data-create-finalize-canvas-tags
-      aria-label="Edit hashtags"
-      onClick={onClick}
-      className="flex w-full min-w-0 flex-wrap gap-1.5 rounded-[14px] text-left transition hover:opacity-95 active:scale-[0.998] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]/40"
+      aria-label="Selected discovery tags"
+      className="flex w-full min-w-0 flex-wrap gap-1.5 rounded-[14px]"
     >
       {tags.map((t) => {
         const label = formatHashtagForDisplay(t);
@@ -33,6 +30,6 @@ export default function CreateFinalizeCanvasTagsRow({ tags, onClick }: Props) {
           </span>
         );
       })}
-    </button>
+    </div>
   );
 }

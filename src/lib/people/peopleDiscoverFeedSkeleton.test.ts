@@ -24,16 +24,25 @@ function markup(variant: "initial" | "pagination"): string {
   );
 }
 
+function markupEmbedded(): string {
+  return renderToStaticMarkup(
+    createElement(PeopleDiscoverFeedSkeleton, {
+      variant: "initial",
+      embeddedInFeedColumn: true,
+    })
+  );
+}
+
 describe("PeopleDiscoverFeedSkeleton", () => {
-  it("uses two rows for the first load and one for pagination", () => {
+  it("uses two rows for initial load and pagination (P7b)", () => {
     const initial = markup("initial");
     const page = markup("pagination");
     expect(initial.match(/data-people-discover-feed-skeleton-row/g)?.length).toBe(
       2
     );
-    expect(page.match(/data-people-discover-feed-skeleton-row/g)?.length).toBe(1);
+    expect(page.match(/data-people-discover-feed-skeleton-row/g)?.length).toBe(2);
     expect(initial).toContain('data-people-discover-feed-skeleton-count="2"');
-    expect(page).toContain('data-people-discover-feed-skeleton-count="1"');
+    expect(page).toContain('data-people-discover-feed-skeleton-count="2"');
     expect(initial).toContain('data-people-discover-feed-skeleton-variant="initial"');
     expect(page).toContain(
       'data-people-discover-feed-skeleton-variant="pagination"'
@@ -43,6 +52,13 @@ describe("PeopleDiscoverFeedSkeleton", () => {
     );
     expect(page).toContain(
       'data-people-discover-feed-skeleton-column="list-inner"'
+    );
+    const embedded = markupEmbedded();
+    expect(embedded).toContain(
+      'data-people-discover-feed-skeleton-column="list-inner"'
+    );
+    expect(embedded).toContain(
+      'data-people-discover-feed-skeleton-embedded="true"'
     );
   });
 
@@ -65,6 +81,10 @@ describe("PeopleDiscoverFeedSkeleton", () => {
     expect(html).not.toContain("h-7 w-[5.5rem]");
     expect(html).not.toContain("rounded-full border");
     expect(html).not.toContain("data-people-discover-skeleton-note-divider");
+    expect(html).toContain('data-people-discover-skeleton-note="true"');
+    expect(html).toContain('data-people-personal-note-accent="true"');
+    expect(html).toContain("border-l-2");
+    expect(html).toContain("w-1/2");
     expect(html).toContain("rounded-xl");
     expect(html).toContain('data-people-discover-opp-pad="px-3"');
     expect(html).toContain(
@@ -134,16 +154,21 @@ describe("PeopleDiscoverFeedSkeleton", () => {
     expect(media).not.toContain("PeopleDiscoverFeedSkeleton");
     expect(feedRow).toContain('aspectRatio: "3 / 4"');
     expect(feedRow).toContain("40vh");
-    expect(overlay).toContain('<PeopleDiscoverFeedSkeleton variant="initial" />');
+    expect(overlay).toContain('variant="initial"');
+    expect(overlay).toContain("embeddedInFeedColumn");
     expect(overlay).toContain('loadMorePlaceholder="discover"');
     expect(overlay).toContain("<PeopleDuoCardSkeleton />");
     expect(list).toContain('loadMorePlaceholder = "text"');
     expect(list).toContain('<PeopleDiscoverFeedSkeleton variant="pagination" />');
+    expect(list).toContain("PeoplePlansGroupsFeedSkeleton");
     expect(list).toContain('loadMoreInFlight');
-    expect(plans).not.toContain("loadMorePlaceholder");
-    expect(groups).not.toContain("loadMorePlaceholder");
+    expect(plans).toContain('loadMorePlaceholder="plans"');
+    expect(groups).toContain('loadMorePlaceholder="groups"');
     expect(plans).not.toContain("PeopleDiscoverFeedSkeleton");
     expect(groups).not.toContain("PeopleDiscoverFeedSkeleton");
     expect(overlay).not.toContain("PeoplePlansGroupsFeedSkeleton");
+    expect(read("pages/people/PeopleDiscoverCombinedBody.tsx")).toContain(
+      "embeddedInFeedColumn"
+    );
   });
 });

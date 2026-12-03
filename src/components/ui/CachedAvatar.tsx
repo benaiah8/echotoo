@@ -1,6 +1,9 @@
 // src/components/ui/CachedAvatar.tsx
 import { useState, useEffect, useMemo } from "react";
-import { avatarDisplayUrl } from "../../lib/avatarDisplayUrl";
+import {
+  avatarDisplayUrl,
+  resolveCircleAvatarSource,
+} from "../../lib/avatarDisplayUrl";
 import {
   getCachedAvatar,
   setCachedAvatar,
@@ -11,6 +14,8 @@ import {
 interface CachedAvatarProps {
   profileId: string;
   avatarUrl: string | null;
+  /** Stored Echo already on the caller. Not used to assign a new character. */
+  echoPreset?: string | null;
   className?: string;
   alt?: string;
 }
@@ -18,21 +23,26 @@ interface CachedAvatarProps {
 export default function CachedAvatar({
   profileId,
   avatarUrl,
+  echoPreset,
   className = "w-9 h-9 rounded-full object-cover",
   alt = "Profile picture",
 }: CachedAvatarProps) {
   const [imgFailed, setImgFailed] = useState(false);
 
-  /** Non-empty prop always wins over persisted cache (same rule as `Avatar`). */
+  /** Loadable upload wins. A stored Echo is used when that upload cannot be shown. */
   const resolvedSource = useMemo(() => {
-    const t = avatarUrl != null ? String(avatarUrl).trim() : "";
-    if (t !== "") return avatarUrl!;
-    return getCachedAvatar(profileId) ?? null;
-  }, [profileId, avatarUrl]);
+    return (
+      resolveCircleAvatarSource({
+        url: imgFailed ? null : avatarUrl,
+        echoPreset,
+        cachedUrl: imgFailed ? null : getCachedAvatar(profileId),
+      }) ?? null
+    );
+  }, [profileId, avatarUrl, echoPreset, imgFailed]);
 
   useEffect(() => {
     setImgFailed(false);
-  }, [resolvedSource, profileId]);
+  }, [avatarUrl, echoPreset, profileId]);
 
   useEffect(() => {
     if (resolvedSource == null || String(resolvedSource).trim() === "") return;
@@ -43,7 +53,7 @@ export default function CachedAvatar({
     }
   }, [profileId, resolvedSource]);
 
-  const resolved = imgFailed ? null : avatarDisplayUrl(resolvedSource);
+  const resolved = avatarDisplayUrl(resolvedSource);
   if (!resolvedSource || !resolved) {
     return <div className={`${className} bg-white/15`} />;
   }

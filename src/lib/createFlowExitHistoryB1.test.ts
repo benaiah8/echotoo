@@ -223,8 +223,8 @@ describe("PASS B1 — picker hook registers leave-guard state", () => {
       join(process.cwd(), "src/hooks/useCreatePostMediaPicker.tsx"),
       "utf8",
     );
-    expect(src).toContain("setCreateFlowMediaPickerOpen");
-    expect(src).toContain("chooserOpen || nativeBusy");
+    expect(src).toContain("setCreateFlowMediaPickerOpen(chooserOpen)");
+    expect(src).toContain("setNativeBusy(false)");
     expect(src).toContain("CREATE_FLOW_MEDIA_PICKER_DISMISS_EVENT");
   });
 });

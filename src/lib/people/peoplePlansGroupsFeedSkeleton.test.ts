@@ -25,7 +25,7 @@ function markup(
 }
 
 describe("PeoplePlansGroupsFeedSkeleton", () => {
-  it("uses two rows for initial load and one for pagination", () => {
+  it("uses two rows for initial load and pagination (P7b)", () => {
     const initial = markup("initial", "plans");
     const page = markup("pagination", "plans");
     expect(
@@ -33,7 +33,24 @@ describe("PeoplePlansGroupsFeedSkeleton", () => {
     ).toBe(2);
     expect(
       page.match(/data-people-plans-groups-feed-skeleton-row/g)?.length
-    ).toBe(1);
+    ).toBe(2);
+    expect(initial).toContain('data-people-plans-groups-feed-skeleton-column="feed"');
+    expect(page).toContain(
+      'data-people-plans-groups-feed-skeleton-column="list-inner"'
+    );
+    const embedded = renderToStaticMarkup(
+      createElement(PeoplePlansGroupsFeedSkeleton, {
+        variant: "initial",
+        surface: "plans",
+        embeddedInFeedColumn: true,
+      })
+    );
+    expect(embedded).toContain(
+      'data-people-plans-groups-feed-skeleton-column="list-inner"'
+    );
+    expect(embedded).toContain(
+      'data-people-plans-groups-feed-skeleton-embedded="true"'
+    );
   });
 
   it("Open Plans surface matches Discover 4:5 portrait + info card", () => {

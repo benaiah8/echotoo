@@ -13,6 +13,10 @@ import {
 
 const MAX_IDS_PER_QUERY = 100;
 
+/** Postgres/PostgREST uuid text shape (8-4-4-4-12 hex). */
+const POST_ID_UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** In-flight dedupe: same sorted postIds key reuses the same Promise */
 const activitiesRpcInFlight = new Map<string, Promise<void>>();
 
@@ -20,12 +24,32 @@ function dedupeKey(postIds: string[]): string {
   return [...postIds].sort().join(",");
 }
 
+/**
+ * Keep only UUID-shaped post ids, preserving first-seen order.
+ * Drops draft-/presentation-shaped and other non-uuid strings that would
+ * make `get_activities_for_posts_sanitized(p_post_ids uuid[])` return HTTP 400.
+ */
+export function filterPostIdsForActivitiesRpc(postIds: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of postIds) {
+    if (typeof raw !== "string") continue;
+    const id = raw.trim();
+    if (!POST_ID_UUID_RE.test(id)) continue;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
 export async function batchFetchActivitiesForPosts(
   postIds: string[]
 ): Promise<void> {
   if (postIds.length === 0) return;
 
-  const ids = [...new Set(postIds)].slice(0, MAX_IDS_PER_QUERY);
+  const ids = filterPostIdsForActivitiesRpc(postIds).slice(0, MAX_IDS_PER_QUERY);
+  if (ids.length === 0) return;
 
   // Only fetch postIds not already in cache
   const idsNeedingFetch = ids.filter((id) => !hasCachedActivities(id));

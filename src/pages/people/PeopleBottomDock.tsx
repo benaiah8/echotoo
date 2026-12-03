@@ -42,7 +42,6 @@ export default function PeopleBottomDock({
   onBack,
   onSelectDuo,
   onSelectDiscover,
-  onSelectPlans,
   onSelectGroups,
   primaryAction,
   mineCompactConnect = true,
@@ -64,7 +63,6 @@ export default function PeopleBottomDock({
   onBack: () => void;
   onSelectDuo: () => void;
   onSelectDiscover: () => void;
-  onSelectPlans: () => void;
   onSelectGroups: () => void;
   primaryAction: PeopleShellPrimaryAction | null;
   /** Canonical compact Connect / Join / I'm down pill. */
@@ -314,7 +312,6 @@ export default function PeopleBottomDock({
                 onBack={onBack}
                 onSelectDuo={onSelectDuo}
                 onSelectDiscover={onSelectDiscover}
-                onSelectPlans={onSelectPlans}
                 onSelectGroups={onSelectGroups}
               />
             </div>

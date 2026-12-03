@@ -10,9 +10,12 @@ export type AndroidDeliveryMode = "data_only" | "notification_and_data";
 export type FcmSendOptions = {
   /**
    * Android delivery. Production senders use `notification_and_data`
-   * (HIGH + echo_alerts_v1 channel via shared fcm.ts). Default remains `data_only`.
+   * (HIGH priority, default sound). The channel is v2 only when the device
+   * row says so. Default delivery remains `data_only`.
    */
   androidDelivery?: AndroidDeliveryMode;
+  /** Per-device channel. Omitted means echo_alerts_v1. Ignored for iOS. */
+  androidAlertsChannel?: "v1" | "v2";
   defaultNotification?: {
     title: string;
     body: string;
@@ -64,6 +67,8 @@ export type FcmSendResult = {
 export type PushDeviceTarget = {
   token: string;
   platform: PushDevicePlatform;
+  /** Android `push_devices.android_alert_channel`. Absent on iOS. */
+  androidAlertChannel?: string | null;
 };
 
 export type PlatformCounts = Record<PushDevicePlatform, number>;

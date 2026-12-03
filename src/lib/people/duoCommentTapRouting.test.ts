@@ -3,7 +3,9 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { routeDuoCommentTap } from "./duoCommentActions";
 import {
+  applyDuoCommentListFlags,
   duoCommentStateKey,
+  getDuoCommentSnapshot,
   markDuoCommentIdle,
   markDuoCommentPoolNotJoined,
   markDuoCommentSent,
@@ -35,8 +37,9 @@ function absentLookup(): MyDuoCommentLookup {
 }
 
 describe("Duo comment tap routing", () => {
-  it("opens a writable composer for a confirmed-idle first tap", async () => {
+  it("opens a writable composer when this session already confirmed there is no comment", async () => {
     setDuoCommentViewerForTests("viewer-1");
+    markDuoCommentIdle(key());
     const openComposer = vi.fn();
     const lookup = vi.fn();
     const result = await routeDuoCommentTap({
@@ -48,6 +51,76 @@ describe("Duo comment tap routing", () => {
     expect(result).toBe("composer");
     expect(openComposer).toHaveBeenCalledTimes(1);
     expect(lookup).not.toHaveBeenCalled();
+  });
+
+  it("looks up a private comment when the list flag is false", async () => {
+    setDuoCommentViewerForTests("viewer-1");
+    applyDuoCommentListFlags({
+      viewerId: "viewer-1",
+      sourcePostId: "post-1",
+      recipientUserId: "user-1",
+      commented: false,
+      viewerHasActivePairUp: null,
+    });
+    const openComposer = vi.fn();
+    const lookup = vi.fn().mockResolvedValue({
+      ok: true,
+      status: "sent",
+      body: "Stored note",
+      messageId: "m-1",
+      conversationId: "c-1",
+      referenceId: "post-1",
+    } satisfies MyDuoCommentLookup);
+    const result = await routeDuoCommentTap({
+      rowCommented: false,
+      identity,
+      lookup,
+      join: vi.fn(),
+      openComposer,
+    });
+    expect(result).toBe("reopened");
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(lookup).toHaveBeenCalledWith("post-1", "user-1");
+    expect(openComposer).not.toHaveBeenCalled();
+    expect(getDuoCommentSnapshot(key()).body).toBe("Stored note");
+  });
+
+  it("does not open a composer when the card changed during lookup", async () => {
+    setDuoCommentViewerForTests("viewer-1");
+    const openComposer = vi.fn();
+    const result = await routeDuoCommentTap({
+      rowCommented: false,
+      identity,
+      lookup: vi.fn().mockResolvedValue({
+        ok: true,
+        status: "sent",
+        body: "Stored note",
+        messageId: "m-1",
+        conversationId: "c-1",
+        referenceId: "post-1",
+      } satisfies MyDuoCommentLookup),
+      openComposer,
+      isStillCurrent: () => false,
+    });
+    expect(result).toBe("stale");
+    expect(openComposer).not.toHaveBeenCalled();
+    expect(getDuoCommentSnapshot(key()).state).toBe("sent");
+  });
+
+  it("does not open a composer when the unapplied lookup fails", async () => {
+    setDuoCommentViewerForTests("viewer-1");
+    const openComposer = vi.fn();
+    const result = await routeDuoCommentTap({
+      rowCommented: false,
+      identity,
+      lookup: vi.fn().mockResolvedValue({
+        ok: false,
+        userMessage: "Couldn't open that comment.",
+      } satisfies MyDuoCommentLookup),
+      openComposer,
+    });
+    expect(result).toBe("failed");
+    expect(openComposer).not.toHaveBeenCalled();
   });
 
   it("reopens a sent comment read-only and does not send", async () => {
@@ -216,13 +289,14 @@ describe("Duo comment tap routing", () => {
       overlay.indexOf("const openPairUpCommentComposer"),
       overlay.indexOf("const handleFeedMessage")
     );
-    expect(composer).toContain('if (scope === "my_plans")');
+    expect(composer).not.toContain('if (scope === "my_plans")');
     expect(composer).toContain("routeDuoCommentTap");
     expect(composer).toContain("row.duo_commented_by_me ?? null");
-    expect(composer.indexOf("routeDuoCommentTap")).toBeLessThan(
-      composer.lastIndexOf("openWritable()")
+    expect(composer).toContain("isStillCurrent");
+    expect(composer).not.toContain("openWritable();");
+    expect(composer.indexOf("const openWritable")).toBeLessThan(
+      composer.indexOf("routeDuoCommentTap")
     );
-    expect(composer).toContain('surface: "duo"');
     expect(composer).toContain('surface: scope === "discover" ? "discover" : "duo"');
     expect(composer).not.toContain("sendPeopleContextComment");
     expect(composer).not.toContain("connectDiscoverPairUp");

@@ -1,0 +1,293 @@
+/* Phase 2B / 2B.1a — marketing landing visuals (scoped). Reduced-motion aware. */
+
+.landing-marketing {
+  --landing-charcoal: #121214;
+  --landing-charcoal-deep: #0b0b0c;
+  --landing-glass: rgba(255, 255, 255, 0.055);
+  --landing-glass-border: rgba(255, 255, 255, 0.11);
+  --landing-glow: rgba(247, 208, 71, 0.32);
+  --landing-control-h: 44px;
+  --landing-radius-pill: 999px;
+  color: var(--text);
+  background-color: var(--landing-charcoal-deep);
+  background-image:
+    radial-gradient(ellipse 90% 55% at 50% -8%, rgba(247, 208, 71, 0.18), transparent 58%),
+    radial-gradient(ellipse 55% 40% at 100% 18%, rgba(247, 208, 71, 0.09), transparent 52%),
+    radial-gradient(ellipse 50% 38% at 0% 55%, rgba(247, 208, 71, 0.05), transparent 48%),
+    radial-gradient(ellipse 70% 45% at 50% 100%, rgba(255, 255, 255, 0.03), transparent 55%),
+    linear-gradient(180deg, #141416 0%, var(--landing-charcoal-deep) 42%, #101012 100%);
+  font-family: "Poppins", sans-serif;
+}
+
+.landing-marketing .landing-display {
+  font-family: "Quicksand", "Poppins", ui-rounded, sans-serif;
+  letter-spacing: -0.02em;
+}
+
+/* Soft section washes — still readable, not flat black slabs */
+.landing-section-tone {
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.015) 40%,
+    transparent 100%
+  );
+}
+
+.landing-section-tone-alt {
+  background: linear-gradient(
+    180deg,
+    rgba(247, 208, 71, 0.025) 0%,
+    transparent 55%
+  );
+}
+
+.landing-glass {
+  background: var(--landing-glass);
+  border: 1px solid var(--landing-glass-border);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    0 18px 40px -28px rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .landing-glass {
+    background: rgba(22, 22, 24, 0.94);
+  }
+}
+
+/* —— Button system —— */
+.landing-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: var(--landing-control-h);
+  border-radius: var(--landing-radius-pill);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.2;
+  transition:
+    background-color 0.18s ease,
+    border-color 0.18s ease,
+    color 0.18s ease,
+    filter 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.landing-btn:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.landing-btn-primary {
+  background: var(--brand);
+  color: var(--brand-ink, #0b0b0b);
+  border: 1px solid transparent;
+  padding: 0 1.35rem;
+}
+
+.landing-btn-primary:hover {
+  filter: brightness(1.05);
+}
+
+.landing-btn-secondary {
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--text);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 0 1.15rem;
+}
+
+.landing-btn-secondary:hover {
+  border-color: rgba(247, 208, 71, 0.4);
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.landing-btn-icon {
+  width: var(--landing-control-h);
+  height: var(--landing-control-h);
+  padding: 0;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.landing-btn-icon:hover {
+  border-color: rgba(247, 208, 71, 0.35);
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.landing-store-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  width: 100%;
+  max-width: 20rem;
+}
+
+.landing-store-row .landing-btn {
+  flex: 1 1 calc(50% - 0.375rem);
+  min-width: 8.5rem;
+}
+
+.landing-cta-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+}
+
+.landing-cta-stack .landing-btn-primary {
+  width: 100%;
+  max-width: 20rem;
+}
+
+@media (min-width: 640px) {
+  .landing-cta-stack-row {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+  }
+
+  .landing-cta-stack-row .landing-btn-primary {
+    width: auto;
+    max-width: none;
+  }
+
+  .landing-cta-stack-row .landing-store-row {
+    width: auto;
+    max-width: none;
+  }
+
+  .landing-cta-stack-row .landing-store-row .landing-btn {
+    flex: 0 0 auto;
+  }
+}
+
+@media (min-width: 1024px) {
+  .landing-cta-stack-start {
+    align-items: flex-start;
+  }
+
+  .landing-cta-stack-start.landing-cta-stack-row {
+    justify-content: flex-start;
+  }
+}
+
+.landing-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.landing-header-actions .landing-btn-primary {
+  height: var(--landing-control-h);
+  min-height: var(--landing-control-h);
+  padding-left: 1rem;
+  padding-right: 1rem;
+}
+
+/* —— Phone mockup —— */
+.landing-phone {
+  position: relative;
+  width: min(100%, 240px);
+  aspect-ratio: 9 / 18.5;
+  border-radius: 2.25rem;
+  border: 10px solid rgba(255, 255, 255, 0.08);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.06),
+    0 0 80px -20px var(--landing-glow),
+    0 28px 56px -18px rgba(0, 0, 0, 0.65);
+  background: linear-gradient(165deg, #1a1a1c 0%, #101012 55%, #16140f 100%);
+  overflow: hidden;
+}
+
+@media (min-width: 640px) {
+  .landing-phone {
+    width: min(100%, 280px);
+  }
+}
+
+.landing-phone::before {
+  content: "";
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 38%;
+  height: 18px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+  z-index: 2;
+}
+
+.landing-phone-glow {
+  position: absolute;
+  inset: -20% -10% auto;
+  height: 45%;
+  background: radial-gradient(ellipse at center top, var(--landing-glow), transparent 70%);
+  pointer-events: none;
+}
+
+.landing-reveal {
+  opacity: 1;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .landing-reveal {
+    opacity: 0;
+    transform: translateY(18px);
+    transition:
+      opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+      transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .landing-reveal.is-visible {
+    opacity: 1;
+    transform: none;
+  }
+
+  /* Float only on larger viewports — avoids awkward mobile motion */
+  @media (min-width: 1024px) {
+    .landing-float {
+      animation: landing-float 7s ease-in-out infinite;
+    }
+  }
+
+  @keyframes landing-float {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(-8px);
+    }
+  }
+
+  .landing-nav-panel {
+    transition:
+      opacity 0.2s ease,
+      transform 0.2s ease;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-float {
+    animation: none !important;
+  }
+
+  .landing-reveal {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+
+  .landing-btn {
+    transition: none !important;
+  }
+}

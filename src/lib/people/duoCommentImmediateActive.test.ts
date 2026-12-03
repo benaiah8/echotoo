@@ -23,6 +23,7 @@ const unknownSnapshot: DuoCommentSnapshot = {
   body: null,
   viewerHasActivePairUp: null,
   confirmedBySend: false,
+  absenceConfirmed: false,
 };
 
 function key(viewer = "viewer-1", post = "post-1", recipient = "user-1") {

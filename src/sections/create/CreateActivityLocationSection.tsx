@@ -29,7 +29,7 @@ interface Props {
  */
 const LOCATION_FIELD_BASE =
   "!box-border !min-h-[42px] !w-full !rounded-[var(--create-radius-panel)] !border-2 !border-solid !border-[var(--create-border-input-idle)] " +
-  "!bg-[var(--surface)]/18 !px-3 !py-2.5 !text-xs !font-normal !leading-snug !text-neutral-900 app-dark:!text-[var(--text)] " +
+  "!bg-[var(--surface)]/18 !px-3 !py-2.5 !text-[16px] !font-normal !leading-snug !text-neutral-900 app-dark:!text-[var(--text)] " +
   "!shadow-none !transition-[border-color,box-shadow] " +
   "focus-visible:!outline-none focus-visible:!ring-1 focus-visible:!ring-[var(--ring)]/45 " +
   "focus-visible:!border-[var(--ring)]";

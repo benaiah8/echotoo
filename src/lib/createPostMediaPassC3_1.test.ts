@@ -167,7 +167,7 @@ describe("PASS C3.1 — external pagination dots", () => {
     const page = read("src/pages/CreateFinalizePage.tsx");
     expect(page).toContain("CreateFinalizeHeroPaginationDots");
     expect(page).toContain("activeIndex={finalizeHeroSlideIndex}");
-    expect(page).toContain("count={mediaOrder.length}");
+    expect(page).toContain("count={slideCount}");
   });
 
   it("S: active dot follows stable item after reorder", () => {

@@ -444,8 +444,8 @@ export default function CommentList({
       setReplyingTo(null);
       if (isModal) {
         const input = document.querySelector(
-          '[data-post-detail-modal-composer-host] input[type="text"]'
-        ) as HTMLInputElement | null;
+          '[data-post-detail-modal-composer-host] [data-floating-comment-composer], [data-post-detail-modal-composer-host] textarea, [data-post-detail-modal-composer-host] input[type="text"]'
+        ) as HTMLTextAreaElement | HTMLInputElement | null;
         input?.blur();
       }
       return;

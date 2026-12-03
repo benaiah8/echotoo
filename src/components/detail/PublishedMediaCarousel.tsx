@@ -4,7 +4,7 @@
  * Opens mixed PublishedMediaFullscreenViewer (image ↔ video ↔ image).
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Swiper, SwiperSlide } from "swiper/react";
 import type { Swiper as SwiperType } from "swiper";
 import "swiper/swiper.css";
@@ -32,6 +32,8 @@ import {
   consumePublishedVideoListToDetailHandoffIfEligible,
   writePublishedVideoListReturnHandoff,
   isPublishedVideoListHandoffOrigin,
+  isPublishedVideoObscuredByOverlay,
+  subscribePublishedVideoObscuringOverlay,
   type PublishedMediaItem,
   type PublishedVideoPlaybackSnapshot,
   type PublishedVideoListHandoffOrigin,
@@ -164,6 +166,11 @@ export default function PublishedMediaCarousel({
   listPlaybackOrigin,
   listPlaybackHandoffSessionId,
 }: Props) {
+  const obscuredByOverlay = useSyncExternalStore(
+    subscribePublishedVideoObscuringOverlay,
+    isPublishedVideoObscuredByOverlay,
+    () => false,
+  );
   const swiperRef = useRef<SwiperType | null>(null);
   const swipeStartIndexRef = useRef(0);
   const gestureMovedRef = useRef(false);
@@ -179,6 +186,11 @@ export default function PublishedMediaCarousel({
   const [index, setIndex] = useState(() =>
     resolvePublishedCarouselInitialIndex(items, initialMediaKey),
   );
+  /** Presentation-only: active slide genuinely playing → external frame elevation. */
+  const [frameActuallyPlaying, setFrameActuallyPlaying] = useState(false);
+  const onFrameActualPlayingChange = useCallback((playing: boolean) => {
+    setFrameActuallyPlaying(playing);
+  }, []);
   const [mediaItems, setMediaItems] = useState(items);
   const mediaItemsRef = useRef(mediaItems);
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
@@ -223,6 +235,7 @@ export default function PublishedMediaCarousel({
 
   useEffect(() => {
     indexRef.current = index;
+    setFrameActuallyPlaying(false);
   }, [index]);
 
   const postDetailDismiss = usePostDetailDismiss();
@@ -526,6 +539,9 @@ export default function PublishedMediaCarousel({
 
   const frame =
     "relative isolate overflow-hidden rounded-2xl border border-[var(--border)] bg-black";
+  const frameClassName = frameActuallyPlaying
+    ? `${frame} shadow-[0_5px_16px_rgba(245,201,65,0.22)]`
+    : frame;
   const singleImage = isPublishedSingleImage(mediaItems);
   const multiMedia = mediaItems.length > 1;
   const intrinsicHeightFrame = singleImage;
@@ -577,7 +593,14 @@ export default function PublishedMediaCarousel({
       data-published-single-image={singleImage ? "true" : undefined}
       data-published-multi-media={multiMedia ? "true" : undefined}
     >
-      <div className={frame} style={frameStyle} data-published-media-frame>
+      <div
+        className={frameClassName}
+        style={frameStyle}
+        data-published-media-frame
+        data-published-media-frame-playing={
+          frameActuallyPlaying ? "true" : undefined
+        }
+      >
         <Swiper
           onSwiper={(swiper) => {
             swiperRef.current = swiper;
@@ -687,9 +710,14 @@ export default function PublishedMediaCarousel({
                   <div className="h-full w-full max-h-full bg-black">
                     <PublishedVideoPlayer
                       item={item}
-                      isActive={i === index && !fullscreenOpen}
+                      isActive={
+                        i === index && !fullscreenOpen && !obscuredByOverlay
+                      }
                       mode="detail"
                       onVideoUpdated={onVideoUpdated}
+                      onActualPlayingChange={
+                        i === index ? onFrameActualPlayingChange : undefined
+                      }
                       registerPlaybackCapture={
                         i === index
                           ? registerDetailPlaybackCapture

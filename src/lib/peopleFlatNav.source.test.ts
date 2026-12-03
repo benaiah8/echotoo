@@ -20,11 +20,10 @@ function read(rel: string): string {
 }
 
 describe("People flat navigation", () => {
-  it("1–2: flat order Discover Duo Plans Groups; Mine not in nav", () => {
+  it("1–2: flat order Discover Duo Groups; Mine not in nav", () => {
     expect([...PEOPLE_FLAT_DESTINATION_ORDER]).toEqual([
       "discover",
       "duo",
-      "plans",
       "groups",
     ]);
     expect(peopleUiCopy.shellDuo).toBe("Duo");
@@ -47,7 +46,9 @@ describe("People flat navigation", () => {
     const overlay = read("pages/people/MatchDeckOverlay.tsx");
     expect(overlay).toContain("onSelectDuo={selectDuoMode}");
     expect(overlay).toContain("onSelectDiscover={handleSelectDiscover}");
-    expect(overlay).toContain("onSelectPlans={handleSelectOpenPlans}");
+    expect(overlay).toContain("PeopleDiscoverSegmentToggle");
+    expect(overlay).toContain("handleSelectOpenPlans");
+    expect(overlay).not.toContain("onSelectPlans={handleSelectOpenPlans}");
     expect(overlay).toContain("onSelectGroups={selectGroupsMode}");
     expect(overlay).toContain('setActiveScope("my_plans")');
     expect(overlay).toContain("onRequestGroupUpsMount");
@@ -56,7 +57,7 @@ describe("People flat navigation", () => {
     expect(PEOPLE_SHELL_HAS_END_HOUSINGS).toBe(false);
     expect(PEOPLE_CENTER_W_CSS).toContain("440px");
     expect(stepPeopleFlatDestination("discover", 1)).toBe("duo");
-    expect(stepPeopleFlatDestination("groups", -1)).toBe("plans");
+    expect(stepPeopleFlatDestination("groups", -1)).toBe("duo");
   });
 
   it("8–14: centered New|Yours secondary; browseTab semantics preserved", () => {
@@ -112,13 +113,14 @@ describe("People flat navigation", () => {
   });
 
   it("27–30: cards / profile / browse data unchanged", () => {
-    const group = read("components/people/PeopleGroupUpCandidatePresentation.tsx");
-    expect(group).toContain("PeopleGroupHostNotch");
-    expect(group).toContain("PeopleGroupSourceMedia");
+    const group = read("components/people/PeopleGroupUpFeedCard.tsx");
+    expect(group).toContain('data-people-group-up-feed-card="true"');
+    expect(group).not.toContain("PeopleGroupSourceMedia");
 
     const overlay = read("pages/people/MatchDeckOverlay.tsx");
     expect(overlay).toContain("openGroupHostProfile");
-    expect(overlay).toContain("MineCandidateProfileOverlay");
+    expect(overlay).toContain("openStandardPeopleProfile");
+    expect(overlay).not.toContain("MineCandidateProfileOverlay");
     expect(overlay).toContain("openMineProfileForCandidate");
 
     const body = read("pages/people/GroupUpDeckBody.tsx");

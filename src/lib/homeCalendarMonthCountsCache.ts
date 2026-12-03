@@ -61,6 +61,28 @@ export function invalidateHomeCalendarMonthCountsCache(): void {
   inFlight.clear();
 }
 
+/**
+ * Synchronous cache read for the current viewer. Null when the viewer is
+ * unknown, the entry is missing, or the TTL has expired. Does not fetch.
+ */
+export function peekHomeCalendarMonthCounts(params: {
+  monthStartYmd: string;
+  friendsOnly: boolean;
+  occursTz?: string;
+}): HomeHangoutOccurrenceDayCountsMap | null {
+  if (!cachedViewerKey) return null;
+  const occursTz = params.occursTz?.trim() || HOME_EVENT_TIMEZONE;
+  const key = homeCalendarCountsCacheKey({
+    viewerKey: cachedViewerKey,
+    monthStartYmd: params.monthStartYmd,
+    friendsOnly: params.friendsOnly,
+    occursTz,
+  });
+  const hit = cache.get(key);
+  if (!hit || Date.now() - hit.fetchedAt > TTL_MS) return null;
+  return hit.countsByYmd;
+}
+
 export type LoadHomeCalendarMonthCountsParams = {
   monthStartYmd: string;
   friendsOnly: boolean;

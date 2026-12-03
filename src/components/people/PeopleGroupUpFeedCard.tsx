@@ -2,14 +2,16 @@
  * Group Up vertical card — one rounded shell with creator, group identity,
  * source context, and actions. Presentation only. Parent owns handlers.
  */
+import { useEffect, useState } from "react";
 import { PiArrowSquareOutBold } from "react-icons/pi";
 import type { PostScheduleLabelKind } from "../../lib/postScheduleLabel";
+import { peopleSchedulePillClass } from "../../lib/postScheduleLabelStyles";
 import { postTypeCompactLabel } from "../../lib/postTypeLabels";
+import { resolveGroupUpCreatorFace } from "../../lib/people/groupUpCreatorFace";
 import {
   PEOPLE_FEED_CAPTION_TEXT_CLASS,
   PEOPLE_PERSONAL_NOTE_ACCENT_CLASS,
 } from "../../lib/people/peopleFeedLayout";
-import Avatar from "../ui/Avatar";
 import PeopleFeedActionRail, {
   type PeopleFeedHeartState,
 } from "./PeopleFeedActionRail";
@@ -18,38 +20,17 @@ import { peopleUiCopy } from "../../pages/people/peopleUiCopy";
 /** Vertical gap between consecutive Group Up cards (no hairline dividers). */
 export const PEOPLE_GROUP_UP_CARD_GAP_CLASS = "mb-3 last:mb-0";
 
-const CAPTION_CLAMP =
-  "min-h-0 overflow-hidden whitespace-pre-wrap break-words [overflow-wrap:anywhere] line-clamp-3";
+const TEXT_CLAMP_6 =
+  "m-0 min-w-0 overflow-hidden whitespace-pre-wrap break-words [overflow-wrap:anywhere] line-clamp-6";
 
-const DESCRIPTION_CLAMP =
-  "min-h-0 overflow-hidden whitespace-pre-wrap break-words [overflow-wrap:anywhere] line-clamp-4";
+const DESCRIPTION_TEXT =
+  "text-[13px] leading-snug text-[var(--text)]/75";
 
 const DATE_PILL_BASE =
   "inline-flex h-5 min-w-0 max-w-full items-center truncate rounded-md px-1.5 text-[10px] font-semibold leading-none tracking-tight";
 
-const DATE_KIND_CLASSES: Record<PostScheduleLabelKind, string> = {
-  today:
-    "bg-green-100 text-green-900 border-green-800/35 app-dark:bg-green-500/20 app-dark:text-green-600 app-dark:border-green-500/30",
-  tomorrow:
-    "bg-sky-100 text-sky-950 border-sky-800/35 app-dark:bg-[var(--blue-bg)] app-dark:text-[var(--blue-text)] app-dark:border-[var(--blue-border)]",
-  next_weekday:
-    "bg-violet-100 text-violet-950 border-violet-800/35 app-dark:bg-violet-400/15 app-dark:text-violet-300 app-dark:border-violet-400/35",
-  in_days:
-    "bg-white/92 text-[var(--text)] border-black/12 app-dark:bg-[var(--text)]/8 app-dark:text-[var(--text)]/65 app-dark:border-[var(--border)]",
-  passed:
-    "bg-gray-100 text-gray-800 border-gray-500/40 italic app-dark:bg-gray-500/10 app-dark:text-[var(--text)]/40 app-dark:border-gray-500/25",
-  posted_ago: "border-transparent bg-transparent text-[var(--text)]/55 font-normal",
-};
-
 function schedulePillClass(kind: PostScheduleLabelKind | null): string {
-  if (!kind) {
-    return [
-      DATE_PILL_BASE,
-      "border border-black/12 bg-white/92 text-[var(--text)]",
-      "app-dark:border-[var(--brand-glass-border)] app-dark:bg-[var(--brand-glass-bg)]",
-    ].join(" ");
-  }
-  return `${DATE_PILL_BASE} border ${DATE_KIND_CLASSES[kind]}`;
+  return peopleSchedulePillClass(kind, DATE_PILL_BASE);
 }
 
 const TYPE_LABEL_CLASS =
@@ -83,9 +64,57 @@ const YOURS_PILL_CLASS = [
 ].join(" ");
 
 const OUTER_CARD_CLASS = [
-  "flex min-w-0 items-start gap-1.5 rounded-xl border",
+  "flex min-w-0 flex-col rounded-xl border",
   "border-[var(--border)]/70 bg-[var(--surface)]/40 py-2.5 pl-3 pr-2",
 ].join(" ");
+
+function GroupUpCreatorFace({
+  avatarUrl,
+  echoPreset,
+  userId,
+}: {
+  avatarUrl: string | null;
+  echoPreset: string | null;
+  userId: string | null;
+}) {
+  const [photoFailed, setPhotoFailed] = useState(false);
+  useEffect(() => {
+    setPhotoFailed(false);
+  }, [avatarUrl]);
+  const face = resolveGroupUpCreatorFace({
+    avatarUrl,
+    echoPreset,
+    userId,
+    photoFailed,
+  });
+
+  return (
+    <span
+      className="inline-flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--surface)] ring-1 ring-[var(--border)]/40"
+      style={{ width: 44, height: 44 }}
+      data-people-group-up-creator-face="true"
+      data-people-group-up-creator-face-kind={face.kind}
+      data-people-group-up-creator-face-size="44"
+    >
+      {face.src ? (
+        <img
+          src={face.src}
+          alt=""
+          draggable={false}
+          decoding="async"
+          className={
+            face.kind === "echo"
+              ? "pointer-events-none h-[78%] w-[78%] object-contain"
+              : "pointer-events-none h-full w-full object-cover"
+          }
+          onError={() => {
+            if (face.kind === "photo") setPhotoFailed(true);
+          }}
+        />
+      ) : null}
+    </span>
+  );
+}
 
 export type PeopleGroupUpFeedCardProps = {
   opportunityId: string;
@@ -93,6 +122,7 @@ export type PeopleGroupUpFeedCardProps = {
   /** Creator display name or username when authorized; null when unknown. */
   creatorName: string | null;
   creatorAvatarUrl: string | null;
+  creatorEchoPreset?: string | null;
   creatorUserId: string | null;
   onOpenCreatorProfile?: (() => void) | null;
   groupTitle: string | null;
@@ -119,6 +149,7 @@ export default function PeopleGroupUpFeedCard({
   isCurrent,
   creatorName,
   creatorAvatarUrl,
+  creatorEchoPreset = null,
   creatorUserId,
   onOpenCreatorProfile = null,
   groupTitle,
@@ -148,12 +179,18 @@ export default function PeopleGroupUpFeedCard({
   const canOpenProfile =
     typeof onOpenCreatorProfile === "function" && Boolean(creatorUserId);
   const seePost = typeof onSeePost === "function" ? onSeePost : null;
-  const captionClass = [
+  const captionShell = [
     PEOPLE_PERSONAL_NOTE_ACCENT_CLASS,
-    "w-full text-left",
+    "w-full min-w-0 text-left",
     PEOPLE_FEED_CAPTION_TEXT_CLASS,
-    CAPTION_CLAMP,
   ].join(" ");
+  const face = (
+    <GroupUpCreatorFace
+      avatarUrl={creatorAvatarUrl}
+      echoPreset={creatorEchoPreset}
+      userId={creatorUserId}
+    />
+  );
 
   return (
     <article
@@ -171,6 +208,7 @@ export default function PeopleGroupUpFeedCard({
         data-people-group-up-info-card="true"
         data-people-discover-opp-pad="px-3"
       >
+        <div className="flex min-w-0 items-start gap-1.5">
         <div className="min-w-0 flex-1 overflow-hidden">
           <div
             className="flex min-w-0 items-center gap-2.5"
@@ -187,15 +225,7 @@ export default function PeopleGroupUpFeedCard({
                 aria-label={avatarName}
                 data-people-group-up-creator-avatar-btn="true"
               >
-                <Avatar
-                  url={creatorAvatarUrl}
-                  name={avatarName}
-                  userId={creatorUserId}
-                  size={32}
-                  tightLineBox
-                  disableInnerPointer
-                  className="shrink-0"
-                />
+                {face}
               </button>
             ) : (
               <div
@@ -203,15 +233,7 @@ export default function PeopleGroupUpFeedCard({
                 data-people-group-up-creator-avatar="true"
                 aria-hidden={!nameText}
               >
-                <Avatar
-                  url={creatorAvatarUrl}
-                  name={avatarName}
-                  userId={creatorUserId}
-                  size={32}
-                  tightLineBox
-                  disableInnerPointer
-                  className="shrink-0"
-                />
+                {face}
               </div>
             )}
             <div className="min-w-0 flex-1">
@@ -242,12 +264,14 @@ export default function PeopleGroupUpFeedCard({
           ) : null}
 
           {descriptionText ? (
-            <p
-              className={`mt-1 text-[13px] leading-snug text-[var(--text)]/75 ${DESCRIPTION_CLAMP}`}
-              data-people-group-up-description="true"
-            >
-              {descriptionText}
-            </p>
+            <div className="mt-1" data-people-group-up-description="true">
+              <p
+                className={`${DESCRIPTION_TEXT} ${TEXT_CLAMP_6}`}
+                data-people-group-up-description-text="true"
+              >
+                {descriptionText}
+              </p>
+            </div>
           ) : null}
 
           {(typeLabel && postType) || dateText || seePost ? (
@@ -293,34 +317,6 @@ export default function PeopleGroupUpFeedCard({
               ) : null}
             </div>
           ) : null}
-
-          {captionText ? (
-            seePost ? (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  seePost();
-                }}
-                className={`${captionClass} bg-transparent`}
-                data-people-group-up-caption="true"
-                data-people-group-up-caption-lines="3"
-                data-people-group-up-caption-action="see-post"
-                data-people-group-up-source-caption-accent="true"
-              >
-                {captionText}
-              </button>
-            ) : (
-              <p
-                className={captionClass}
-                data-people-group-up-caption="true"
-                data-people-group-up-caption-lines="3"
-                data-people-group-up-source-caption-accent="true"
-              >
-                {captionText}
-              </p>
-            )
-          ) : null}
         </div>
 
         <div
@@ -339,6 +335,47 @@ export default function PeopleGroupUpFeedCard({
             discoverNeutralChrome
           />
         </div>
+        </div>
+
+        {captionText ? (
+          seePost ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                seePost();
+              }}
+              className={captionShell}
+              data-people-group-up-caption="true"
+              data-people-group-up-caption-lines="6"
+              data-people-group-up-caption-width="full"
+              data-people-group-up-caption-action="see-post"
+              data-people-group-up-source-caption-accent="true"
+            >
+              <span
+                className={TEXT_CLAMP_6}
+                data-people-group-up-caption-text="true"
+              >
+                {captionText}
+              </span>
+            </button>
+          ) : (
+            <div
+              className={captionShell}
+              data-people-group-up-caption="true"
+              data-people-group-up-caption-lines="6"
+              data-people-group-up-caption-width="full"
+              data-people-group-up-source-caption-accent="true"
+            >
+              <span
+                className={TEXT_CLAMP_6}
+                data-people-group-up-caption-text="true"
+              >
+                {captionText}
+              </span>
+            </div>
+          )
+        ) : null}
       </div>
     </article>
   );

@@ -5,6 +5,7 @@
 
 import type { PostMediaVideoStatus } from "../bunnyUpload/types";
 import type { PublishedMediaOrderItem } from "../createDraftMediaOrder";
+import { positiveMediaDimension } from "../createDraftMediaOrder";
 import {
   normalizePublishedImageUrl,
   resolvePublishedImageDisplayUrl,
@@ -17,6 +18,8 @@ export type PublishedMediaItem =
       kind: "image";
       key: string;
       url: string;
+      width?: number;
+      height?: number;
     }
   | {
       kind: "video";
@@ -74,15 +77,25 @@ function videoItemFromRow(row: PublishedPostMediaRow): PublishedMediaItem {
   };
 }
 
-function imageItem(url: string): PublishedMediaItem | null {
+function imageItem(
+  url: string,
+  dims?: { width?: unknown; height?: unknown },
+): PublishedMediaItem | null {
   const display = resolvePublishedImageDisplayUrl(url);
   const identity = normalizePublishedImageUrl(url);
   if (!display || !identity) return null;
-  return {
+  const width = positiveMediaDimension(dims?.width);
+  const height = positiveMediaDimension(dims?.height);
+  const item: Extract<PublishedMediaItem, { kind: "image" }> = {
     kind: "image",
     key: `image:${identity}`,
     url: display,
   };
+  if (width != null && height != null) {
+    item.width = width;
+    item.height = height;
+  }
+  return item;
 }
 
 /**
@@ -128,7 +141,10 @@ export function buildPublishedMediaItems(options: {
         if (!identity || usedImageIds.has(identity)) continue;
         // Prefer gallery-normalized display URL when available.
         const source = galleryByIdentity.get(identity) ?? item.url;
-        const built = imageItem(source);
+        const built = imageItem(source, {
+          width: item.width,
+          height: item.height,
+        });
         if (!built) continue;
         usedImageIds.add(identity);
         out.push(built);

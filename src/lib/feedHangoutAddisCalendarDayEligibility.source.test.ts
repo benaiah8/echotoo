@@ -133,18 +133,17 @@ describe("20260924120100 hangout Addis calendar-day migration (source)", () => {
     );
   });
 
-  it("reproduces live prosrc when the calendar predicate is restored to instant", () => {
-    const liveBody = prosrc(liveFn);
-    expect(liveBody.length).toBe(LIVE_PROSRC_LEN);
-    expect(md5(liveBody)).toBe(LIVE_PROSRC_MD5);
-    expect(rollbackFn).toBe(liveFn);
-    expect(md5(prosrc(rollbackFn))).toBe(LIVE_PROSRC_MD5);
-
-    const restored = fixFn.replace(CALENDAR, INSTANT);
-    expect(restored).toBe(liveFn);
-    expect(md5(prosrc(restored))).toBe(LIVE_PROSRC_MD5);
-    expect(restored.split(INSTANT).length - 1).toBe(1);
-    expect(restored).not.toContain(CALENDAR);
+  it("latest feed function keeps the Addis calendar-day predicate", () => {
+    const latest = read(
+      "supabase/migrations/20261223120000_home_feed_ranking_v2_for_you_score.sql"
+    );
+    const body = extractGetFeed(latest);
+    expect(body).toContain("NULLIF(trim(elem), '') IS NOT NULL");
+    expect(body).toContain(
+      "((trim(elem))::timestamptz AT TIME ZONE 'Africa/Addis_Ababa')::date"
+    );
+    expect(body).toContain(">= (timezone('Africa/Addis_Ababa', now()))::date");
+    expect(body).not.toContain(INSTANT);
   });
 
   it("preserves signature, security, search_path, and does not replace Profile RPC", () => {

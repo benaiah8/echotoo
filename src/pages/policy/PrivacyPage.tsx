@@ -1,9 +1,9 @@
 import PolicyPage from "./PolicyPage";
 import PolicyPageLayout from "../../components/policy/PolicyPageLayout";
 
-export default function PrivacyPage() {
+/** Pure policy document — shared by the live page and build-time prerender. */
+export function PrivacyPolicyDocument() {
   return (
-    <PolicyPageLayout>
       <PolicyPage
         title="Privacy Policy"
         intro="This page describes how EchoToo collects, uses, and protects your personal information."
@@ -280,6 +280,13 @@ export default function PrivacyPage() {
         </p>
         {/* POLICY CONTENT END */}
       </PolicyPage>
+  );
+}
+
+export default function PrivacyPage() {
+  return (
+    <PolicyPageLayout>
+      <PrivacyPolicyDocument />
     </PolicyPageLayout>
   );
 }

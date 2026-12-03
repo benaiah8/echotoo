@@ -1,6 +1,7 @@
 import { Toaster } from "react-hot-toast";
 import BottomTab from "./BottomTab";
 import InstallAppButton from "./InstallAppButton";
+import MobileWebInstallBanner from "./MobileWebInstallBanner";
 import InAppNotificationBannerHost from "./notifications/InAppNotificationBannerHost";
 import PairUpActiveOverlay from "./ui/PairUpActiveOverlay";
 import OpenPlanActiveOverlay from "./ui/OpenPlanActiveOverlay";
@@ -13,7 +14,11 @@ import PeopleCommentComposerOverlay from "./people/PeopleCommentComposerOverlay"
 import OrdinaryErrorToastBar, {
   ORDINARY_ERROR_TOAST_DURATION_MS,
 } from "./OrdinaryErrorToastBar";
+import { useLocation } from "react-router-dom";
 import { useIsDesktopLayout } from "../lib/desktopLayoutDetection";
+import { Paths } from "../router/Paths";
+import { isWebLandingPath } from "../lib/webAppRouting";
+import WebViewWebsiteControl from "./WebViewWebsiteControl";
 import { SOCIAL_ACTION_TOASTER_ID } from "../lib/showSocialActionToast";
 import {
   DISCOVER_PREF_TOAST_TOP,
@@ -31,10 +36,16 @@ import {
  */
 export default function AppFloatingChrome() {
   const isDesktop = useIsDesktopLayout();
+  const { pathname } = useLocation();
+  const linksPage =
+    pathname === Paths.links || pathname === Paths.supportEchoToo;
+  const landingPage = isWebLandingPath(pathname);
+  const hideAppChrome = linksPage || landingPage;
 
   return (
     <>
-      {!isDesktop ? <BottomTab /> : null}
+      {!isDesktop && !hideAppChrome ? <BottomTab /> : null}
+      <WebViewWebsiteControl />
 
       <InAppNotificationBannerHost />
 
@@ -124,7 +135,8 @@ export default function AppFloatingChrome() {
         }}
       />
 
-      <InstallAppButton />
+      {!hideAppChrome ? <MobileWebInstallBanner /> : null}
+      {!hideAppChrome ? <InstallAppButton /> : null}
     </>
   );
 }

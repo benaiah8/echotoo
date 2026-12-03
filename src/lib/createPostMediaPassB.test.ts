@@ -231,13 +231,11 @@ describe("PASS B — preparation state", () => {
 
   it("L: replace cleans old prepared only after successful swap", () => {
     const provider = read("src/components/create/CreatePostMediaProvider.tsx");
-    expect(provider).toContain("commitMeta: !replacingLocal");
+    expect(provider).toContain("if (replacingLocal && previousDraft)");
     expect(provider).toContain(
-      "await deleteDraftVideoStorageBytes(previousDraft)",
+      "await deleteDraftVideoStorageBytes(previousDraft, {",
     );
-    expect(provider).toContain(
-      "old source + any old prepared artifact",
-    );
+    expect(provider).toContain("protectLocalId: withPreparation.localId");
   });
 
   it("M: discard cleans prepared artifact", () => {

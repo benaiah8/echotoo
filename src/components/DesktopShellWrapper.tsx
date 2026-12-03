@@ -8,6 +8,8 @@
 import { useLocation } from "react-router-dom";
 import { useIsDesktopLayout } from "../lib/desktopLayoutDetection";
 import { isDesktopPolicyHelpPath } from "../lib/desktopPolicyRoutes";
+import { Paths } from "../router/Paths";
+import { isWebLandingPath } from "../lib/webAppRouting";
 import DesktopRightPanel from "./desktop/DesktopRightPanel";
 import BottomTab from "./BottomTab";
 
@@ -31,7 +33,12 @@ export default function DesktopShellWrapper({
   const legalFullPageDesktop =
     isDesktop && isDesktopPolicyHelpPath(pathname);
 
-  if (!isDesktop) {
+  if (
+    !isDesktop ||
+    isWebLandingPath(pathname) ||
+    pathname === Paths.links ||
+    pathname === Paths.supportEchoToo
+  ) {
     return <>{children}</>;
   }
 

@@ -26,7 +26,9 @@ import { shouldMountFinalizeHeroRegion } from "../../lib/createFinalizeHeroMedia
 import { isCreateFinalizeCaptionCompact } from "../../lib/createFinalizeCaptionLayout";
 import { CREATE_FINALIZE_DOCK_CSS_VARS } from "../../lib/createFinalizeMediaDockLayout";
 import { useNavigate, useLocation } from "react-router-dom";
-import { Paths } from "../../router/Paths";
+import { Paths, profileByUsername } from "../../router/Paths";
+import { appHomePath } from "../../lib/webAppRouting";
+import { CLOSE_PEOPLE_PROFILE_OVERLAY_EVENT } from "../../lib/people/peopleProfileRoute";
 import {
   useCallback,
   useEffect,
@@ -50,11 +52,14 @@ import { type FeedItem } from "../../api/queries/getPublicFeed";
 import { RootState } from "../../app/store";
 import { setAuthModal } from "../../reducers/modalReducer";
 import ReportModal from "../ui/ReportModal";
+import PostInterestPreferencesHost from "../post/PostInterestPreferencesHost";
 import PostRatingSummary from "../ui/PostRatingSummary";
 import {
   buildPostReportDraftFromFeedItem,
   type ReportDraft,
 } from "../../types/report";
+import { isHomeInterestPrefsBackendEnabled } from "../../lib/homeInterestPrefsGate";
+import { normalizePostInterestTags } from "../../lib/postInterestPreferences";
 import {
   formatDateSummary,
   formatFinalizeRecurrenceSummaryLine,
@@ -267,6 +272,7 @@ export default function PostDetailBody({
   const dispatch = useDispatch();
   const authState = useSelector((state: RootState) => state.auth);
   const [reportDraft, setReportDraft] = useState<ReportDraft | null>(null);
+  const [interestPrefsOpen, setInterestPrefsOpen] = useState(false);
   const finalizeCaptionRef = useRef<HTMLTextAreaElement | null>(null);
   const finalizeCaptionValue = composeFinalizeCaption?.value;
   const finalizeCaptionFocused = Boolean(
@@ -303,6 +309,23 @@ export default function PostDetailBody({
     }
     setReportDraft(buildPostReportDraftFromFeedItem(post));
   }, [authState?.loading, authState?.user, dispatch, post]);
+
+  const resolvedPostInterestTags = useMemo(
+    () => normalizePostInterestTags(post.tags),
+    [post.tags]
+  );
+
+  const showInterestPreferences =
+    !composeFinalizeShell &&
+    isHomeInterestPrefsBackendEnabled() &&
+    !!authState?.user &&
+    post.status !== "draft" &&
+    resolvedPostInterestTags.length > 0;
+
+  const handleRequestInterestPreferences = useCallback(() => {
+    if (!showInterestPreferences) return;
+    setInterestPrefsOpen(true);
+  }, [showInterestPreferences]);
 
   // Emit post:changed when follow:changed fires for this post's author (sync feed + modal)
   useEffect(() => {
@@ -376,7 +399,7 @@ export default function PostDetailBody({
     if (onClose) {
       onClose();
     } else {
-      navigate(Paths.home);
+      navigate(appHomePath());
     }
   };
 
@@ -445,8 +468,11 @@ export default function PostDetailBody({
       : post.author?.display_name || post.author?.username || "User";
 
   const goToProfile = () => {
+    // Source post author only. posts.author_id is not the Duo or share actor.
     const slug = post.author?.username || post.author_id || "";
-    if (slug) navigate(Paths.user.replace(":username", slug));
+    if (!slug) return;
+    window.dispatchEvent(new CustomEvent(CLOSE_PEOPLE_PROFILE_OVERLAY_EVENT));
+    navigate(profileByUsername(slug));
   };
 
   // HERO images: feed/detail keep shared carousel order. Finalize honors
@@ -1051,6 +1077,7 @@ export default function PostDetailBody({
             <Avatar
               className="shrink-0"
               url={anon ? undefined : post.author?.avatar_url || undefined}
+              echoPreset={anon ? undefined : post.author?.echo_preset}
               name={anon ? post.anonymous_name || "Anonymous" : displayName}
               size={40}
               onClick={anon ? undefined : goToProfile}
@@ -1092,6 +1119,10 @@ export default function PostDetailBody({
                   onDelete={handleAfterDelete}
                   isDraft={isDraft}
                   onRequestReport={handleRequestPostReport}
+                  showInterestPreferences={showInterestPreferences}
+                  onRequestInterestPreferences={
+                    handleRequestInterestPreferences
+                  }
                   dropdownZClassName={onClose ? "z-[130]" : undefined}
                   postType={detailPostType}
                   postCaption={post.caption}
@@ -1114,6 +1145,11 @@ export default function PostDetailBody({
               </div>
             ) : null}
           </div>
+        ) : null}
+
+        {/* Published: Special Notes → Caption → Location → Schedule → Tags → Rating */}
+        {!composeFinalizeShell && publishedV4KeyDetailValues.length > 0 ? (
+          <PostV4KeyDetailsReadOnly values={publishedV4KeyDetailValues} />
         ) : null}
 
         {/* Caption (read-only, or inline editor on create finalize) */}
@@ -1279,8 +1315,15 @@ export default function PostDetailBody({
           </p>
         ) : null}
 
-        {!composeFinalizeShell && publishedV4KeyDetailValues.length > 0 ? (
-          <PostV4KeyDetailsReadOnly values={publishedV4KeyDetailValues} />
+        {!composeFinalizeShell && publishedCarrierSlot0Location ? (
+          <div className="mt-3" data-location-section>
+            <PostV4LocationReadOnly
+              locationName={publishedCarrierSlot0Location.locationName}
+              locationUrl={publishedCarrierSlot0Location.locationUrl}
+              locationDesc={publishedCarrierSlot0Location.locationDesc}
+              locationNotes={publishedCarrierSlot0Location.locationNotes}
+            />
+          </div>
         ) : null}
 
         {!composeFinalizeCaption && composeFinalizeBelowCaption ? (
@@ -1304,27 +1347,6 @@ export default function PostDetailBody({
         >
           {!composeFinalizeStripPreviewMeta ? (
             <>
-              {/* Post-detail hashtags: only when real tags exist (no Event/Place fallback). */}
-              {tags.length > 0 ? (
-                <div
-                  className="mt-4 w-full max-w-[80%] min-w-0 overflow-x-auto pb-2 pt-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-                  data-hashtag-row
-                  role="region"
-                  aria-label="Hashtags"
-                >
-                  <div className="flex w-max min-w-0 flex-nowrap gap-1.5">
-                    {tags.map((t, i) => (
-                      <span
-                        key={`tag-${i}`}
-                        className="shrink-0 rounded-full border border-[var(--border)]/55 bg-[var(--surface)]/16 px-2 py-0.5 text-[10px] font-medium leading-tight text-[var(--text)]/62 app-dark:border-white/20 app-dark:bg-white/[0.06] app-dark:text-white/58"
-                      >
-                        {formatHashtagForDisplay(t)}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-
               {/* Dates & Recurring — helpers unchanged; border-only shell */}
               {showScheduleBlock && (
                 <div className="mt-3 rounded-xl border border-[var(--border)]/70 bg-transparent px-3 py-2.5 app-dark:border-white/22">
@@ -1371,14 +1393,24 @@ export default function PostDetailBody({
                 </div>
               )}
 
-              {!composeFinalizeShell && publishedCarrierSlot0Location ? (
-                <div className="mt-3" data-location-section>
-                  <PostV4LocationReadOnly
-                    locationName={publishedCarrierSlot0Location.locationName}
-                    locationUrl={publishedCarrierSlot0Location.locationUrl}
-                    locationDesc={publishedCarrierSlot0Location.locationDesc}
-                    locationNotes={publishedCarrierSlot0Location.locationNotes}
-                  />
+              {/* Post-detail hashtags: only when real tags exist (no Event/Place fallback). */}
+              {tags.length > 0 ? (
+                <div
+                  className="mt-4 w-full max-w-[80%] min-w-0 overflow-x-auto pb-2 pt-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                  data-hashtag-row
+                  role="region"
+                  aria-label="Hashtags"
+                >
+                  <div className="flex w-max min-w-0 flex-nowrap gap-1.5">
+                    {tags.map((t, i) => (
+                      <span
+                        key={`tag-${i}`}
+                        className="shrink-0 rounded-full border border-[var(--border)]/55 bg-[var(--surface)]/16 px-2 py-0.5 text-[10px] font-medium leading-tight text-[var(--text)]/62 app-dark:border-white/20 app-dark:bg-white/[0.06] app-dark:text-white/58"
+                      >
+                        {formatHashtagForDisplay(t)}
+                      </span>
+                    ))}
+                  </div>
                 </div>
               ) : null}
 
@@ -1626,6 +1658,12 @@ export default function PostDetailBody({
         open={reportDraft !== null}
         draft={reportDraft}
         onClose={() => setReportDraft(null)}
+      />
+
+      <PostInterestPreferencesHost
+        open={interestPrefsOpen}
+        postTags={resolvedPostInterestTags}
+        onClose={() => setInterestPrefsOpen(false)}
       />
     </>
   );

@@ -70,37 +70,21 @@ describe("People rapid-nav preload + Group media pending", () => {
     expect(pending.status).toBe("pending");
     expect(pending.items).toEqual([]);
 
-    const surface = read(
-      "components/people/PeopleGroupPublishedMediaSurface.tsx"
-    );
-    expect(surface).toContain("mediaPending");
-    expect(surface).toContain("data-people-group-media-loading");
-    expect(surface).toContain("showPendingLoading");
-  });
-
-  it("5: Group published-media loading affordance remains on surface component", () => {
-    const surface = read(
-      "components/people/PeopleGroupPublishedMediaSurface.tsx"
-    );
-    expect(surface).toContain("VideoPlaybackLoadingSpinner");
-    expect(surface).toContain('data-people-group-media-loading="true"');
-    // Group Up feed uses organizer identity; published-media surface stays available.
     const body = read("pages/people/GroupUpDeckBody.tsx");
     expect(body).toContain("PeopleGroupUpFeedCard");
+    expect(body).not.toContain("PeopleGroupPublishedMediaSurface");
   });
 
-  it("6: settled empty Group does not show loading", () => {
+  it("5: Group Up feed uses organizer identity on the live card", () => {
+    const body = read("pages/people/GroupUpDeckBody.tsx");
+    expect(body).toContain("PeopleGroupUpFeedCard");
+    expect(body).toContain("creatorEchoPreset");
+  });
+
+  it("6: settled empty Group is not pending", () => {
     const empty = lookupGroupPublishedMedia({ "post-1": [] }, "post-1", false);
     expect(empty.status).toBe("settled");
     expect(empty.items).toEqual([]);
-
-    const surface = read(
-      "components/people/PeopleGroupPublishedMediaSurface.tsx"
-    );
-    expect(surface).toContain("data-people-group-no-media");
-    expect(surface).toContain(
-      "showPendingLoading = mediaPending && !url && !videoItem"
-    );
   });
 
   it("7: settled media removes loading state", () => {
@@ -145,13 +129,11 @@ describe("People rapid-nav preload + Group media pending", () => {
     expect(plans).toContain("PeopleOpenPlanFeedCard");
   });
 
-  it("11: Group poster-only video behavior is unchanged", () => {
-    const surface = read(
-      "components/people/PeopleGroupPublishedMediaSurface.tsx"
-    );
-    expect(surface).toContain('data-people-group-video-playback="poster-only"');
-    expect(surface).not.toContain("PublishedVideoPlayer");
-    expect(surface).toContain("PiPlayFill");
+  it("11: live Groups deck does not mount a Groups video plate", () => {
+    const body = read("pages/people/GroupUpDeckBody.tsx");
+    expect(body).not.toContain("PeopleGroupPublishedMediaSurface");
+    expect(body).not.toContain("PublishedVideoPlayer");
+    expect(body).toContain("PeopleGroupUpFeedCard");
   });
 
   it("12: exhausted deck never shows an indefinite loading indicator", () => {
@@ -160,10 +142,7 @@ describe("People rapid-nav preload + Group media pending", () => {
     expect(body).toContain("trueCaughtUp");
     // Loading spinner is media-plate only via mediaPending — not deck-empty path.
     expect(body).not.toContain("VideoPlaybackLoadingSpinner");
-    const surface = read(
-      "components/people/PeopleGroupPublishedMediaSurface.tsx"
-    );
-    expect(surface).toContain("VideoPlaybackLoadingSpinner");
+    expect(body).toContain("PeopleGroupUpFeedCard");
   });
 
   it("lookup: unavailable / missing source are not pending", () => {

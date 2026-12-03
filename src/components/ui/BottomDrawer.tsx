@@ -139,7 +139,10 @@ export default function BottomDrawer({
 }: BottomDrawerProps) {
   const [isMounted, setIsMounted] = useState(false);
   const blurBackdropClickRef = useRef(false);
-  const { keyboardInsetPx } = useCreateKeyboardInset();
+  /** Closed drawers skip Cap/VV listeners; stay live while open or during exit hold. */
+  const { keyboardInsetPx } = useCreateKeyboardInset({
+    enabled: open || isMounted,
+  });
   const rawKeyboardOffsetPx = Math.round(keyboardInsetPx);
   /**
    * Lift sheet from viewport bottom on keyboard (iOS always; Android when

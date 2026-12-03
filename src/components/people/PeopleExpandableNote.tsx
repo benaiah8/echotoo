@@ -22,6 +22,7 @@ import {
 import { createPortal } from "react-dom";
 import { PiX } from "react-icons/pi";
 import { useInviteOverlaySyntheticHistory } from "../../hooks/useInviteOverlaySyntheticHistory";
+import { useTabActive } from "../../router/PersistentTabContainer.new";
 import { peopleIdentityMovedPastTapThreshold } from "../../lib/people/mineIdentityGesture";
 import Avatar from "../ui/Avatar";
 
@@ -49,6 +50,8 @@ export type PeopleExpandableNoteFloatingPerson = {
   identityKey: string;
   displayName: string;
   avatarUrl?: string | null;
+  /** Stored Echo already on the person. Not assigned when absent. */
+  echoPreset?: string | null;
   userId?: string | null;
   /** Open Plans pre-accept: no avatar / no real name in the floating header. */
   anonymous?: boolean;
@@ -59,6 +62,7 @@ type FloatingSnapshot = {
   note: string;
   displayName: string;
   avatarUrl: string | null;
+  echoPreset: string | null;
   userId: string | null;
   anonymous: boolean;
 };
@@ -141,6 +145,7 @@ export default function PeopleExpandableNote({
   const textId = useId();
   const personNameId = useId();
   const isFloating = expansionMode === "floating";
+  const peopleTabVisible = useTabActive("people");
   const inlineExpanded = expanded && !isFloating;
   const personMatches =
     Boolean(floatingPerson) && floatingPerson!.identityKey === resetKey;
@@ -166,6 +171,13 @@ export default function PeopleExpandableNote({
       setFloatingSnapshot(null);
     }
   }, [interactive, expanded]);
+
+  useEffect(() => {
+    if (peopleTabVisible || !isFloating) return;
+    if (!expanded && floatingSnapshot == null) return;
+    setExpanded(false);
+    setFloatingSnapshot(null);
+  }, [peopleTabVisible, isFloating, expanded, floatingSnapshot]);
 
   useEffect(() => {
     onExpandedChange?.(expanded);
@@ -194,6 +206,9 @@ export default function PeopleExpandableNote({
       avatarUrl: floatingPerson.anonymous
         ? null
         : (floatingPerson.avatarUrl ?? null),
+      echoPreset: floatingPerson.anonymous
+        ? null
+        : (floatingPerson.echoPreset ?? null),
       userId: floatingPerson.anonymous
         ? null
         : (floatingPerson.userId ?? null),
@@ -327,7 +342,7 @@ export default function PeopleExpandableNote({
 
   const snap = floatingSnapshot;
   const floatingPortal =
-    floatingOpen && snap && typeof document !== "undefined"
+    floatingOpen && peopleTabVisible && snap && typeof document !== "undefined"
       ? createPortal(
           <div
             className="pointer-events-auto fixed inset-0 flex items-center justify-center px-3"
@@ -392,6 +407,7 @@ export default function PeopleExpandableNote({
                   {snap.anonymous ? null : (
                     <Avatar
                       url={snap.avatarUrl}
+                      echoPreset={snap.echoPreset}
                       name={snap.displayName}
                       userId={snap.userId}
                       size={FLOATING_AVATAR_PX}

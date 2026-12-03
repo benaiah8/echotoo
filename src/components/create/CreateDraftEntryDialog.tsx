@@ -4,6 +4,7 @@ import FrostedCenterModal, {
   frostedModalPanelStyle,
 } from "../ui/FrostedCenterModal";
 import { getConfirmDialogButtonClass } from "../ui/ConfirmDialog";
+import { usePublishedVideoObscuringOverlay } from "../../lib/publishedMedia";
 
 type Props = {
   open: boolean;
@@ -22,6 +23,9 @@ export default function CreateDraftEntryDialog({
   onContinueDraft,
   onStartNew,
 }: Props) {
+  // Covers Feed/Profile until dismiss or Create route deactivates the host.
+  usePublishedVideoObscuringOverlay(open, "create-draft-entry-dialog");
+
   return (
     <FrostedCenterModal
       open={open}

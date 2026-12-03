@@ -90,7 +90,7 @@ describe("groupDiscoverOpportunities", () => {
     );
   });
 
-  it("pulls same-person later rows into an open appearance when capacity remains", () => {
+  it("does not pull a later same-person row across another creator", () => {
     const ordered = [
       row("a1", "alice"),
       row("b1", "bob"),
@@ -98,13 +98,10 @@ describe("groupDiscoverOpportunities", () => {
       row("a3", "alice"),
     ];
     const groups = groupDiscoverOpportunities(ordered);
-    expect(groups[0]?.opportunities.map((o) => o.opportunity_id)).toEqual([
-      "a1",
-      "a2",
-      "a3",
-    ]);
-    expect(groups[1]?.opportunities.map((o) => o.opportunity_id)).toEqual([
-      "b1",
+    expect(groups.map((g) => g.opportunities.map((o) => o.opportunity_id))).toEqual([
+      ["a1"],
+      ["b1"],
+      ["a2", "a3"],
     ]);
   });
 

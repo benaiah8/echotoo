@@ -20,7 +20,6 @@ import {
 } from "../../lib/mediaGalleryLightboxBackGuard";
 import { subscribeAndroidHardwareBack } from "../../lib/androidPostDetailModalBack";
 import {
-  profileIdentityInitial,
   resolveProfileIdentityMedia,
   type ProfileIdentityMediaSource,
 } from "../../lib/profileIdentityMedia";
@@ -48,6 +47,7 @@ import {
   applyMineStackImgNode,
   ensureMountedPhotoDecoded,
   isMountedPhotoPaintReady,
+  isMountedPhotoShowingSrc,
   nextMineFrontPaintReady,
   peopleDuoPeekTransformOrigin,
   peopleDuoPhotoPeekTransform,
@@ -143,6 +143,12 @@ export type PeopleCandidateMediaProps = {
   hideMinePhotoIndicators?: boolean;
   /** Duo modern: side-peek pose; default Mine upward stack. */
   mineStackPose?: "mine" | "duoModern";
+  /**
+   * Open Plan feed: run mounted front decode even when isCurrent is false.
+   * Does not change ownership / gestures; Events keep focus-driven isCurrent.
+   * Never enable for every offscreen Discover Event row.
+   */
+  decodeFrontWhenMounted?: boolean;
 };
 
 const PRESET_SHELL =
@@ -195,6 +201,7 @@ export default function PeopleCandidateMedia({
   onFeedCharacterFallback,
   hideMinePhotoIndicators = false,
   mineStackPose = "mine",
+  decodeFrontWhenMounted = false,
 }: PeopleCandidateMediaProps) {
   const isMine = presentation === "mine";
   const frontShadow = isUnseen
@@ -486,8 +493,6 @@ export default function PeopleCandidateMedia({
     clearTapOrigin();
   }, [clearTapOrigin]);
 
-  const initial = profileIdentityInitial(source);
-
   const shellProps = {
     className: `relative h-full w-full ${
       feedLayout ? "overflow-hidden" : "overflow-visible"
@@ -565,6 +570,9 @@ export default function PeopleCandidateMedia({
         className={className}
         mediaRadius={feedMediaRadius}
         tapIdentityKey={identityKey}
+        echoPreset={feedEchoPreset}
+        discoverCompact={feedDiscoverCompact}
+        onPhotoFailure={onFeedCharacterFallback ?? undefined}
       />
     );
   }
@@ -579,7 +587,6 @@ export default function PeopleCandidateMedia({
         frontShadow={frontShadow}
         isUnseen={isUnseen}
         identityOverlay={identityOverlay}
-        initial={initial}
         atmosphereIdentityKey={identityKey}
         onMineAtmosphereChange={
           feedLayout ? undefined : onMineAtmosphereChange
@@ -595,6 +602,7 @@ export default function PeopleCandidateMedia({
         onFeedCharacterFallback={onFeedCharacterFallback}
         hideMinePhotoIndicators={hideMinePhotoIndicators}
         mineStackPose={mineStackPose}
+        decodeFrontWhenMounted={decodeFrontWhenMounted}
       />
     );
   }
@@ -611,7 +619,6 @@ export default function PeopleCandidateMedia({
       isCurrent={isCurrent}
       peekDirection={peekDirection}
       identityOverlay={identityOverlay}
-      initial={initial}
       feedLayout={feedLayout}
       feedDiscoverCompact={feedDiscoverCompact}
         feedEchoPreset={feedEchoPreset}
@@ -650,7 +657,6 @@ function MinePhotoStack({
   frontShadow,
   isUnseen = false,
   identityOverlay,
-  initial,
   atmosphereIdentityKey,
   onMineAtmosphereChange,
   onActiveIndexChange,
@@ -664,6 +670,7 @@ function MinePhotoStack({
   mineStackPose = "mine",
   mediaRadius = PEOPLE_MINE_CARD_RADIUS,
   rearMediaRadius = PEOPLE_DUO_REAR_RADIUS,
+  decodeFrontWhenMounted = false,
   ...shellProps
 }: {
   photos: string[];
@@ -672,7 +679,6 @@ function MinePhotoStack({
   frontShadow: string;
   isUnseen?: boolean;
   identityOverlay?: ReactNode;
-  initial: string;
   atmosphereIdentityKey: string;
   onMineAtmosphereChange?: (report: PeopleMineAtmosphereReport) => void;
   onActiveIndexChange?: (index: number) => void;
@@ -686,6 +692,7 @@ function MinePhotoStack({
   mineStackPose?: "mine" | "duoModern";
   mediaRadius?: string;
   rearMediaRadius?: string;
+  decodeFrontWhenMounted?: boolean;
 } & Record<string, unknown>) {
   const photoCount = photos.length;
   const reduceMotion = prefersPeopleMotionReduce();
@@ -710,8 +717,12 @@ function MinePhotoStack({
   const frontDecodeGenRef = useRef(0);
   const isCurrentRef = useRef(isCurrent);
   isCurrentRef.current = isCurrent;
+  const decodeFrontWhenMountedRef = useRef(decodeFrontWhenMounted);
+  decodeFrontWhenMountedRef.current = decodeFrontWhenMounted;
   const displayedRef = useRef(displayedIndex);
   displayedRef.current = displayedIndex;
+  const photosRef = useRef(photos);
+  photosRef.current = photos;
   const settleTimerRef = useRef(0);
   const fullscreenBtnRef = useRef<HTMLButtonElement | null>(null);
   const focusRestoreRef = useRef<HTMLElement | null>(null);
@@ -736,8 +747,10 @@ function MinePhotoStack({
     () => new Set()
   );
 
-  // Person / photo-list change: reset to controlled index.
-  useEffect(() => {
+  // Person / photo-list change: reset to controlled index, then keep any
+  // mounted image that is already showing this photo. A cached <img> will not
+  // fire onLoad again after this reset.
+  useLayoutEffect(() => {
     invalidate();
     setDisplayedIndex(safeIndex);
     setPhase("idle");
@@ -745,8 +758,13 @@ function MinePhotoStack({
     setDemotingIndex(null);
     setGalleryOpen(false);
     setMineFailedPhotos(new Set());
-    setFrontPaintReady(false);
-    setSlotPaintReady(new Set());
+    const ready = new Set<number>();
+    imgRefs.current.forEach((img, index) => {
+      const expected = avatarDisplayUrl(photos[index] ?? null);
+      if (isMountedPhotoShowingSrc(img, expected)) ready.add(index);
+    });
+    setSlotPaintReady(ready);
+    setFrontPaintReady(ready.has(safeIndex));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only on list identity
   }, [photosKey, invalidate]);
 
@@ -944,8 +962,18 @@ function MinePhotoStack({
         setPromotingIndex(null);
         setDemotingIndex(null);
         setPhase("idle");
+        const nextImg = imgRefs.current.get(requested) ?? null;
+        const expected = avatarDisplayUrl(
+          photosRef.current[requested] ?? null
+        );
+        const alreadyReady =
+          isMountedPhotoPaintReady(nextImg) &&
+          isMountedPhotoShowingSrc(nextImg, expected);
         setDisplayedIndex(requested);
-        setFrontPaintReady(false);
+        // Avoid forced unready flash when the incoming front is already painted
+        // (rare for single-front feed mounts; preserves stale-decode guards).
+        if (!alreadyReady) setFrontPaintReady(false);
+        else setFrontPaintReady(true);
         return;
       }
 
@@ -1076,12 +1104,17 @@ function MinePhotoStack({
   // Sync front readiness from the mounted <img> — including when a neighbor
   // becomes current (cached images may skip a second onLoad).
   // Do not treat warm-cache alone as ready; only the real element counts.
+  // Open Plan: decodeFrontWhenMounted runs decode without isCurrent ownership.
   useLayoutEffect(() => {
     const img = imgRefs.current.get(displayedIndex) ?? null;
-    const ready = isMountedPhotoPaintReady(img);
+    const expected = avatarDisplayUrl(photosRef.current[displayedIndex] ?? null);
+    const ready =
+      isMountedPhotoPaintReady(img) &&
+      isMountedPhotoShowingSrc(img, expected);
     markSlotPaintReady(displayedIndex, ready);
 
-    if (!isCurrent || !ready || !img) return;
+    const mayDecodeFront = isCurrent || decodeFrontWhenMounted;
+    if (!mayDecodeFront || !ready || !img) return;
 
     const checkGen = ++frontDecodeGenRef.current;
     const photoIndex = displayedIndex;
@@ -1092,7 +1125,8 @@ function MinePhotoStack({
           currentGeneration: frontDecodeGenRef.current,
           decodedPhotoIndex: photoIndex,
           displayedPhotoIndex: displayedRef.current,
-          stillCurrent: isCurrentRef.current,
+          stillCurrent:
+            isCurrentRef.current || decodeFrontWhenMountedRef.current,
         })
       ) {
         return;
@@ -1105,7 +1139,13 @@ function MinePhotoStack({
     return () => {
       frontDecodeGenRef.current += 1;
     };
-  }, [displayedIndex, photosKey, isCurrent, markSlotPaintReady]);
+  }, [
+    displayedIndex,
+    photosKey,
+    isCurrent,
+    decodeFrontWhenMounted,
+    markSlotPaintReady,
+  ]);
 
   // Shell atmosphere: only current slide; ready follows displayed front (not speculative index).
   useEffect(() => {
@@ -1256,14 +1296,22 @@ function MinePhotoStack({
           photoIndex === displayedIndex &&
           role === "front" &&
           !mineSlotFailed;
+        /**
+         * Duo modern: front paint shimmer while decoding.
+         * Discover feedLayout: same shimmer so opacity-0 photos do not read as a
+         * black hole on --app-canvas (surface-2 alone is often too dark).
+         */
         const showDuoFrontPaintLoader =
-          mineStackPose === "duoModern" &&
-          isCurrent &&
-          role === "front" &&
-          !mineSlotFailed &&
-          !slotReady &&
           Boolean(src) &&
-          phase !== "pending";
+          !slotReady &&
+          role === "front" &&
+          phase !== "pending" &&
+          ((mineStackPose === "duoModern" &&
+            isCurrent &&
+            !mineSlotFailed) ||
+            (feedLayout &&
+              !feedFailedPhotos.has(photoIndex) &&
+              !mineSlotFailed));
 
         const cardRadius =
           role === "front" ? mediaRadius : rearMediaRadius;
@@ -1351,7 +1399,7 @@ function MinePhotoStack({
                 }
               />
             ) : (
-              <EmptyFallback initial={initial} />
+              <EmptyFallback />
             )}
             {showDuoFrontPaintLoader ? (
               <DuoFrontPaintLoader show reduceMotion={reduceMotion} />
@@ -1524,7 +1572,6 @@ function DiscoverLegacyMedia({
   isCurrent,
   peekDirection,
   identityOverlay,
-  initial,
   feedLayout = false,
   feedDiscoverCompact = false,
   feedEchoPreset = null,
@@ -1545,7 +1592,6 @@ function DiscoverLegacyMedia({
   isCurrent: boolean;
   peekDirection: PeopleDuoPeekDirection;
   identityOverlay?: ReactNode;
-  initial: string;
   feedLayout?: boolean;
   feedDiscoverCompact?: boolean;
   feedEchoPreset?: string | null;
@@ -1567,6 +1613,8 @@ function DiscoverLegacyMedia({
     setFeedLegacyFailed(false);
     setMineLegacyFailed(false);
     setLegacyFacePaintReady(false);
+    // Keep original reset inputs only — do not reset on identity/gate churn.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resolved.primaryPhoto, resolved.kind, resolved.echoPreset, safeIndex]);
 
   const feedEchoOrEmpty = (preset: string | null | undefined) =>
@@ -1585,51 +1633,48 @@ function DiscoverLegacyMedia({
         onPaintReady={setLegacyFacePaintReady}
       />
     ) : (
-      <EmptyFallback initial={initial} />
+      <EmptyFallback />
     );
 
   useEffect(() => {
     if (!onMineAtmosphereChange || !isCurrent) return;
+    const report = (path: string | null, ready: boolean) => {
+      onMineAtmosphereChange({
+        identityKey: atmosphereIdentityKey,
+        path,
+        ready,
+      });
+    };
     if (resolved.kind === "echo" && resolved.echoPreset) {
       const src = avatarDisplayUrl(resolved.echoPreset);
       if (!src) {
-        onMineAtmosphereChange({
-          identityKey: atmosphereIdentityKey,
-          path: null,
-          ready: true,
-        });
+        report(null, true);
         return;
       }
-      onMineAtmosphereChange({
-        identityKey: atmosphereIdentityKey,
-        path: legacyFacePaintReady ? resolved.echoPreset : null,
-        ready: legacyFacePaintReady,
-      });
+      report(
+        legacyFacePaintReady ? resolved.echoPreset : null,
+        legacyFacePaintReady
+      );
       return;
     }
     if (resolved.kind === "legacy-photo" && resolved.primaryPhoto) {
       if (mineLegacyFailed) {
-        onMineAtmosphereChange({
-          identityKey: atmosphereIdentityKey,
-          path: mineEchoPreset,
-          ready: mineEchoPreset ? legacyFacePaintReady : true,
-        });
+        report(
+          mineEchoPreset,
+          mineEchoPreset ? legacyFacePaintReady : true
+        );
         return;
       }
-      onMineAtmosphereChange({
-        identityKey: atmosphereIdentityKey,
-        path: legacyFacePaintReady ? resolved.primaryPhoto : null,
-        ready: legacyFacePaintReady,
-      });
+      report(
+        legacyFacePaintReady ? resolved.primaryPhoto : null,
+        legacyFacePaintReady
+      );
       return;
     }
-    onMineAtmosphereChange({
-      identityKey: atmosphereIdentityKey,
-      path: null,
-      ready: true,
-    });
+    report(null, true);
   }, [
     atmosphereIdentityKey,
+    duoModernPaintGate,
     isCurrent,
     legacyFacePaintReady,
     mineEchoPreset,
@@ -1846,16 +1891,22 @@ function DiscoverLegacyMedia({
               ref={(node) => {
                 if (!duoModernPaintGate || !node) return;
                 const ready = isMountedPhotoPaintReady(node);
-                setLegacyFacePaintReady((prev) => (prev === ready ? prev : ready));
+                setLegacyFacePaintReady((prev) =>
+                  prev !== ready ? ready : prev
+                );
               }}
               onLoad={() => {
                 if (duoModernPaintGate) {
-                  setLegacyFacePaintReady((prev) => (prev === true ? prev : true));
+                  setLegacyFacePaintReady((prev) =>
+                    prev !== true ? true : prev
+                  );
                 }
               }}
               onError={() => {
                 if (duoModernPaintGate) {
-                  setLegacyFacePaintReady((prev) => (prev === true ? prev : true));
+                  setLegacyFacePaintReady((prev) =>
+                    prev !== true ? true : prev
+                  );
                 }
               }}
             />
@@ -1910,10 +1961,16 @@ function DiscoverLegacyMedia({
             ref={(node) => {
               if (!duoModernPaintGate || !node) return;
               const ready = isMountedPhotoPaintReady(node);
-              setLegacyFacePaintReady((prev) => (prev === ready ? prev : ready));
+              setLegacyFacePaintReady((prev) =>
+                prev !== ready ? ready : prev
+              );
             }}
             onLoad={() => {
-              if (duoModernPaintGate) setLegacyFacePaintReady(true);
+              if (duoModernPaintGate) {
+                setLegacyFacePaintReady((prev) =>
+                  prev !== true ? true : prev
+                );
+              }
             }}
             onError={() => {
               if (feedLayout) {
@@ -1924,7 +1981,9 @@ function DiscoverLegacyMedia({
                 return;
               }
               setMineLegacyFailed(true);
-              setLegacyFacePaintReady(false);
+              setLegacyFacePaintReady((prev) =>
+                prev !== false ? false : prev
+              );
             }}
           />
         ) : (
@@ -2007,12 +2066,14 @@ function DiscoverLegacyMedia({
   );
 }
 
-function EmptyFallback({ initial }: { initial: string }) {
+function EmptyFallback() {
   return (
     <div className="absolute inset-0 flex items-center justify-center bg-[var(--surface-2)]">
-      <div className="flex h-[38%] max-h-[9rem] w-[38%] max-w-[9rem] items-center justify-center rounded-full bg-[var(--brand)] font-semibold text-[var(--brand-ink)] ring-1 ring-[var(--border)]/40">
-        <span className="text-[28px] leading-none">{initial}</span>
-      </div>
+      <div
+        className="h-[38%] max-h-[9rem] w-[38%] max-w-[9rem] rounded-full bg-[var(--surface)] ring-1 ring-[var(--border)]/40"
+        data-people-candidate-media-empty="true"
+        aria-hidden
+      />
     </div>
   );
 }
@@ -2053,10 +2114,12 @@ function FeedEchoCompact({
     }
     setPaintReady(false);
     onPaintReadyRef.current?.(false);
-  }, [paintGate, src]);
+  }, [paintGate, preset, src]);
 
   const commitReady = (ready: boolean) => {
-    if (paintReadyRef.current === ready) return;
+    const prev = paintReadyRef.current;
+    const applied = prev !== ready;
+    if (!applied) return;
     paintReadyRef.current = ready;
     setPaintReady(ready);
     onPaintReadyRef.current?.(ready);

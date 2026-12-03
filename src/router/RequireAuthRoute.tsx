@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import { setAuthModal } from "../reducers/modalReducer";
-import { Paths } from "./Paths";
+import { appHomePath, isAppHomePath } from "../lib/webAppRouting";
 import { supabase } from "../lib/supabaseClient";
 
 interface RequireAuthRouteProps {
@@ -58,8 +58,9 @@ export function RequireAuthRoute({
     lastHandledKeyRef.current = location.key;
 
     dispatch(setAuthModal(true));
-    if (location.pathname !== Paths.home) {
-      navigate(Paths.home, { replace: true });
+    const home = appHomePath();
+    if (!isAppHomePath(location.pathname)) {
+      navigate(home, { replace: true });
     }
   }, [
     dispatch,

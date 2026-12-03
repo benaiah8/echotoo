@@ -75,6 +75,7 @@ export default function InboxConversationRowItem({
       avatarUrl: m.avatar_url,
       displayName: m.display_name,
       username: m.username,
+      ...(m.echo_preset !== undefined ? { echoPreset: m.echo_preset } : {}),
     }));
   }, [isGroup, row.member_preview]);
 
@@ -149,6 +150,7 @@ export default function InboxConversationRowItem({
           ) : (
             <Avatar
               url={row.avatar_url}
+              echoPreset={row.echo_preset}
               name={title}
               userId={row.other_user_id}
               size={48}
@@ -223,6 +225,9 @@ export function inboxRowNavigateState(
                   avatarUrl: m.avatar_url,
                   displayName: m.display_name,
                   username: m.username,
+                  ...(m.echo_preset !== undefined
+                    ? { echoPreset: m.echo_preset }
+                    : {}),
                 })),
               }
             : {}),
@@ -237,6 +242,9 @@ export function inboxRowNavigateState(
             ? { otherUsername: row.username.trim() }
             : {}),
           ...(row.avatar_url ? { otherAvatarUrl: row.avatar_url } : {}),
+          ...(row.echo_preset !== undefined
+            ? { otherEchoPreset: row.echo_preset }
+            : {}),
           ...(row.is_request ? { isRequest: true } : {}),
         }),
   };

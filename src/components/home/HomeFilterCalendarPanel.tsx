@@ -105,6 +105,7 @@ export default function HomeFilterCalendarPanel({
       className="w-full min-w-0 bg-transparent p-0"
       data-tour-target="home-filter-calendar"
       data-home-filters-calendar="true"
+      data-filter-calendar="true"
       data-home-calendar-month={pickerMonthToStartYmd(displayMonth)}
     >
       <CreateScheduleCalendarBody
@@ -117,6 +118,7 @@ export default function HomeFilterCalendarPanel({
         startMonth={startMonth}
         onDisplayMonthChange={handleDisplayMonthChange}
         homeDayEventCounts={homeDayEventCounts}
+        dayCountNoun="event"
         dayPickerClassName="rdp-theme--full-width"
       />
       {countsHint ? (

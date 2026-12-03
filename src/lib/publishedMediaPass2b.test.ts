@@ -153,7 +153,7 @@ describe("PASS 2B — frame lock behavior", () => {
     expect(locked.style.width).toBe("100%");
   });
 
-  it("7: mixed image/video locks to video ratio (stable-list ignores image samples)", () => {
+  it("7: mixed image/video without sync image dims locks to video; samples still ignored after commit", () => {
     const items = [
       ...imageItems(["https://cdn.example/a.jpg"]),
       {
@@ -172,7 +172,9 @@ describe("PASS 2B — frame lock behavior", () => {
       items,
       imageAspectSamples: [],
     });
+    // No width/height on image items → video baseline (Phase 2 needs sync metadata).
     expect(first.aspectRatio).toBeCloseTo(1080 / 1920, 5);
+    expect(first.source).toBe("video");
     const afterSamples = resolvePublishedMultiMediaFrame({
       items,
       imageAspectSamples: [

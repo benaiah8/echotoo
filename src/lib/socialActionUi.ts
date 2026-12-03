@@ -41,13 +41,20 @@ export function socialDuoFaceStableWidthClassName(
   return size === "compact" ? "min-w-[2.5rem]" : "min-w-[2.75rem]";
 }
 
+export type SocialGroupFacePresentation = "icon" | "labeled";
+
 /**
- * Compact Group face width for the word only (count badge adds width when present).
+ * Group face width — icon-only on Feed/Profile/Saved; labeled "Group" on Post Detail.
+ * Count badge adds width when present.
  */
 export function socialGroupFaceStableWidthClassName(
-  size?: "feed" | "compact" | "dock"
+  size?: "feed" | "compact" | "dock",
+  presentation: SocialGroupFacePresentation = "icon"
 ): string {
-  return size === "compact" ? "min-w-[2.75rem]" : "min-w-[3.25rem]";
+  if (presentation === "labeled") {
+    return size === "compact" ? "min-w-[2.75rem]" : "min-w-[3.25rem]";
+  }
+  return size === "compact" ? "min-w-[1.625rem]" : "min-w-[1.75rem]";
 }
 
 /**
@@ -195,8 +202,8 @@ export function socialPillClassName(opts: {
 
 /**
  * Integrated Group count badge — true circle; tone follows Group face.
- * Inactive (muted yellow): white circle / dark number.
- * Active (full yellow): green circle / brand-ink number.
+ * Light: white/green circle with dark digits.
+ * Dark: dark circle with light digits (high contrast on yellow face).
  * Never used for 0.
  */
 export function socialCountClassName(opts?: {
@@ -222,14 +229,15 @@ export function socialCountClassName(opts?: {
       ...shape,
       /* Green count reinforces active extrusion on brand-yellow face */
       "bg-[#21945C] text-[#29232B]",
-      "app-dark:bg-[var(--green-text)] app-dark:text-[var(--brand-ink)]",
+      /* Dark mode: dark plate + light digits for contrast on yellow */
+      "app-dark:bg-[#0b0b0b] app-dark:text-white",
     ].join(" ");
   }
 
   return [
     ...shape,
     "bg-white text-[#29232B]",
-    "app-dark:bg-white app-dark:text-[color:oklch(0.22_0.02_260)]",
+    "app-dark:bg-[#0b0b0b] app-dark:text-white",
   ].join(" ");
 }
 

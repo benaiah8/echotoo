@@ -38,6 +38,8 @@ export type DraftMediaOrderItem =
       kind: "image";
       clientId: string;
       url: string;
+      width?: number;
+      height?: number;
     }
   | {
       kind: "video";
@@ -46,9 +48,30 @@ export type DraftMediaOrderItem =
 
 export type DraftImageClientIdMap = Record<string, string>;
 
+/** Optional final pixel size for published `media_order` image entries. */
 export type PublishedMediaOrderItem =
-  | { kind: "image"; url: string }
+  | { kind: "image"; url: string; width?: number; height?: number }
   | { kind: "video"; mediaId: string };
+
+/** Positive finite pixel length for media_order / DraftImage dimensions. */
+export function positiveMediaDimension(
+  value: unknown,
+): number | undefined {
+  if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
+  const n = Math.round(value);
+  return n > 0 ? n : undefined;
+}
+
+export function withOptionalImageDimensions<T extends object>(
+  target: T,
+  width: unknown,
+  height: unknown,
+): T {
+  const w = positiveMediaDimension(width);
+  const h = positiveMediaDimension(height);
+  if (w == null || h == null) return target;
+  return { ...target, width: w, height: h };
+}
 
 export type DraftMediaOrderState = {
   mediaOrder: DraftMediaOrderItem[];
@@ -111,7 +134,13 @@ function parseMediaOrder(raw: unknown): DraftMediaOrderItem[] {
     if (rec.kind === "image") {
       if (typeof rec.clientId !== "string" || !rec.clientId) continue;
       if (typeof rec.url !== "string" || !rec.url) continue;
-      out.push({ kind: "image", clientId: rec.clientId, url: rec.url });
+      out.push(
+        withOptionalImageDimensions(
+          { kind: "image", clientId: rec.clientId, url: rec.url },
+          rec.width,
+          rec.height,
+        ),
+      );
       continue;
     }
     if (rec.kind === "video") {
@@ -252,8 +281,71 @@ export function getOrCreateImageClientId(
 export function imageOrderItem(
   url: string,
   clientId: string,
+  dims?: { width?: unknown; height?: unknown },
 ): DraftMediaOrderItem {
-  return { kind: "image", clientId, url };
+  return withOptionalImageDimensions(
+    { kind: "image", clientId, url },
+    dims?.width,
+    dims?.height,
+  );
+}
+
+type ImageMediaDimensionsMap = Record<string, { width: number; height: number }>;
+
+function readImageMediaDimensionsMap(): ImageMediaDimensionsMap {
+  const raw = readDraftMetaRecord().imageMediaDimensions;
+  if (!raw || typeof raw !== "object") return {};
+  const out: ImageMediaDimensionsMap = {};
+  for (const [url, dims] of Object.entries(
+    raw as Record<string, unknown>,
+  )) {
+    if (!url || !dims || typeof dims !== "object") continue;
+    const row = dims as Record<string, unknown>;
+    const w = positiveMediaDimension(row.width);
+    const h = positiveMediaDimension(row.height);
+    if (w == null || h == null) continue;
+    out[url] = { width: w, height: h };
+  }
+  return out;
+}
+
+/** Remember final pixel size by image URL (create/edit attach) for reconcile/publish. */
+export function rememberImageMediaDimensions(
+  url: string,
+  width: unknown,
+  height: unknown,
+): void {
+  const w = positiveMediaDimension(width);
+  const h = positiveMediaDimension(height);
+  const key = typeof url === "string" ? url.trim() : "";
+  if (w == null || h == null || !key) return;
+  const prev = readDraftMetaRecord();
+  const map = readImageMediaDimensionsMap();
+  writeDraftMetaRecord({
+    ...prev,
+    imageMediaDimensions: { ...map, [key]: { width: w, height: h } },
+  });
+}
+
+function resolveDraftImageDimensions(
+  url: string,
+  clientId: string,
+): { width?: number; height?: number } {
+  const fromMap = readImageMediaDimensionsMap()[url];
+  if (fromMap) {
+    return { width: fromMap.width, height: fromMap.height };
+  }
+  const localId =
+    (typeof clientId === "string" && clientId.trim()) ||
+    localIdFromLocalDraftImageUrl(url)?.trim() ||
+    "";
+  if (localId) {
+    const draft = readDraftImagesMeta().find((img) => img.localId === localId);
+    if (draft) {
+      return withOptionalImageDimensions({}, draft.width, draft.height);
+    }
+  }
+  return {};
 }
 
 export function videoOrderItem(clientId: string): DraftMediaOrderItem {
@@ -324,13 +416,17 @@ export function bootstrapMediaOrder(params: {
     if (isLocalDraftImageUrl(url)) {
       const localId = localIdFromLocalDraftImageUrl(url);
       if (!localId) continue;
-      order.push(imageOrderItem(url, localId));
+      order.push(
+        imageOrderItem(url, localId, resolveDraftImageDimensions(url, localId)),
+      );
       map = { ...map, [url]: localId };
       continue;
     }
     const { clientId, map: nextMap } = getOrCreateImageClientId(url, map);
     map = nextMap;
-    order.push(imageOrderItem(url, clientId));
+    order.push(
+      imageOrderItem(url, clientId, resolveDraftImageDimensions(url, clientId)),
+    );
   }
 
   return {
@@ -411,14 +507,18 @@ export function reconcileMediaOrder(params: {
     if (isLocalDraftImageUrl(url)) {
       const localId = localIdFromLocalDraftImageUrl(url);
       if (!localId) continue;
-      survivors.push(imageOrderItem(url, localId));
+      survivors.push(
+        imageOrderItem(url, localId, resolveDraftImageDimensions(url, localId)),
+      );
       map = { ...map, [url]: localId };
       urlsInOrder.add(url);
       continue;
     }
     const { clientId, map: nextMap } = getOrCreateImageClientId(url, map);
     map = nextMap;
-    survivors.push(imageOrderItem(url, clientId));
+    survivors.push(
+      imageOrderItem(url, clientId, resolveDraftImageDimensions(url, clientId)),
+    );
     urlsInOrder.add(url);
   }
 
@@ -541,14 +641,24 @@ export function ensureDraftMediaOrderPersisted(
   return rec.order;
 }
 
-/** Future publish mapping (C4 wiring deferred). */
+/** Map draft order → published `posts.media_order` (optional image width/height). */
 export function mapDraftMediaOrderToPublished(
   order: DraftMediaOrderItem[],
   videoMediaId: string | null | undefined,
 ): PublishedMediaOrderItem[] {
+  const draftByLocalId = new Map(
+    readDraftImagesMeta().map((img) => [img.localId, img] as const),
+  );
+  const dimsByUrl = readImageMediaDimensionsMap();
   return order.map((item) => {
     if (item.kind === "image") {
-      return { kind: "image", url: item.url };
+      const draft = draftByLocalId.get(item.clientId.trim());
+      const mapped = dimsByUrl[item.url];
+      return withOptionalImageDimensions(
+        { kind: "image" as const, url: item.url },
+        item.width ?? draft?.width ?? mapped?.width,
+        item.height ?? draft?.height ?? mapped?.height,
+      );
     }
     if (!videoMediaId) {
       throw new Error(
@@ -557,6 +667,34 @@ export function mapDraftMediaOrderToPublished(
     }
     return { kind: "video", mediaId: videoMediaId };
   });
+}
+
+/**
+ * Remember + attach optional dimensions on a draft media-order image URL
+ * (edit-mode upload; create uses DraftImage meta + this map as backup).
+ */
+export function patchDraftMediaOrderImageDimensions(
+  url: string,
+  width: unknown,
+  height: unknown,
+): void {
+  const key = typeof url === "string" ? url.trim() : "";
+  rememberImageMediaDimensions(key, width, height);
+  const w = positiveMediaDimension(width);
+  const h = positiveMediaDimension(height);
+  if (w == null || h == null || !key) return;
+  const state = readDraftMediaOrderState();
+  let changed = false;
+  const mediaOrder = state.mediaOrder.map((item) => {
+    if (item.kind !== "image" || item.url !== key) return item;
+    changed = true;
+    return withOptionalImageDimensions(item, w, h);
+  });
+  if (!changed) return;
+  writeDraftMediaOrderState(
+    { mediaOrder, imageMediaClientIds: state.imageMediaClientIds },
+    { notify: false },
+  );
 }
 
 /** `mediaOrder[0]` is the primary/cover media for future feed + publish. */

@@ -3,6 +3,7 @@
  */
 
 import { useEffect, useRef } from "react";
+import { watchConversationMembersRealtime } from "../lib/conversationMembersRealtimeAuth";
 import { supabase } from "../lib/supabaseClient";
 import { logDmRealtime } from "../lib/messagesRealtimeDebug";
 
@@ -74,7 +75,11 @@ export function useMessagesInboxRealtime({
 
     let cancelled = false;
 
-    const channel = supabase
+    const stop = watchConversationMembersRealtime({
+      expectedUserId: me,
+      isCurrent: () => !cancelled && (viewerUserId ?? "").trim() === me,
+      subscribe: () =>
+        supabase
       .channel(`dm-inbox:${me}`)
       .on(
         "postgres_changes",
@@ -171,11 +176,12 @@ export function useMessagesInboxRealtime({
           status,
         });
         onStatusRef.current?.(status);
-      });
+      }),
+    });
 
     return () => {
       cancelled = true;
-      void supabase.removeChannel(channel);
+      stop();
     };
   }, [viewerUserId, enabled]);
 }

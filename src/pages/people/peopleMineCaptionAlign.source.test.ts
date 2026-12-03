@@ -32,10 +32,11 @@ describe("Mine caption Back-align structure (source)", () => {
     expect(feed).toContain("--safe-area-bottom-layout");
   });
 
-  it("Legacy carousel surplus CSS var remains available", () => {
+  it("carousel keeps zero top pad; surplus lives in the slide", () => {
     const src = read("MatchDeckCarousel.tsx");
-    expect(src).toContain("--people-mine-surplus-pad-top");
+    expect(src).toContain("surplus pad lives in-slide");
     expect(src).toContain("paddingTop: 0");
+    expect(src).not.toContain("--people-mine-surplus-pad-top");
     expect(src).not.toContain("mineViewportLiftPx");
     expect(src).not.toContain("overflow-y-visible");
     expect(src).not.toContain("peopleShellMineSourceBackAlignLiftPx");

@@ -1336,6 +1336,23 @@ export function isMountedPhotoPaintReady(img: HTMLImageElement | null): boolean 
   return true;
 }
 
+/**
+ * Cached <img> elements often never fire onLoad again. Ready only when this
+ * node is complete, has pixels, and is showing the expected src — not the
+ * previous photo that still has a non-zero naturalWidth.
+ */
+export function isMountedPhotoShowingSrc(
+  img: HTMLImageElement | null,
+  expectedSrc: string | null | undefined
+): boolean {
+  if (!isMountedPhotoPaintReady(img) || !img) return false;
+  if (typeof expectedSrc !== "string" || expectedSrc.length === 0) return false;
+  if (img.getAttribute("src") !== expectedSrc) return false;
+  const painted = img.currentSrc;
+  if (!painted) return false;
+  return painted === expectedSrc || painted === img.src;
+}
+
 export function reduceMineSlotPaintReady(
   prev: ReadonlySet<number>,
   photoIndex: number,

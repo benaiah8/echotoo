@@ -199,7 +199,9 @@ describe("PASS 3B — wiring (Detail ↔ fullscreen)", () => {
 
   it("14: Detail inactive while fullscreen open (no dual playback)", () => {
     const carousel = read("src/components/detail/PublishedMediaCarousel.tsx");
-    expect(carousel).toContain("isActive={i === index && !fullscreenOpen}");
+    expect(carousel).toMatch(
+      /isActive=\{\s*i === index && !fullscreenOpen && !obscuredByOverlay\s*\}/,
+    );
   });
 
   it("15: image fullscreen path unchanged (no required video handoff)", () => {

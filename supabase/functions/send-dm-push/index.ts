@@ -14,7 +14,10 @@ import {
   jsonResponse,
   toPublicMediaAvatarUrl,
 } from "../_shared/push/edgeAuth.ts";
-import { buildDmFcmPayload } from "../_shared/push/payloadBuilders.ts";
+import {
+  buildDmFcmPayload,
+  duoCommentPushPreview,
+} from "../_shared/push/payloadBuilders.ts";
 import { loadPushDeviceTargets } from "../_shared/push/recipientDevices.ts";
 import { sendPushToDeviceTargets, formatPushFailuresSummary } from "../_shared/push/sendPushToUsers.ts";
 
@@ -152,6 +155,65 @@ async function isRecipientMuted(
   return data?.notifications_muted === true;
 }
 
+function snapshotOrigin(value: unknown): string | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const origin = (value as { origin?: unknown }).origin;
+  return typeof origin === "string" ? origin : null;
+}
+
+/**
+ * Replace a Duo comment's generic outbox line with the stored note only when
+ * this recipient is still a member of that conversation. Lookup failure keeps
+ * the outbox text. The note is not written to logs.
+ */
+async function trayBodyForRecipient(
+  supabaseAdmin: ReturnType<typeof createServiceRoleClient>,
+  input: {
+    recipientUserId: string;
+    conversationId: string;
+    senderUserId: string;
+    body: string;
+    messageId?: string;
+  }
+): Promise<string> {
+  const messageId = (input.messageId ?? "").trim();
+  if (!messageId) return input.body;
+
+  const { data: message, error: messageError } = await supabaseAdmin
+    .from("messages")
+    .select("conversation_id,sender_user_id,body,message_kind,reference_snapshot")
+    .eq("id", messageId)
+    .maybeSingle();
+  if (messageError || !message) return input.body;
+
+  const row = message as {
+    conversation_id?: string;
+    sender_user_id?: string;
+    body?: string | null;
+    message_kind?: string | null;
+    reference_snapshot?: unknown;
+  };
+  if ((row.conversation_id ?? "") !== input.conversationId) return input.body;
+  if ((row.sender_user_id ?? "") !== input.senderUserId) return input.body;
+
+  const preview = duoCommentPushPreview({
+    messageKind: row.message_kind,
+    origin: snapshotOrigin(row.reference_snapshot),
+    note: row.body,
+  });
+  if (!preview) return input.body;
+
+  const { data: member, error: memberError } = await supabaseAdmin
+    .from("conversation_members")
+    .select("user_id")
+    .eq("conversation_id", input.conversationId)
+    .eq("user_id", input.recipientUserId)
+    .is("left_at", null)
+    .maybeSingle();
+  if (memberError || !member) return input.body;
+  return preview;
+}
+
 async function sendDmPushForPayload(
   supabaseAdmin: ReturnType<typeof createServiceRoleClient>,
   supabaseUrl: string,
@@ -207,12 +269,14 @@ async function sendDmPushForPayload(
     }
   }
 
+  const resolvedBody = (await trayBodyForRecipient(supabaseAdmin, input)).trim();
+  const trayBody = resolvedBody.slice(0, 200) || "New message";
   const fcmData = buildDmFcmPayload({
     type: kind,
     conversationId: input.conversationId,
     messageId: input.messageId,
     senderUserId: input.senderUserId,
-    body: input.body,
+    body: trayBody,
     senderName,
     avatarUrl,
     groupName: input.groupName,
@@ -222,7 +286,6 @@ async function sendDmPushForPayload(
     kind === "group_message" && input.groupName
       ? input.groupName
       : senderName ?? "New message";
-  const trayBody = input.body.trim().slice(0, 200) || "New message";
 
   const batch = await sendPushToDeviceTargets({
     accessToken,

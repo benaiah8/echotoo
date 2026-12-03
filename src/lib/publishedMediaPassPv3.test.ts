@@ -15,6 +15,7 @@ import {
   PUBLISHED_LIST_VIDEO_DWELL_MS,
   PUBLISHED_LIST_VIDEO_VISIBILITY_RATIO,
   PUBLISHED_MEDIA_SWIPE_NO_SELECTOR,
+  registerPublishedListVideoHost,
   requestPublishedListVideoOwnership,
   getPublishedListVideoOwnerId,
   releaseAllPublishedListVideoOwnership,
@@ -23,6 +24,8 @@ import {
   ensurePublishedListVideoDocumentVisibilityCleanup,
   type PublishedPostMediaRow,
 } from "./publishedMedia";
+
+const TEST_HOST = "test-host";
 
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
@@ -53,6 +56,7 @@ describe("PASS PV3 — Feed/Profile published media + list autoplay", () => {
   beforeEach(() => {
     __resetPublishedMediaCacheForTests();
     __resetPublishedListVideoCoordinatorForTests();
+    registerPublishedListVideoHost(TEST_HOST);
   });
 
   it("A: image-only Feed post still uses legacy MediaCarousel path", () => {
@@ -168,11 +172,13 @@ describe("PASS PV3 — Feed/Profile published media + list autoplay", () => {
     const revoked: string[] = [];
     requestPublishedListVideoOwnership({
       ownerId: "a",
+      hostId: TEST_HOST,
       onRevoke: () => revoked.push("a"),
     });
     expect(getPublishedListVideoOwnerId()).toBe("a");
     requestPublishedListVideoOwnership({
       ownerId: "b",
+      hostId: TEST_HOST,
       onRevoke: () => revoked.push("b"),
     });
     expect(getPublishedListVideoOwnerId()).toBe("b");
@@ -193,6 +199,7 @@ describe("PASS PV3 — Feed/Profile published media + list autoplay", () => {
     ensurePublishedListVideoDocumentVisibilityCleanup();
     requestPublishedListVideoOwnership({
       ownerId: "x",
+      hostId: TEST_HOST,
       onRevoke: () => {},
     });
     releaseAllPublishedListVideoOwnership();
@@ -239,10 +246,12 @@ describe("PASS PV3 — Feed/Profile published media + list autoplay", () => {
     expect(player).toContain("Processing poll while active");
   });
 
-  it("V: list video loops while active", () => {
+  it("V: list video loops while eligible (gated ended; no HTML loop)", () => {
     const player = read("src/components/detail/PublishedVideoPlayer.tsx");
-    expect(player).toContain("loop={isListSurface}");
-    expect(player).toContain("if (!isListSurface || !isActive) return;");
+    // V2B: HTML loop bypassed ownership/viewport — restart via gated onEnded.
+    expect(player).toContain("loop={false}");
+    expect(player).not.toContain("loop={isListSurface}");
+    expect(player).toContain('assertListPlaybackEligible("ended-loop")');
   });
 
   it("W: autoplay failure falls back safely (no retry storm)", () => {
@@ -310,12 +319,14 @@ describe("PASS PV3 — Feed/Profile published media + list autoplay", () => {
 describe("PASS PV3 — coordinator unit", () => {
   beforeEach(() => {
     __resetPublishedListVideoCoordinatorForTests();
+    registerPublishedListVideoHost(TEST_HOST);
   });
 
   it("releaseAll clears owner", () => {
     let revoked = false;
     requestPublishedListVideoOwnership({
       ownerId: "z",
+      hostId: TEST_HOST,
       onRevoke: () => {
         revoked = true;
       },

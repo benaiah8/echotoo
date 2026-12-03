@@ -51,6 +51,8 @@ jobs:
           } > .env
 
       - name: Build web assets
+        env:
+          ECHOTOO_BUILD_TARGET: ios
         run: npm run build
 
       # Generate ios/ on the runner only when absent; otherwise use committed ios/.

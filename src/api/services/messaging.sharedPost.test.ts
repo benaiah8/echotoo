@@ -98,6 +98,43 @@ describe("sendSharedPostMessage", () => {
   });
 });
 
+describe("sendDuoComment", () => {
+  beforeEach(() => {
+    vi.resetModules();
+  });
+
+  it("parses message, created, and conversation_created", async () => {
+    const { supabase } = await import("../../lib/supabaseClient");
+    vi.mocked(supabase.rpc).mockResolvedValue({
+      data: {
+        message: {
+          ...messageRow,
+          reference_snapshot: { v: 1, post_type: "hangout", origin: "duo" },
+        },
+        created: true,
+        conversation_created: false,
+      },
+      error: null,
+      count: null,
+      status: 200,
+      statusText: "OK",
+    });
+    const { sendDuoComment } = await import("./messaging");
+    const result = await sendDuoComment("user-2", "post-1", "Hello", "client-1");
+    expect(result.error).toBeNull();
+    expect(result.data?.created).toBe(true);
+    expect(result.data?.conversationCreated).toBe(false);
+    expect(result.data?.message.conversation_id).toBe("conv-1");
+    expect(result.data?.message.body).toBe("Hello");
+    expect(supabase.rpc).toHaveBeenCalledWith("send_duo_comment", {
+      p_recipient_user_id: "user-2",
+      p_source_post_id: "post-1",
+      p_note: "Hello",
+      p_client_message_id: "client-1",
+    });
+  });
+});
+
 describe("shared post snapshot origin", () => {
   beforeEach(() => {
     vi.resetModules();

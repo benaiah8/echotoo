@@ -1,4 +1,10 @@
-import React, { useCallback, useEffect, useState, useRef } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  useRef,
+} from "react";
 import { createComment } from "../../api/services/comments";
 import Avatar from "./Avatar";
 import { supabase } from "../../lib/supabaseClient";
@@ -36,6 +42,26 @@ const COMMENT_IMAGE_UPLOAD_LOG = "[CommentImageUpload]";
 
 /** Align with useCreateKeyboardInset — keyboard "open" for follow-up scroll. */
 const KEYBOARD_LIFT_SCROLL_THRESHOLD_PX = 48;
+
+/**
+ * Auto-grow: 1 → 4 lines, then internal scroll.
+ * Min height matches the h-9 (36px) image/send control track (not the 32px avatar face).
+ * V-pad + line-height center one-line text inside the border-box (1px border top+bottom).
+ */
+const COMPOSER_CONTROL_H_PX = 36; // Tailwind h-9
+const COMPOSER_LINE_PX = 20;
+const COMPOSER_BORDER_Y_PX = 2;
+const COMPOSER_MIN_LINES = 1;
+const COMPOSER_MAX_LINES = 4;
+const COMPOSER_V_PAD_PX =
+  (COMPOSER_CONTROL_H_PX - COMPOSER_BORDER_Y_PX - COMPOSER_LINE_PX) / 2; // 7
+const COMPOSER_MIN_H = COMPOSER_CONTROL_H_PX; // 36
+const COMPOSER_MAX_H =
+  COMPOSER_BORDER_Y_PX +
+  COMPOSER_V_PAD_PX * 2 +
+  COMPOSER_LINE_PX * COMPOSER_MAX_LINES; // 96
+/** Tolerate tiny empty-state scrollHeight noise without growing past the control track. */
+const COMPOSER_EMPTY_SCROLL_SLACK_PX = 2;
 
 interface Props {
   postId: string;
@@ -82,13 +108,16 @@ export default function FloatingCommentInput({
     username: string;
     display_name: string;
     avatar_url?: string;
+    echo_preset?: string | null;
   } | null>(null);
   const [uploadedImage, setUploadedImage] = useState<string | null>(null);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  /** Modal + full-page composer text field. */
-  const composerInputRef = useRef<HTMLInputElement>(null);
+  /** Modal + full-page composer textarea. */
+  const composerInputRef = useRef<HTMLTextAreaElement>(null);
   const didAutoFocusRef = useRef(false);
+  /** True when composer height exceeds one line — drives pill rounding / control align. */
+  const [composerMultiLine, setComposerMultiLine] = useState(false);
   /** Tracks IME-open for one follow-up scroll after inset crosses threshold (modal). */
   const prevKeyboardLiftRef = useRef(0);
   /** Skip smooth scroll on the next focus when entering reply mode programmatically. */
@@ -195,6 +224,7 @@ export default function FloatingCommentInput({
             username: profile.username || "",
             display_name: profile.display_name || "",
             avatar_url: profile.avatar_url || undefined,
+            echo_preset: profile.echo_preset,
           });
         }
       }
@@ -225,8 +255,28 @@ export default function FloatingCommentInput({
     []
   );
 
+  const syncComposerHeight = useCallback(() => {
+    const el = composerInputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.overflowY = "hidden";
+    const contentH = el.scrollHeight;
+    // Empty / one-line: snap scrollHeight noise to the 36px control track.
+    const next =
+      contentH <= COMPOSER_MIN_H + COMPOSER_EMPTY_SCROLL_SLACK_PX
+        ? COMPOSER_MIN_H
+        : Math.min(COMPOSER_MAX_H, contentH);
+    el.style.height = `${next}px`;
+    el.style.overflowY = contentH > COMPOSER_MAX_H ? "auto" : "hidden";
+    setComposerMultiLine(next > COMPOSER_MIN_H + 1);
+  }, []);
+
+  useLayoutEffect(() => {
+    syncComposerHeight();
+  }, [content, syncComposerHeight]);
+
   const focusComposerInput = useCallback(
-    (el: HTMLInputElement) => {
+    (el: HTMLTextAreaElement) => {
       if (isModal) {
         const coarseOrNative =
           isNativeApp() ||
@@ -527,11 +577,15 @@ export default function FloatingCommentInput({
     }
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    // IME composition — do not submit mid-composition (e.g. CJK).
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      handleSubmit(e);
+      if (isSubmitting) return;
+      void handleSubmit(e);
     }
+    // Shift+Enter: default inserts newline
   };
 
   // Non-modal: above BottomTab or flush when scrolled. Modal: floating glass pill (BottomTab-style offset).
@@ -656,7 +710,9 @@ export default function FloatingCommentInput({
             className={[
               "pointer-events-auto min-w-0 overflow-hidden transition-[box-shadow,filter,border-radius] duration-200",
               POST_DETAIL_GLASS_PILL_WIDTH_CLASS,
-              uploadedImage ? "rounded-2xl" : "rounded-full",
+              uploadedImage || composerMultiLine
+                ? "rounded-2xl"
+                : "rounded-full",
               "border border-[var(--bottom-tab-border)]",
               "bg-[var(--glass-bg)] backdrop-blur-[var(--glass-blur)]",
               dh?.pressed
@@ -667,12 +723,18 @@ export default function FloatingCommentInput({
           >
             <div className="px-1.5 py-1.5 sm:px-2 sm:py-1.5">
               <form onSubmit={handleSubmit} className="min-w-0">
-                <div className="grid min-w-0 grid-cols-[auto_1fr_auto_auto] items-center gap-1.5">
+                <div
+                  className={[
+                    "grid min-w-0 grid-cols-[auto_1fr_auto_auto] gap-1.5",
+                    composerMultiLine ? "items-end" : "items-center",
+                  ].join(" ")}
+                >
                   <div className="flex h-9 w-9 shrink-0 items-center justify-center">
                     {userProfile ? (
                       <Avatar
                         className="inline-flex shrink-0 items-center justify-center leading-none"
                         url={userProfile.avatar_url}
+                        echoPreset={userProfile.echo_preset}
                         name={userProfile.display_name || userProfile.username}
                         size={32}
                       />
@@ -681,23 +743,32 @@ export default function FloatingCommentInput({
                     )}
                   </div>
                   <div className="min-w-0">
-                    <input
+                    <textarea
                       ref={composerInputRef}
-                      type="text"
+                      data-floating-comment-composer="true"
                       value={content}
                       onChange={(e) => setContent(e.target.value)}
                       onKeyDown={handleKeyDown}
                       onFocus={handleModalComposerInputFocus}
                       onBlur={handleModalComposerInputBlur}
                       placeholder={placeholder}
+                      rows={COMPOSER_MIN_LINES}
                       className={[
-                        "w-full min-w-0 border border-[var(--border)] bg-[color-mix(in_oklab,var(--surface)_88%,transparent)] text-base leading-tight text-[var(--text)] placeholder:text-[var(--text)]/45 focus:outline-none focus:ring-2 focus:ring-[var(--brand)]/40",
-                        uploadedImage
-                          ? "rounded-xl px-2.5 py-1.5"
-                          : "rounded-full px-3 py-1.5",
+                        "block box-border w-full min-w-0 resize-none overflow-x-hidden border border-[var(--border)] bg-[color-mix(in_oklab,var(--surface)_88%,transparent)] text-[16px] text-[var(--text)] placeholder:text-[var(--text)]/45 focus:outline-none focus:ring-2 focus:ring-[var(--brand)]/40",
+                        uploadedImage || composerMultiLine
+                          ? "rounded-xl px-2.5"
+                          : "rounded-full px-3",
                       ].join(" ")}
+                      style={{
+                        minHeight: COMPOSER_MIN_H,
+                        maxHeight: COMPOSER_MAX_H,
+                        paddingTop: COMPOSER_V_PAD_PX,
+                        paddingBottom: COMPOSER_V_PAD_PX,
+                        lineHeight: `${COMPOSER_LINE_PX}px`,
+                      }}
                       maxLength={1000}
                       disabled={isSubmitting}
+                      aria-label="Comment"
                     />
                   </div>
                   <button
@@ -746,11 +817,18 @@ export default function FloatingCommentInput({
       }}
     >
       <div className="px-4 py-3">
-        <form onSubmit={handleSubmit} className="flex items-center gap-3">
+        <form
+          onSubmit={handleSubmit}
+          className={[
+            "flex gap-3",
+            composerMultiLine ? "items-end" : "items-center",
+          ].join(" ")}
+        >
           <div className="flex-shrink-0">
             {userProfile ? (
               <Avatar
                 url={userProfile.avatar_url}
+                echoPreset={userProfile.echo_preset}
                 name={userProfile.display_name || userProfile.username}
                 size={32}
               />
@@ -758,19 +836,28 @@ export default function FloatingCommentInput({
               <div className="h-8 w-8 animate-pulse rounded-full bg-[var(--text)]/10" />
             )}
           </div>
-          <div className="flex-1">
-            <input
+          <div className="min-w-0 flex-1">
+            <textarea
               ref={composerInputRef}
-              type="text"
+              data-floating-comment-composer="true"
               value={content}
               onChange={(e) => setContent(e.target.value)}
               onKeyDown={handleKeyDown}
               onFocus={() => handleComposerFocus(false)}
               onBlur={() => setComposerSurfaceFocused(false)}
               placeholder={placeholder}
-              className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[16px] text-[var(--text)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)]"
+              rows={COMPOSER_MIN_LINES}
+              className="block box-border w-full resize-none overflow-x-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-[16px] text-[var(--text)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)]"
+              style={{
+                minHeight: COMPOSER_MIN_H,
+                maxHeight: COMPOSER_MAX_H,
+                paddingTop: COMPOSER_V_PAD_PX,
+                paddingBottom: COMPOSER_V_PAD_PX,
+                lineHeight: `${COMPOSER_LINE_PX}px`,
+              }}
               maxLength={1000}
               disabled={isSubmitting}
+              aria-label="Comment"
             />
           </div>
           <button

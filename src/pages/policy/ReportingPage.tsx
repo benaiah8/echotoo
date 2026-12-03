@@ -1,9 +1,9 @@
 import PolicyPage from "./PolicyPage";
 import PolicyPageLayout from "../../components/policy/PolicyPageLayout";
 
-export default function ReportingPage() {
+/** Pure policy document — shared by the live page and build-time prerender. */
+export function ReportingPolicyDocument() {
   return (
-    <PolicyPageLayout>
       <PolicyPage
         title="Reporting"
         intro="How to report content or behavior that violates our community standards."
@@ -109,6 +109,13 @@ export default function ReportingPage() {
         </p>
         {/* POLICY CONTENT END */}
       </PolicyPage>
+  );
+}
+
+export default function ReportingPage() {
+  return (
+    <PolicyPageLayout>
+      <ReportingPolicyDocument />
     </PolicyPageLayout>
   );
 }

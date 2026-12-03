@@ -109,6 +109,38 @@ describe("sourceGroupRequestActions", () => {
     expect(isSourceGroupRequestBusy("o1")).toBe(false);
   });
 
+  it("passes optional note to requestGroupUp", async () => {
+    requestGroupUpMock.mockResolvedValue({
+      id: "r-note",
+      status: "pending",
+    } as never);
+
+    await runSourceGroupRequest({
+      sourcePostId: "src-1",
+      row: makeRow("o1", "none"),
+      note: "  Free after 6  ",
+    });
+
+    expect(requestGroupUpMock).toHaveBeenCalledWith("o1", {
+      note: "Free after 6",
+    });
+  });
+
+  it("omits note option when blank", async () => {
+    requestGroupUpMock.mockResolvedValue({
+      id: "r-blank",
+      status: "pending",
+    } as never);
+
+    await runSourceGroupRequest({
+      sourcePostId: "src-1",
+      row: makeRow("o1", "none"),
+      note: "   ",
+    });
+
+    expect(requestGroupUpMock).toHaveBeenCalledWith("o1", undefined);
+  });
+
   it("Requested tap / Undo calls shared withdraw → none", async () => {
     patchSourceGroupViewerState("src-1", "o1", {
       viewer_state: "pending",

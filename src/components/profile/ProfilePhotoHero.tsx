@@ -10,14 +10,12 @@ import { PiArrowsOut, PiPencilSimple, PiPlus } from "react-icons/pi";
 import { avatarDisplayUrl } from "../../lib/avatarDisplayUrl";
 import { resolveDisplayEchoPreset } from "../../lib/profileIdentityMedia";
 import {
-  PROFILE_PHOTOS_MAX,
-  resolveProfileHeroPhotos,
-} from "../../lib/profilePhotos";
-import {
   PROFILE_HERO_CARD_EXCHANGE_EASE,
   PROFILE_HERO_CARD_EXCHANGE_MS,
   PROFILE_HERO_CARD_TRANSFORM_ORIGIN,
   PROFILE_HERO_ECHO_CLEARANCE_CLASS,
+  PROFILE_HERO_ECHO_ONLY_TOP_MARGIN_CLASS,
+  PROFILE_HERO_ECHO_ONLY_TOP_PAD_CLASS,
   PROFILE_HERO_EXPAND_EASE,
   PROFILE_HERO_EXPAND_MS,
   PROFILE_HERO_NAV_OVERHANG_CLASS,
@@ -26,6 +24,7 @@ import {
   PROFILE_HERO_SQUIRCLE_RADIUS,
   PROFILE_HERO_TOP_PAD_CLASS,
   PROFILE_HERO_WRAPPER_CLASS,
+  buildProfileHeroCards,
   deriveOwnProfileHeroCycleIndexAfterAdd,
   deriveProfileHeroNextIndex,
   deriveProfileHeroPrevIndex,
@@ -40,6 +39,7 @@ import {
   profileHeroStackAssignments,
   profileHeroStackClipPath,
   shouldShowProfileHeroCycleNav,
+  visibleProfileHeroPhotos,
   type ProfileHeroStackMotion,
   type ProfileHeroStackRole,
 } from "../../lib/profilePhotoHeroPresentation";
@@ -68,9 +68,7 @@ type Props = {
   onActiveDisplayPathChange?: (path: string | null) => void;
 };
 
-type HeroItem =
-  | { kind: "photo"; path: string; slot: number }
-  | { kind: "add"; slot: number };
+type HeroItem = ReturnType<typeof buildProfileHeroCards>[number];
 
 const EDIT_BTN =
   "absolute right-1.5 top-0 z-20 flex h-7 w-7 -translate-y-1/2 items-center justify-center " +
@@ -99,48 +97,6 @@ function itemsMatch(a: HeroItem, b: HeroItem): boolean {
   if (a.kind === "photo" && b.kind === "photo") return a.path === b.path;
   if (a.kind === "add" && b.kind === "add") return a.slot === b.slot;
   return false;
-}
-
-function buildStackItems(
-  photos: string[],
-  showEmptySlots: boolean,
-): HeroItem[] {
-  if (showEmptySlots) {
-    return Array.from({ length: PROFILE_PHOTOS_MAX }, (_, slot) => {
-      const path = photos[slot];
-      return path
-        ? { kind: "photo" as const, path, slot }
-        : { kind: "add" as const, slot };
-    });
-  }
-  return photos.map((path, slot) => ({
-    kind: "photo" as const,
-    path,
-    slot,
-  }));
-}
-
-function buildCycleItems(
-  photos: string[],
-  showEmptySlots: boolean,
-): HeroItem[] {
-  if (!showEmptySlots) {
-    return photos.map((path, slot) => ({
-      kind: "photo" as const,
-      path,
-      slot,
-    }));
-  }
-  if (photos.length === 0) {
-    return [{ kind: "add", slot: 0 }];
-  }
-  const photoItems = photos.map((path, slot) => ({
-    kind: "photo" as const,
-    path,
-    slot,
-  }));
-  if (photos.length >= PROFILE_PHOTOS_MAX) return photoItems;
-  return [...photoItems, { kind: "add", slot: photos.length }];
 }
 
 function prefersReducedMotion(): boolean {
@@ -175,7 +131,7 @@ export default function ProfilePhotoHero({
   const [heroExpanded, setHeroExpanded] = useState(false);
   const photos = useMemo(
     () =>
-      resolveProfileHeroPhotos({
+      visibleProfileHeroPhotos({
         profile_photos: profilePhotos,
         avatar_url: avatarUrl,
       }),
@@ -194,14 +150,12 @@ export default function ProfilePhotoHero({
   );
   const echoSrc = echo ? avatarDisplayUrl(echo) : undefined;
 
-  const stackItems = useMemo(
-    () => buildStackItems(photos, showEmptySlots),
+  const heroCards = useMemo(
+    () => buildProfileHeroCards(photos, showEmptySlots),
     [photos, showEmptySlots],
   );
-  const cycleItems = useMemo(
-    () => buildCycleItems(photos, showEmptySlots),
-    [photos, showEmptySlots],
-  );
+  const stackItems = heroCards;
+  const cycleItems = heroCards;
 
   const [cycleIndex, setCycleIndex] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
@@ -468,7 +422,8 @@ export default function ProfilePhotoHero({
         <div
           className={[
             PROFILE_HERO_WRAPPER_CLASS,
-            PROFILE_HERO_TOP_PAD_CLASS,
+            PROFILE_HERO_ECHO_ONLY_TOP_MARGIN_CLASS,
+            PROFILE_HERO_ECHO_ONLY_TOP_PAD_CLASS,
             "relative",
           ].join(" ")}
           style={{ width: "clamp(7.5rem, min(42vw, 22dvh), 9rem)" }}
@@ -499,7 +454,11 @@ export default function ProfilePhotoHero({
                     draggable={false}
                   />
                 ) : (
-                  <span className="text-sm text-[var(--text)]/35">Echo</span>
+                  <span
+                    className="block h-full w-full bg-[var(--surface-2)]"
+                    data-profile-hero-empty="true"
+                    aria-hidden
+                  />
                 )}
               </span>
             </button>
@@ -623,6 +582,7 @@ export default function ProfilePhotoHero({
                         }}
                         aria-label={frontAriaLabel}
                         aria-expanded={heroExpanded}
+                        data-profile-hero-item={item.kind}
                         data-profile-hero-card={role}
                         data-profile-hero-card-index={itemIndex}
                         className={[
@@ -644,6 +604,7 @@ export default function ProfilePhotoHero({
                     <div
                       key={heroItemKey(item)}
                       aria-hidden
+                      data-profile-hero-item={item.kind}
                       data-profile-hero-card={role}
                       data-profile-hero-card-index={itemIndex}
                       className={[

@@ -6,6 +6,7 @@ import { useOverlayEdgeSwipeDismiss } from "../../hooks/useOverlayEdgeSwipeDismi
 import { useOverlayContentSwipeDismiss } from "../../hooks/useOverlayContentSwipeDismiss";
 import CreateChooserPanel from "./CreateChooserPanel";
 import { useOverlayBackgroundScrollLock } from "../../hooks/useOverlayBackgroundScrollLock";
+import { usePublishedVideoObscuringOverlay } from "../../lib/publishedMedia";
 
 const EXIT_MS = 300;
 /** Backdrop: cancel tap-to-close if pointer moves farther than this (px) from down position. */
@@ -78,6 +79,9 @@ export default function CreateChooserOverlay({
   }, [open]);
 
   useOverlayBackgroundScrollLock(visible);
+  // Claim for the full mounted/visible lifetime (includes exit animation) so
+  // Feed video + slideshow stay paused while the dim still covers the host.
+  usePublishedVideoObscuringOverlay(visible, "create-chooser-overlay");
 
   const swipeActive = visible;
   const swipeEngaged = open && animateIn;

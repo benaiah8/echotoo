@@ -103,7 +103,7 @@ describe("runMinePairUpConnect wiring (source)", () => {
 
     expect(overlay).toContain("runMinePairUpConnect");
     expect(overlay).toContain("runPairUpConnectForTarget");
-    expect(overlay).toContain("handleMineProfileConnect");
+    expect(overlay).not.toContain("handleMineProfileConnect");
     expect(overlay).toContain("createMineCandidateProfileOpenContext");
     expect(overlay).not.toContain("mineProfileOpenKey");
 

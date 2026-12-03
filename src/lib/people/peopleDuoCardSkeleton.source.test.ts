@@ -89,7 +89,9 @@ describe("peopleDuoCardSkeleton", () => {
   });
 
   it("Discover/Plans/Groups loading copy stays text Loading…", () => {
-    expect(plans).toContain("Loading…");
+    expect(plans).toContain(
+      '<PeoplePlansGroupsFeedSkeleton variant="initial" surface="plans" />'
+    );
     expect(plans).not.toContain("PeopleDuoCardSkeleton");
     expect(groups).toContain("Loading…");
     expect(groups).not.toContain("PeopleDuoCardSkeleton");

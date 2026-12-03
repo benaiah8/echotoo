@@ -17,7 +17,7 @@ describe("Mine atmosphere crossfade wiring", () => {
   });
 
   it("Discover vertical feed keeps flat canvas (no atmosphere on discover scope)", () => {
-    expect(overlaySrc).toContain('bg-[var(--app-canvas)]');
+    expect(overlaySrc).toContain("bg-transparent");
     expect(overlaySrc).toContain('data-people-feed-canvas="true"');
     expect(overlaySrc).toMatch(
       /isDuoAtmosphereScope[\s\S]*contentScope === "my_plans"/

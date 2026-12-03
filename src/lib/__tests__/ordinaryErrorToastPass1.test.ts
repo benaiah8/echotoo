@@ -112,7 +112,7 @@ describe("ordinary error toast source contracts", () => {
 
   it("11–14: no route toast.dismiss hacks; no social-state / video / DB edits", () => {
     const chrome = readSrc("components/AppFloatingChrome.tsx");
-    expect(chrome).not.toContain("useLocation");
+    expect(chrome).not.toContain("toast.dismiss");
     expect(chrome).not.toContain("useNavigate");
 
     // Pass 1 files only touch chrome + OrdinaryErrorToastBar — verify those

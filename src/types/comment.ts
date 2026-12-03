@@ -17,6 +17,8 @@ export interface CommentWithAuthor extends Comment {
     username: string;
     display_name: string;
     avatar_url?: string;
+    /** Stored Echo from the existing author batch. Not assigned when absent. */
+    echo_preset?: string | null;
   };
 }
 

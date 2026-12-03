@@ -5,23 +5,37 @@
  */
 export const peopleUiCopy = {
   rowAction: "P2P",
-  joinToastTitle: "Up for a Duo",
-  /** Narrow viewport (e.g. 320) — keep one-row capsule. */
-  joinToastTitleCompact: "Up for a Duo",
-  joinToastTitleLead: "Up for a Duo",
+  joinToastTitle: "You and others are interested in this event",
+  /** Narrow viewport — same confirmation (Duo panel wraps). */
+  joinToastTitleCompact: "You and others are interested in this event",
+  joinToastTitleLead: "You and others are interested in this event",
   joinToastTitleRest: "",
-  joinToastTitleEmoji: "✌️",
-  /** Kept for a later two-line toast; Toaster is currently single-line. */
+  joinToastTitleEmoji: "",
+  /** Kept for a later two-line toast; Duo panel uses disclosure instead. */
   joinToastSupporting: "See who you sync with.",
   joinToastAddNote: "Add note",
+  /**
+   * Inline Duo toast link phrase (same typography as title; yellow emphasis).
+   * Opens People → Duo (my_plans), not source-post filtered.
+   */
+  joinToastExplore: "see who's interested",
+  /** Visible label retired — info icon uses this as accessible name. */
+  joinToastHowLabel: "How does Duo work?",
+  joinToastHowBody:
+    "Duo helps you find others interested in the same events. Showing interest doesn't mean you've committed to attending.",
+  joinToastHowCloseAria: "Close Duo explanation",
   joinToastUndo: "Undo",
   /** Icon-only remove on Duo success toast. */
-  joinToastUndoAria: "Undo Duo",
+  joinToastUndoAria: "Remove interest",
   manageTitle: "Duo",
   manageAddNote: "Add note",
   manageEditNote: "Edit note",
   manageLeave: "Leave Duo",
   noteSheetTitleAdd: "Add a note",
+  /** Duo note sheet only — not Open Plan, Group Up, or Create. */
+  duoNoteSheetTitle: "Add a note to your Duo",
+  duoNoteSheetPlaceholder:
+    "What would you like others to know about your plans?",
   noteSheetTitleEdit: "Edit note",
   noteSheetHelper: "Anything people should know?",
   /** Shared public Duo / Place Open Plan note guide (one continuous line). */
@@ -59,6 +73,13 @@ export const peopleUiCopy = {
   planScheduleAddDateTime: "Add date & time",
   openPlanNoteLabel: "Note",
   openPlanNoteOptional: "(optional)",
+  /** Open Plan creation helper — above the note canvas (not Duo / Group). */
+  openPlanCreateHelper:
+    "Create a plan for this post so others can discover and join it.",
+  /** Open Plan creation note guide / accessible hint. */
+  openPlanCreateNotePlaceholder:
+    "What would you like to do? Share your plan for this post.",
+  /** Manage / legacy Open Plan note wording (not create canvas). */
   openPlanNotePlaceholder: "What's on your mind? What are you looking for?",
   openPlanPastError: "Pick a future date.",
   openPlanManageTitle: "Duo",
@@ -88,10 +109,26 @@ export const peopleUiCopy = {
   scopeMyPlans: "Duo",
   scopeDiscover: "Discover",
   scopeOpenPlans: "Plans",
+  discoverSegmentToday: "Today",
+  discoverSegmentEvents: "Events",
+  discoverSegmentPlans: "Plans",
+  discoverSegmentAria: "Discover",
   openPlansEmpty: "No open plans yet",
   openPlansEmptyBody:
     "Open Plans will appear here as people start making plans. You can start one from a place post.",
   openPlansEmptyCta: "Create a plan",
+  filteredEventsEmpty: "No events found for this date.",
+  filteredEventsEmptyBody: "Clear the filter to see other events.",
+  filteredPlansEmpty: "No plans found for this date.",
+  filteredPlansEmptyBody: "Clear the filter to see other plans.",
+  filteredDuoEmpty: "No Duos found for this date.",
+  filteredDuoEmptyBody: "Clear the filter to see other Duos.",
+  filteredGroupsEmpty: "No groups found for this date.",
+  filteredGroupsEmptyBody: "Clear the filter to see other groups.",
+  filteredClearCta: "Clear filter",
+  filteredEndTitle: "You're all caught up",
+  filteredEndBody: "No more results for your selected date.",
+  todayExploreOtherDates: "See other dates",
   openPlansImDown: "I'm down",
   openPlansRequested: "Requested",
   openPlansWithdraw: "Withdraw",
@@ -142,6 +179,40 @@ export const peopleUiCopy = {
     "Discover helps you meet people beyond your existing plans. You can turn it on or off anytime in Profile Settings.",
   discoverInfoDismiss: "Got it",
   discoverInfoAria: "About Discover",
+  discoverSegmentInfoTitle: "Today, Events, and Plans",
+  /** People on Discover → Today: today's events and open plans. */
+  discoverSegmentInfoToday:
+    "Events and open plans happening today. Today stays on today's date.",
+  /** People on Discover → Events: Duo on a dated event. */
+  discoverSegmentInfoEvents:
+    "People interested in an event that already has a time and date. They are up for a Duo, and this is where you find them.",
+  /**
+   * People on Discover → Plans: down to go from a post or place.
+   * The post has no date; they chose the time.
+   */
+  discoverSegmentInfoPlans:
+    "People who created a plan from a place or a post and are down to go with somebody. The post has no date, so they chose the time.",
+  discoverSegmentInfoAria: "About Today, Events, and Plans",
+  peopleFilterTodayFixed: "Today is fixed to today's date",
+  todayEventsHeading: "Events",
+  todayPlansHeading: "Plans",
+  todayEventsEmpty: "No events today",
+  todayPlansEmpty: "No open plans today",
+  todaySectionError: "Couldn't load this section.",
+  todaySectionRetry: "Try again",
+  peopleSearchAria: "Search people",
+  peopleSearchPlaceholder: "Name or username",
+  peopleSearchClear: "Clear search",
+  peopleSearchClose: "Close search",
+  peopleFilterAria: "Filter by date",
+  peopleFilterClearDate: "Clear date filter",
+  discoverFiltersClear: "Clear filters",
+  peopleFilterTitle: "Date",
+  peopleFilterClear: "Clear",
+  peopleFilterClose: "Close filter",
+  peopleFilterYoursUnavailable: "Date counts are available on Group New.",
+  peopleFilterCountNote:
+    "Numbers show available opportunities, not unique people.",
   discoverEmpty: "Nothing to discover yet",
   discoverEmptyBody:
     "New people will appear here as they become available. Check back soon or pull down to refresh.",
@@ -163,15 +234,22 @@ export const peopleUiCopy = {
     "When on, you can browse Discover, eligible Duos may appear there, and your active Duos and hosted Groups may show on your Profile. When off, those Profile opportunities stay hidden and Discover is locked — joining a specific Event Duo you choose still works.",
   groupUp: "Group Up",
   groupUpCreateTitle: "Group",
+  /** Create form panel heading — presentation only. */
+  groupUpCreateHeading: "Create your group",
   groupUpCreateCta: "Create group",
   groupUpCreateSuccess: "Group Up created",
   groupUpCreateError: "Couldn't create group. Try again.",
   groupUpSourceLabel: "Source",
+  /** Create form source-post context label (outside form fields). */
+  groupUpCreateOriginalPostLabel: "Original post",
   groupUpNameLabel: "Group name",
   groupUpNamePlaceholder: "e.g. Saturday hiking crew",
+  /** Create form only — keep Messaging renew on `groupUpDescriptionPlaceholder`. */
+  groupUpCreateNamePlaceholder: "e.g. Saturday hiking crew",
   groupUpDescriptionLabel: "Description",
   groupUpDescriptionPlaceholder:
     "What's the plan? Share what the group will do and who can join…",
+  groupUpCreateDescriptionPlaceholder: "What's the plan, and who can join?",
   groupUpDiscardTitle: "You’re exiting Group",
   groupUpDiscardBody: "Save it before you go?",
   groupUpDiscardKeep: "Keep editing",

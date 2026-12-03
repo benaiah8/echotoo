@@ -51,6 +51,7 @@ import {
   trackStoryShare,
   webSharePostLink,
 } from "../../lib/shareExternalActions";
+import { usePublishedVideoObscuringOverlay } from "../../lib/publishedMedia";
 import {
   SHARE_DESTINATION_MAX,
   SHARE_GROUP_TITLE_MAX,
@@ -212,6 +213,7 @@ function tileModelFromDestination(
       id: dest.key,
       label: dest.label,
       avatarUrl: dest.avatarUrl,
+      ...(dest.echoPreset !== undefined ? { echoPreset: dest.echoPreset } : {}),
       userId: dest.otherUserId,
       variant: isGroup ? "group" : "direct",
       ...(isGroup
@@ -226,6 +228,7 @@ function tileModelFromDestination(
     id: dest.key,
     label: dest.label,
     avatarUrl: dest.avatarUrl,
+    ...(dest.echoPreset !== undefined ? { echoPreset: dest.echoPreset } : {}),
     userId: dest.userId,
     variant: "person",
   };
@@ -245,6 +248,7 @@ export default function ShareToMessagesDrawer({
   isRecurring,
   recurrenceDays,
 }: Props) {
+  usePublishedVideoObscuringOverlay(open, "share-to-messages");
   const [viewerAuthUserId, setViewerAuthUserId] = useState<string | null>(
     null
   );
@@ -420,6 +424,9 @@ export default function ShareToMessagesDrawer({
           userId: row.user_id,
           label: personLabel(row),
           avatarUrl: row.avatar_url,
+          ...(row.echo_preset !== undefined
+            ? { echoPreset: row.echo_preset }
+            : {}),
         })),
       }),
     [recentRows, results, searchQuery]

@@ -7,7 +7,10 @@ import {
   useCallback,
 } from "react";
 import { createPortal } from "react-dom";
-import { useNavigate } from "react-router-dom";
+import { retainedNavigate } from "../../lib/retainedTabRoute";
+import { useSelector } from "react-redux";
+import type { RootState } from "../../app/store";
+import { visibleAccountEmail } from "../../lib/accountEmailDisplay";
 import { deriveProfileActionSheetScrollEdges } from "../../lib/profileActionSheetScrollEdges";
 import { glassActionSheetBackdropClass } from "../../lib/glassActionSheetStyles";
 import {
@@ -25,7 +28,6 @@ import {
   PiSignOut,
   PiCaretLeft,
   PiInfo,
-  PiTrashSimple,
 } from "react-icons/pi";
 import { Capacitor } from "@capacitor/core";
 import Logo from "../ui/Logo";
@@ -93,8 +95,11 @@ export default function ProfileTopBar({
   onRequestEditProfile,
   /** Own profile: show logout confirm (parent owns dialog + signOut). */
   onRequestLogout,
-  /** Own profile: open full-screen editor scrolled to account deletion (parent owns flow). */
-  onRequestDeleteAccount,
+  /**
+   * Own profile: kept for parent compatibility. Top-level Delete account menu
+   * removed; deletion lives in Edit Profile → Danger Zone.
+   */
+  onRequestDeleteAccount: _onRequestDeleteAccount,
   onRequestBlockList,
 }: {
   onLogoClick?: () => void;
@@ -119,7 +124,8 @@ export default function ProfileTopBar({
   onRequestDeleteAccount?: () => void;
   onRequestBlockList?: () => void;
 }) {
-  const navigate = useNavigate();
+  void _onRequestDeleteAccount;
+  const navigate = retainedNavigate;
   const [q, setQ] = useState("");
   const [showShareModal, setShowShareModal] = useState(false);
   const [showHangoutReminderModal, setShowHangoutReminderModal] =
@@ -144,6 +150,9 @@ export default function ProfileTopBar({
   const showHangoutReminderMenuItem = Boolean(showHangoutReminderSetupInMenu);
   const showEditProfile = Boolean(onRequestEditProfile);
   const showLogout = Boolean(onRequestLogout);
+  const accountEmail = visibleAccountEmail(
+    useSelector((state: RootState) => state.auth.user?.email)
+  );
   const showBlockList = Boolean(onRequestBlockList);
   /** Own profile: full action sheet + scroll lock; other profiles keep compact pill menu. */
   const useOwnProfileActionSheet = showEditProfile && showLogout;
@@ -571,6 +580,14 @@ export default function ProfileTopBar({
               </div>
 
               <p className={ownSheetSectionLabelClass}>Account</p>
+              {accountEmail ? (
+                <p
+                  className="w-full min-w-0 break-all px-3 pb-3 text-center text-[12px] font-normal leading-snug text-[var(--text)]/55"
+                  title={accountEmail}
+                >
+                  {accountEmail}
+                </p>
+              ) : null}
               <div className="flex flex-col gap-1.5">
                 <button
                   type="button"
@@ -730,22 +747,6 @@ export default function ProfileTopBar({
                 Account Controls
               </p>
               <div className="flex flex-col gap-2">
-                <button
-                  type="button"
-                  className={[
-                    ownSheetRowClass,
-                    "border-red-500/35 bg-[color-mix(in_oklab,var(--danger)_10%,transparent)] text-[color-mix(in_oklab,var(--danger)_90%,var(--text))] hover:bg-[color-mix(in_oklab,var(--danger)_15%,transparent)]",
-                  ].join(" ")}
-                  onClick={() => {
-                    onRequestDeleteAccount?.();
-                    closeProfileMenu();
-                  }}
-                >
-                  <span className="text-left font-semibold">Delete account</span>
-                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-red-500/40 bg-[color-mix(in_oklab,var(--danger)_14%,transparent)]">
-                    <PiTrashSimple size={14} aria-hidden />
-                  </span>
-                </button>
                 <button
                   type="button"
                   className={[
@@ -1021,23 +1022,6 @@ export default function ProfileTopBar({
                   </span>
                   <span className={profileActionIconWrapClass}>
                     <PiInfo size={14} aria-hidden />
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  style={glassMenuSurface}
-                  className={profileActionPillClass}
-                  onClick={() => {
-                    onRequestDeleteAccount?.();
-                    closeProfileMenu();
-                  }}
-                >
-                  <span className="min-w-0 flex-1 pl-0.5 text-left text-[11px] font-medium leading-tight tracking-tight">
-                    Delete account
-                  </span>
-                  <span className={profileActionIconWrapClass}>
-                    <PiTrashSimple size={14} aria-hidden />
                   </span>
                 </button>
               </>

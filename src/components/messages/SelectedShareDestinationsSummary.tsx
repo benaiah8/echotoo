@@ -75,6 +75,7 @@ function DestinationFace({
   return (
     <Avatar
       url={destination.avatarUrl}
+      echoPreset={destination.echoPreset}
       name={label}
       userId={userId}
       size={size}

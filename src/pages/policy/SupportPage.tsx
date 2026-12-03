@@ -1,9 +1,9 @@
 import PolicyPage from "./PolicyPage";
 import PolicyPageLayout from "../../components/policy/PolicyPageLayout";
 
-export default function SupportPage() {
+/** Pure policy document — shared by the live page and build-time prerender. */
+export function SupportPolicyDocument() {
   return (
-    <PolicyPageLayout>
       <PolicyPage
         title="Support"
         intro="Get help with EchoToo, contact our team, or find answers to common questions."
@@ -75,6 +75,13 @@ export default function SupportPage() {
         </p>
         {/* POLICY CONTENT END */}
       </PolicyPage>
+  );
+}
+
+export default function SupportPage() {
+  return (
+    <PolicyPageLayout>
+      <SupportPolicyDocument />
     </PolicyPageLayout>
   );
 }

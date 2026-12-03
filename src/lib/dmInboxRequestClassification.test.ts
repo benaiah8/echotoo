@@ -143,6 +143,20 @@ describe("known direct inbound request classification", () => {
         messageKind: "shared_post",
       })
     ).toBe(true);
+    expect(
+      shouldPromoteRequestAfterReply({
+        wasRequest: true,
+        delivered: true,
+        messageKind: "image",
+      })
+    ).toBe(true);
+    expect(
+      shouldPromoteRequestAfterReply({
+        wasRequest: true,
+        delivered: true,
+        messageKind: "match_context",
+      })
+    ).toBe(false);
 
     const next = patchDmInboxIsRequest(viewer, "conv-direct", false);
     expect(next).toHaveLength(2);

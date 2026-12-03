@@ -11,6 +11,7 @@ import {
   patchDmInboxUnread,
   setDmInboxCache,
 } from "../lib/dmInboxCache";
+import { watchConversationMembersRealtime } from "../lib/conversationMembersRealtimeAuth";
 import { logDmRealtime } from "../lib/messagesRealtimeDebug";
 import {
   applyMemberUnread,
@@ -75,42 +76,47 @@ export function useMessagesUnreadRealtime(viewerUserId: string | null): void {
     }
 
     const channelName = `dm-unread:${me}`;
-    const channel = supabase
-      .channel(channelName)
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "conversation_members",
-          filter: `user_id=eq.${me}`,
-        },
-        (payload) => {
-          applyMemberRow(me, payload.new as MemberPayload);
-        }
-      )
-      .on(
-        "postgres_changes",
-        {
-          event: "INSERT",
-          schema: "public",
-          table: "conversation_members",
-          filter: `user_id=eq.${me}`,
-        },
-        (payload) => {
-          applyMemberRow(me, payload.new as MemberPayload);
-        }
-      )
-      .subscribe((status) => {
-        logDmRealtime("dm-unread status", {
-          channel: channelName,
-          status,
-        });
-      });
+    const stop = watchConversationMembersRealtime({
+      expectedUserId: me,
+      isCurrent: () => !cancelled && (viewerRef.current ?? "").trim() === me,
+      subscribe: () =>
+        supabase
+          .channel(channelName)
+          .on(
+            "postgres_changes",
+            {
+              event: "UPDATE",
+              schema: "public",
+              table: "conversation_members",
+              filter: `user_id=eq.${me}`,
+            },
+            (payload) => {
+              applyMemberRow(me, payload.new as MemberPayload);
+            }
+          )
+          .on(
+            "postgres_changes",
+            {
+              event: "INSERT",
+              schema: "public",
+              table: "conversation_members",
+              filter: `user_id=eq.${me}`,
+            },
+            (payload) => {
+              applyMemberRow(me, payload.new as MemberPayload);
+            }
+          )
+          .subscribe((status) => {
+            logDmRealtime("dm-unread status", {
+              channel: channelName,
+              status,
+            });
+          }),
+    });
 
     return () => {
       cancelled = true;
-      void supabase.removeChannel(channel);
+      stop();
     };
   }, [viewerUserId]);
 }

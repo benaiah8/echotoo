@@ -3,7 +3,14 @@
  * Mounted only when activeScope === open_plans.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import toast from "react-hot-toast";
 import {
   requestOpenPlan,
@@ -12,30 +19,58 @@ import {
 import type { UseOpenPlanCandidatesResult } from "../../hooks/useOpenPlanCandidates";
 import { useCreateChooser } from "../../context/CreateChooserContext";
 import PeopleDeckEmptyCard from "../../components/people/PeopleDeckEmptyCard";
+import PeopleFilteredEmptyPanel, {
+  PeopleFilteredEndFooter,
+} from "../../components/people/PeopleFilteredEmptyPanel";
+import { shouldShowPeopleFilteredEnd } from "../../lib/people/peopleFilteredEnd";
 import type { MatchDeckScopeSnapshot } from "../../lib/matchDeckSession";
 import {
   PEOPLE_DECK_PREFETCH_REMAINING,
   indexOfOpportunity,
   isTrueCaughtUpState,
-  pruneActiveOrderedIds,
   resolveNearestOpportunityId,
   shouldLoadMoreForEmptyWindow,
 } from "../../lib/people/matchDeckNavigation";
 import {
   firstUnseenOpportunityId,
   getPairUpSeenOpportunityIdSet,
-  rebuildPairUpActiveOrderedIds,
 } from "../../lib/people/peoplePairUpSeenHistory";
+import {
+  PEOPLE_DISCOVER_FEED_ROW_DIVIDER_HIDE_CLASS,
+  discoverPersonUsesPhotoFrame,
+  peopleFeedContentTopPad,
+} from "../../lib/people/peopleFeedLayout";
+import {
+  applyPlanScrollAnchor,
+  estimatePlanCardHeight,
+  planAnchorScrollDelta,
+  planSpacerHeights,
+  invalidatePlanHeightsForWidth,
+  rememberPlanHeight,
+  selectPlanMountRange,
+  stabilizePlanOrder,
+  type PlanHeightEntry,
+} from "../../lib/people/openPlanFeedWindow";
+import {
+  PEOPLE_OPEN_PLANS_SCROLL_KEY,
+  clearPeopleFeedScroll,
+  readPeopleFeedScroll,
+} from "../../lib/people/peopleFeedScrollMemory";
 import {
   isPeopleDeckSeenBootstrapReady,
   markLocalPeopleDeckSeenAndEnqueue,
 } from "../../lib/people/peopleDeckSeenSync";
 import type { OpenPlanCandidate } from "../../lib/people/types";
+import {
+  openPlanComposerIdentitySource,
+  openPlanFeedIdentitySource,
+} from "../../lib/people/openPlanFeedIdentity";
 import type { ProfileIdentityMediaSource } from "../../lib/profileIdentityMedia";
 import PeopleFeedList from "../../components/people/PeopleFeedList";
 import PeopleOpenPlanFeedCard from "../../components/people/PeopleOpenPlanFeedCard";
 import PeoplePlansGroupsFeedSkeleton from "../../components/people/PeoplePlansGroupsFeedSkeleton";
-import { peopleFeedContentTopPad } from "../../lib/people/peopleFeedLayout";
+import { PEOPLE_GROUPS_BROWSE_TOGGLE_CLEARANCE_PX } from "../../components/people/PeopleGroupsBrowseToggle";
+import { useTabActive } from "../../router/PersistentTabContainer.new";
 import OpenPlanRequestNoteComposer, {
   classifyOpenPlanRequestStatus,
   emitOpenPlanComposerToast,
@@ -67,13 +102,21 @@ const secondaryControlClass = [
 ].join(" ");
 
 function identitySourceFor(row: OpenPlanCandidate): ProfileIdentityMediaSource {
-  return {
+  return openPlanFeedIdentitySource({
     profile_photos: row.profile_photos,
     echo_preset: row.echo_preset,
     avatar_url: row.avatar_url,
-    display_name: null,
-    username: null,
-  };
+    display_name: row.display_name,
+  });
+}
+
+function composerIdentityFor(row: OpenPlanCandidate): ProfileIdentityMediaSource {
+  return openPlanComposerIdentitySource({
+    profile_photos: row.profile_photos,
+    echo_preset: row.echo_preset,
+    avatar_url: row.avatar_url,
+    display_name: row.display_name,
+  });
 }
 
 /** Privacy-safe composer snapshot — never includes a host display name. */
@@ -94,7 +137,7 @@ function composerContextFromRow(
       }).kind
     : null;
   return {
-    identitySource: identitySourceFor(row),
+    identitySource: composerIdentityFor(row),
     caption: row.source_caption?.trim() || null,
     scheduleLabel,
     scheduleLabelKind,
@@ -111,6 +154,9 @@ export default function OpenPlanDeckBody({
   authUserId = null,
   seenEpoch = 0,
   onSeenMarked,
+  scrollResetKey = "",
+  dateFilterActive = false,
+  onClearDateFilter,
 }: {
   deck: UseOpenPlanCandidatesResult;
   scopeSnap: MatchDeckScopeSnapshot;
@@ -122,13 +168,20 @@ export default function OpenPlanDeckBody({
   /** Shared People deck seen-history epoch (bumps on mark). */
   seenEpoch?: number;
   onSeenMarked?: () => void;
+  scrollResetKey?: string;
+  dateFilterActive?: boolean;
+  onClearDateFilter?: () => void;
 }) {
   peopleDebugBumpRender("openPlanDeckBody");
+
+  /** SUSPEND: pause automatic pagination while People is hidden (Discover Step A). */
+  const isPeopleTabVisible = useTabActive("people");
 
   const {
     candidates,
     hasMore,
     loading,
+    isValidating,
     error,
     hasLoaded,
     refresh,
@@ -148,7 +201,6 @@ export default function OpenPlanDeckBody({
   const orderedIdsRef = useRef<string[]>([]);
   const scopeSnapRef = useRef(scopeSnap);
   scopeSnapRef.current = scopeSnap;
-
   const removedIds = useMemo(
     () => new Set(scopeSnap.removedIds),
     [scopeSnap.removedIds]
@@ -156,10 +208,6 @@ export default function OpenPlanDeckBody({
   const visitedIds = useMemo(
     () => new Set(scopeSnap.visitedIds),
     [scopeSnap.visitedIds]
-  );
-  const retiredIds = useMemo(
-    () => new Set(scopeSnap.retiredIds),
-    [scopeSnap.retiredIds]
   );
   const plansSeenIds = useMemo(() => {
     void seenEpoch;
@@ -169,26 +217,17 @@ export default function OpenPlanDeckBody({
   const photoIndexById = scopeSnap.photoIndexById;
 
   const sourceRows = useMemo(() => {
-    const browsable = candidates.filter(
-      (row) => !removedIds.has(row.opportunity_id)
-    );
-    const byId = new Map(browsable.map((row) => [row.opportunity_id, row]));
     const ordered: OpenPlanCandidate[] = [];
     const seen = new Set<string>();
-    for (const id of orderedIdsRef.current) {
-      if (retiredIds.has(id)) continue;
-      const row = byId.get(id);
-      if (!row) continue;
-      ordered.push(row);
+    for (const row of candidates) {
+      const id = row.opportunity_id;
+      if (!id || removedIds.has(id) || seen.has(id)) continue;
       seen.add(id);
-    }
-    for (const row of browsable) {
-      if (seen.has(row.opportunity_id) || retiredIds.has(row.opportunity_id)) continue;
       ordered.push(row);
     }
     orderedIdsRef.current = ordered.map((row) => row.opportunity_id);
     return ordered;
-  }, [candidates, removedIds, retiredIds]);
+  }, [candidates, removedIds]);
 
   const deckRows = useMemo(() => {
     const byId = new Map(sourceRows.map((row) => [row.opportunity_id, row]));
@@ -281,13 +320,11 @@ export default function OpenPlanDeckBody({
     const eligibleOrdered = sourceRows
       .map((row) => row.opportunity_id)
       .filter(Boolean);
-    const nextActive = rebuildPairUpActiveOrderedIds({
+    const nextActive = stabilizePlanOrder(
+      snap.activeOrderedIds,
       eligibleOrdered,
-      previousActive: snap.activeOrderedIds,
-      currentId: snap.currentOpportunityId,
-      seenIds: plansSeenIds,
-      retiredIds: snap.retiredIds,
-    });
+      plansSeenIds
+    );
 
     let nextCurrent = snap.currentOpportunityId;
     if (nextCurrent && !eligibleIds.has(nextCurrent)) {
@@ -307,33 +344,15 @@ export default function OpenPlanDeckBody({
       nextActive.length !== snap.activeOrderedIds.length ||
       nextActive.some((id, i) => id !== snap.activeOrderedIds[i]);
     const currentChanged = nextCurrent !== snap.currentOpportunityId;
-    if (!activeChanged && !currentChanged) return;
+    if (!activeChanged && !currentChanged) {
+      return;
+    }
 
     patchScope({
       ...(activeChanged ? { activeOrderedIds: nextActive } : {}),
       ...(currentChanged ? { currentOpportunityId: nextCurrent } : {}),
     });
   }, [authUserId, patchScope, plansSeenIds, seenEpoch, sourceRows]);
-
-  useEffect(() => {
-    const snap = scopeSnapRef.current;
-    const pruned = pruneActiveOrderedIds(
-      snap.activeOrderedIds,
-      snap.currentOpportunityId
-    );
-    if (!pruned) return;
-    const retiredSet = new Set(snap.retiredIds);
-    const nextRetired = [...snap.retiredIds];
-    for (const id of pruned.retired) {
-      if (retiredSet.has(id)) continue;
-      retiredSet.add(id);
-      nextRetired.push(id);
-    }
-    patchScope({
-      activeOrderedIds: pruned.kept,
-      retiredIds: nextRetired,
-    });
-  }, [patchScope, scopeSnap.currentOpportunityId]);
 
   useEffect(() => {
     const id =
@@ -352,6 +371,8 @@ export default function OpenPlanDeckBody({
   ]);
 
   useEffect(() => {
+    if (!isPeopleTabVisible) return;
+    if (deckRows.length === 0) return;
     const remaining = deckRows.length - index - 1;
     const emptyNeedsPage = shouldLoadMoreForEmptyWindow({
       visibleCount: deckRows.length,
@@ -390,6 +411,7 @@ export default function OpenPlanDeckBody({
     deckRows,
     hasMore,
     index,
+    isPeopleTabVisible,
     loadMore,
     loadMoreInFlight,
     plansSeenIds,
@@ -562,12 +584,246 @@ export default function OpenPlanDeckBody({
     return () => onPrimaryActionChange?.(null);
   }, [onPrimaryActionChange]);
 
-  const listTopChromePad = peopleFeedContentTopPad();
+  const listTopChromePad = `calc(${peopleFeedContentTopPad()} + ${PEOPLE_GROUPS_BROWSE_TOGGLE_CLEARANCE_PX}px)`;
+  const frameRef = useRef<HTMLDivElement | null>(null);
+  const heightsRef = useRef<Map<string, PlanHeightEntry>>(new Map());
+  const [measureTick, setMeasureTick] = useState(0);
+  const [mountRange, setMountRange] = useState({ start: 0, end: 0, overage: 0 });
+  const mountRangeRef = useRef(mountRange);
+  mountRangeRef.current = mountRange;
+  const topSpacerRef = useRef(0);
+  const heightBaselineRef = useRef<number[] | null>(null);
+  const baselineIdentityRef = useRef<string | null>(null);
+  const maxOverageRef = useRef(0);
+  const viewerRef = useRef(authUserId);
+  const previousViewerRef = useRef(authUserId);
+  if (viewerRef.current !== authUserId) {
+    viewerRef.current = authUserId;
+    heightsRef.current.clear();
+    heightBaselineRef.current = null;
+    baselineIdentityRef.current = null;
+  }
+  useLayoutEffect(() => {
+    if (!previousViewerRef.current || previousViewerRef.current === authUserId) {
+      previousViewerRef.current = authUserId;
+      return;
+    }
+    previousViewerRef.current = authUserId;
+    clearPeopleFeedScroll(PEOPLE_OPEN_PLANS_SCROLL_KEY);
+    const scroller = frameRef.current?.closest("[data-people-feed-list]");
+    if (scroller instanceof HTMLElement && scroller.scrollTop !== 0) {
+      scroller.scrollTop = 0;
+    }
+  }, [authUserId]);
+  const deckRowsRef = useRef(deckRows);
+  deckRowsRef.current = deckRows;
+  const foundIndexRef = useRef(foundIndex);
+  foundIndexRef.current = foundIndex;
+
+  const cardHeights = useMemo(() => {
+    void measureTick;
+    const viewport =
+      typeof window !== "undefined" ? window.innerHeight : 800;
+    const width =
+      frameRef.current?.clientWidth ||
+      (typeof window !== "undefined" ? window.innerWidth : 360);
+    return deckRows.map((row) => {
+      const measured = heightsRef.current.get(row.opportunity_id);
+      if (measured && Math.abs(measured.width - width) <= 2) return measured.height;
+      return estimatePlanCardHeight({
+        kind: discoverPersonUsesPhotoFrame(identitySourceFor(row))
+          ? "photo"
+          : "echo",
+        contentWidth: Math.max(1, width),
+        viewportHeight: viewport,
+      });
+    });
+  }, [deckRows, measureTick]);
+  const cardHeightsRef = useRef(cardHeights);
+  cardHeightsRef.current = cardHeights;
+
+  useEffect(() => {
+    heightsRef.current.clear();
+    heightBaselineRef.current = null;
+    baselineIdentityRef.current = null;
+    maxOverageRef.current = 0;
+    setMeasureTick((tick) => tick + 1);
+  }, [authUserId, scrollResetKey]);
+
+  const publishRange = useCallback(
+    (next: { start: number; end: number; overage: number }) => {
+      if (next.overage > maxOverageRef.current) {
+        maxOverageRef.current = next.overage;
+      }
+      setMountRange((prev) =>
+        prev.start === next.start &&
+        prev.end === next.end &&
+        prev.overage === next.overage
+          ? prev
+          : next
+      );
+    },
+    []
+  );
+
+  useEffect(() => {
+    const scroller = frameRef.current?.closest("[data-people-feed-list]");
+    const viewport =
+      scroller instanceof HTMLElement && scroller.clientHeight > 0
+        ? scroller.clientHeight
+        : typeof window !== "undefined"
+          ? window.innerHeight
+          : 800;
+    const saved = readPeopleFeedScroll(PEOPLE_OPEN_PLANS_SCROLL_KEY) ?? 0;
+    const live =
+      scroller instanceof HTMLElement && scroller.clientHeight > 0
+        ? scroller.scrollTop
+        : saved;
+    // Before PeopleFeedList restores, scrollTop is still 0. Keep the saved
+    // window so that restore can land inside a tall enough list.
+    const scrollTop = saved > 1 && live <= 1 ? saved : live;
+    const next = selectPlanMountRange({
+      heights: cardHeights,
+      scrollTop,
+      viewportHeight: viewport,
+      focusIndex: foundIndex,
+      previous:
+        mountRangeRef.current.end > mountRangeRef.current.start
+          ? mountRangeRef.current
+          : null,
+    });
+    publishRange(next);
+  }, [cardHeights, foundIndex, publishRange]);
+
+  useEffect(() => {
+    const frame = frameRef.current;
+    const scroller = frame?.closest("[data-people-feed-list]");
+    if (!(scroller instanceof HTMLElement) || !frame) return;
+    let raf = 0;
+    let last = scroller.scrollTop;
+    const onScroll = () => {
+      if (raf !== 0) return;
+      raf = window.requestAnimationFrame(() => {
+        raf = 0;
+        const top = scroller.scrollTop;
+        const velocity = top - last;
+        last = top;
+        const rootRect = scroller.getBoundingClientRect();
+        const visible: number[] = [];
+        const rows = deckRowsRef.current;
+        frame
+          .querySelectorAll<HTMLElement>("[data-people-feed-opportunity]")
+          .forEach((el) => {
+            const id = el.dataset.peopleFeedOpportunity;
+            const index = rows.findIndex((row) => row.opportunity_id === id);
+            if (index < 0) return;
+            const rect = el.getBoundingClientRect();
+            if (rect.bottom > rootRect.top && rect.top < rootRect.bottom) {
+              visible.push(index);
+            }
+          });
+        publishRange(
+          selectPlanMountRange({
+            heights: cardHeightsRef.current,
+            scrollTop: top,
+            viewportHeight: scroller.clientHeight || 1,
+            velocityPx: velocity,
+            visibleIndexes: visible,
+            focusIndex: foundIndexRef.current,
+            previous: mountRangeRef.current,
+          })
+        );
+      });
+    };
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      if (raf !== 0) window.cancelAnimationFrame(raf);
+      scroller.removeEventListener("scroll", onScroll);
+    };
+  }, [deckRows.length, publishRange]);
+
+  useEffect(() => {
+    const frame = frameRef.current;
+    if (!frame) return;
+    const invalidateWidth = (width: number) =>
+      invalidatePlanHeightsForWidth(heightsRef.current, width) > 0;
+    const observer = new ResizeObserver((entries) => {
+      let changed = false;
+      for (const entry of entries) {
+        const el = entry.target;
+        if (!(el instanceof HTMLElement)) continue;
+        if (el === frame) {
+          const width = Math.round(el.clientWidth);
+          if (invalidateWidth(width)) changed = true;
+          continue;
+        }
+        const id = el.dataset.peopleFeedOpportunity;
+        if (!id) continue;
+        const height = el.offsetHeight;
+        const width = el.offsetWidth;
+        if (!rememberPlanHeight(heightsRef.current, id, height, width)) continue;
+        changed = true;
+      }
+      if (changed) setMeasureTick((tick) => tick + 1);
+    });
+    observer.observe(frame);
+    frame
+      .querySelectorAll<HTMLElement>("[data-people-feed-opportunity]")
+      .forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, [mountRange.start, mountRange.end, deckRows.length]);
+
+  const savedScroll = readPeopleFeedScroll(PEOPLE_OPEN_PLANS_SCROLL_KEY) ?? 0;
+  const effectiveRange =
+    mountRange.end > mountRange.start || deckRows.length === 0
+      ? mountRange
+      : selectPlanMountRange({
+          heights: cardHeights,
+          scrollTop: savedScroll,
+          viewportHeight:
+            typeof window !== "undefined" ? window.innerHeight : 800,
+          focusIndex: foundIndex,
+        });
+  const spacers = planSpacerHeights(
+    cardHeights,
+    effectiveRange.start,
+    effectiveRange.end
+  );
+  const mountedRows = deckRows.slice(effectiveRange.start, effectiveRange.end);
+
+  const layoutIdentity = `${authUserId ?? ""}:${scrollResetKey}`;
+  useLayoutEffect(() => {
+    const anchor = foundIndex >= 0 ? foundIndex : effectiveRange.start;
+    const sameList = baselineIdentityRef.current === layoutIdentity;
+    if (!sameList || heightBaselineRef.current == null) {
+      baselineIdentityRef.current = layoutIdentity;
+      heightBaselineRef.current = cardHeights.slice();
+      topSpacerRef.current = spacers.top;
+      return;
+    }
+    const delta = planAnchorScrollDelta(
+      heightBaselineRef.current,
+      cardHeights,
+      anchor
+    );
+    heightBaselineRef.current = cardHeights.slice();
+    topSpacerRef.current = spacers.top;
+    if (delta === 0) return;
+    const scroller = frameRef.current?.closest("[data-people-feed-list]");
+    if (!(scroller instanceof HTMLElement)) return;
+    applyPlanScrollAnchor(scroller, delta);
+  }, [
+    cardHeights,
+    effectiveRange.start,
+    foundIndex,
+    layoutIdentity,
+    spacers.top,
+  ]);
 
   if (loading && !hasLoaded && deckRows.length === 0) {
     return (
       <div
-        className="flex min-h-0 flex-1 flex-col"
+        className={`flex min-h-0 flex-1 flex-col ${PEOPLE_DISCOVER_FEED_ROW_DIVIDER_HIDE_CLASS}`}
         style={{ paddingTop: listTopChromePad }}
         data-people-open-plans-initial-loading="true"
         data-people-feed-out-of-list-chrome="true"
@@ -599,22 +855,6 @@ export default function OpenPlanDeckBody({
   }
 
   if (
-    hasLoaded &&
-    deckRows.length === 0 &&
-    (hasMore || loadMoreInFlight)
-  ) {
-    return (
-      <div
-        className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 text-center text-sm text-[var(--text)]/60"
-        style={{ paddingTop: listTopChromePad }}
-        data-people-feed-out-of-list-chrome="true"
-      >
-        Loading…
-      </div>
-    );
-  }
-
-  if (
     isTrueCaughtUpState({
       visibleCount: deckRows.length,
       hasLoaded,
@@ -622,6 +862,22 @@ export default function OpenPlanDeckBody({
       loadMoreInFlight,
     })
   ) {
+    if (dateFilterActive && onClearDateFilter) {
+      return (
+        <div
+          className="pointer-events-none flex w-full flex-col items-center"
+          style={{ paddingTop: listTopChromePad }}
+          data-people-feed-out-of-list-chrome="true"
+          data-people-filtered-empty-host="true"
+        >
+          <PeopleFilteredEmptyPanel
+            title={peopleUiCopy.filteredPlansEmpty}
+            body={peopleUiCopy.filteredPlansEmptyBody}
+            onClear={onClearDateFilter}
+          />
+        </div>
+      );
+    }
     return (
       <div
         className="relative flex min-h-0 flex-1 flex-col"
@@ -671,11 +927,12 @@ export default function OpenPlanDeckBody({
     <>
     <PeopleFeedList
       topChromePad={listTopChromePad}
-      orderedIds={deckRows.map((r) => r.opportunity_id)}
+      orderedIds={mountedRows.map((r) => r.opportunity_id)}
       hasMore={hasMore}
       loadMoreInFlight={loadMoreInFlight}
+      loadMorePlaceholder="plans"
       onLoadMore={() => {
-        if (loadMoreInFlight || !hasMore) return;
+        if (!isPeopleTabVisible || loadMoreInFlight || !hasMore) return;
         loadMoreInFlightRef.current = true;
         setLoadMoreInFlight(true);
         void loadMore()
@@ -694,9 +951,46 @@ export default function OpenPlanDeckBody({
       onFocusedIdChange={(id) => {
         patchScope({ currentOpportunityId: id });
       }}
-      scrollToId={scopeSnap.currentOpportunityId}
+      scrollMemoryKey={PEOPLE_OPEN_PLANS_SCROLL_KEY}
+      scrollResetKey={scrollResetKey}
+      exhaustedFooter={
+        shouldShowPeopleFilteredEnd({
+          dateFilterActive: dateFilterActive && Boolean(onClearDateFilter),
+          loaded: hasLoaded,
+          visibleCount: deckRows.length,
+          hasMore,
+          pending: loadMoreInFlight || loading,
+          refreshing: isValidating,
+          error: Boolean(error),
+          presentationComplete: true,
+        }) && onClearDateFilter ? (
+          <PeopleFilteredEndFooter onClear={onClearDateFilter} />
+        ) : null
+      }
     >
-      {deckRows.map((row) => {
+      <div
+        ref={frameRef}
+        data-people-plans-window="true"
+        data-people-plans-mounted-count={mountedRows.length}
+        data-people-plans-overage={effectiveRange.overage}
+        data-people-plans-max-overage={maxOverageRef.current}
+        style={{ overflowAnchor: "none" }}
+      >
+      {deckRows.length === 0 ? (
+        <PeoplePlansGroupsFeedSkeleton
+          variant="initial"
+          surface="plans"
+          embeddedInFeedColumn
+        />
+      ) : null}
+      {spacers.top > 0 ? (
+        <div
+          aria-hidden
+          data-people-plans-spacer="top"
+          style={{ height: spacers.top, overflowAnchor: "none" }}
+        />
+      ) : null}
+      {mountedRows.map((row) => {
         const pendingRow = row.my_request_status === "pending";
         const busy = busyId === row.opportunity_id;
         const scheduleLabel = row.occurs_at
@@ -706,8 +1000,8 @@ export default function OpenPlanDeckBody({
             ) || null
           : null;
         return (
+          <div key={row.opportunity_id} style={{ overflowAnchor: "none" }}>
           <PeopleOpenPlanFeedCard
-            key={row.opportunity_id}
             opportunityId={row.opportunity_id}
             identitySource={identitySourceFor(row)}
             feedNeutralEchoSeed={row.opportunity_id}
@@ -732,8 +1026,17 @@ export default function OpenPlanDeckBody({
               void handlePlansHeart(row);
             }}
           />
+          </div>
         );
       })}
+      {spacers.bottom > 0 ? (
+        <div
+          aria-hidden
+          data-people-plans-spacer="bottom"
+          style={{ height: spacers.bottom, overflowAnchor: "none" }}
+        />
+      ) : null}
+      </div>
     </PeopleFeedList>
     {composer ? (
       <OpenPlanRequestNoteComposer

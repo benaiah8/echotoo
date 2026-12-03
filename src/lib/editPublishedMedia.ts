@@ -142,7 +142,12 @@ export function buildEditDraftMediaOrderFromPublished(params: {
     if (item.kind === "image") {
       const { clientId, map: next } = getOrCreateImageClientId(item.url, map);
       map = next;
-      draftOrder.push(imageOrderItem(item.url, clientId));
+      draftOrder.push(
+        imageOrderItem(item.url, clientId, {
+          width: item.width,
+          height: item.height,
+        }),
+      );
       continue;
     }
     if (!publishedVideo) {
@@ -156,7 +161,16 @@ export function buildEditDraftMediaOrderFromPublished(params: {
     : items.length
       ? items.map((item) =>
           item.kind === "image"
-            ? ({ kind: "image", url: item.url } as PublishedMediaOrderItem)
+            ? ({
+                kind: "image",
+                url: item.url,
+                ...(typeof item.width === "number" &&
+                item.width > 0 &&
+                typeof item.height === "number" &&
+                item.height > 0
+                  ? { width: item.width, height: item.height }
+                  : {}),
+              } as PublishedMediaOrderItem)
             : ({ kind: "video", mediaId: item.mediaId } as PublishedMediaOrderItem),
         )
       : null;

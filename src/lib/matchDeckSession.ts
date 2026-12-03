@@ -50,6 +50,11 @@ export type MatchDeckSessionSnapshot = {
   scopes: Record<MatchDeckPairUpScope, MatchDeckScopeSnapshot>;
   /** Present when mode === 'groups' at suspend time. */
   groupUp?: GroupUpDeckScopeSnapshot;
+  /** Discover chips. Absent on older snapshots. */
+  discoverSelection?: {
+    todayOn: boolean;
+    typeFocus: "all" | "events" | "plans";
+  };
 };
 
 /** Long enough for reading a profile, short enough not to resurrect a stale deck. */
@@ -175,6 +180,18 @@ function isFresh(): boolean {
   return false;
 }
 
+function normalizeDiscoverSelection(
+  raw: unknown
+): MatchDeckSessionSnapshot["discoverSelection"] {
+  if (!raw || typeof raw !== "object") return undefined;
+  const row = raw as Record<string, unknown>;
+  if (typeof row.todayOn !== "boolean") return undefined;
+  if (row.typeFocus !== "all" && row.typeFocus !== "events" && row.typeFocus !== "plans") {
+    return undefined;
+  }
+  return { todayOn: row.todayOn, typeFocus: row.typeFocus };
+}
+
 function normalizeScope(
   scope: MatchDeckPairUpScope | string | undefined
 ): MatchDeckPairUpScope {
@@ -220,6 +237,7 @@ export function consumeMatchDeckSession(
       open_plans: normalizePairUpScope(snapshot.scopes.open_plans),
     },
     groupUp: normalizeGroupUpScope(snapshot.groupUp),
+    discoverSelection: normalizeDiscoverSelection(snapshot.discoverSelection),
   };
   snapshot = null;
   return restored;

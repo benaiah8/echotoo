@@ -8,15 +8,25 @@ import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 
 vi.mock("../../components/people/PeopleCandidateMedia", () => ({
-  default: function MockMedia() {
-    return createElement("div", {
-      "data-people-candidate-media-mock": "true",
-    });
+  default: function MockMedia(props: { identityOverlay?: unknown }) {
+    return createElement(
+      "div",
+      { "data-people-candidate-media-mock": "true" },
+      props.identityOverlay as never
+    );
   },
 }));
 
 import PeopleOpenPlanFeedCard from "../../components/people/PeopleOpenPlanFeedCard";
+import PeopleDiscoverCharacterCard from "../../components/people/PeopleDiscoverCharacterCard";
+import { getAvatarPresetUrl } from "../avatarPresets";
+import {
+  openPlanComposerIdentitySource,
+  openPlanFeedIdentitySource,
+} from "./openPlanFeedIdentity";
 import PeopleDiscoverOpportunityBox from "../../components/people/PeopleDiscoverOpportunityBox";
+import { resolveProfileIdentityMedia } from "../profileIdentityMedia";
+import { resolvePeopleFeedEchoPreset } from "./peopleFeedLayout";
 import {
   PEOPLE_PERSONAL_NOTE_ACCENT_CLASS,
   PEOPLE_PERSONAL_NOTE_TEXT_CLASS,
@@ -49,6 +59,95 @@ const baseProps = {
   onHeart: () => {},
 };
 
+const GOOGLE_LETTER =
+  "https://lh3.googleusercontent.com/a/acg8example=s96-c";
+const REAL_PHOTO = "11111111-1111-4111-8111-111111111111/avatar/photo.webp";
+const LEGACY_PHOTO = "https://cdn.example.com/portraits/ada.jpg";
+
+describe("openPlanFeedIdentitySource", () => {
+  it("drops Google letter avatars and leaves Echo resolution to the feed", () => {
+    const source = openPlanFeedIdentitySource({
+      profile_photos: [GOOGLE_LETTER, REAL_PHOTO],
+      echo_preset: null,
+      avatar_url: GOOGLE_LETTER,
+    });
+    expect(source.profile_photos).toEqual([REAL_PHOTO]);
+    expect(source.avatar_url).toBe(GOOGLE_LETTER);
+    expect(source.display_name).toBeNull();
+    expect(source.username).toBeNull();
+    expect(source.user_id).toBeUndefined();
+    expect(resolveProfileIdentityMedia(source).kind).toBe("photos");
+  });
+
+  it("falls back to deterministic Echo when only a Google letter avatar remains", () => {
+    const source = openPlanFeedIdentitySource({
+      profile_photos: [GOOGLE_LETTER],
+      echo_preset: null,
+      avatar_url: GOOGLE_LETTER,
+    });
+    expect(source.profile_photos).toEqual([]);
+    expect(source.avatar_url).toBeNull();
+    expect(resolveProfileIdentityMedia(source).kind).toBe("empty");
+    expect(resolvePeopleFeedEchoPreset(source, "opp-anon-1")).toMatch(
+      /^preset:/
+    );
+  });
+
+  it("keeps real photos, legacy photographs, and Echo presets", () => {
+    const photos = openPlanFeedIdentitySource({
+      profile_photos: [REAL_PHOTO],
+      echo_preset: "preset:owl_01",
+      avatar_url: LEGACY_PHOTO,
+    });
+    expect(photos.profile_photos).toEqual([REAL_PHOTO]);
+    expect(resolveProfileIdentityMedia(photos).kind).toBe("photos");
+
+    const legacy = openPlanFeedIdentitySource({
+      profile_photos: [],
+      echo_preset: null,
+      avatar_url: LEGACY_PHOTO,
+    });
+    expect(legacy.avatar_url).toBe(LEGACY_PHOTO);
+    expect(resolveProfileIdentityMedia(legacy).kind).toBe("legacy-photo");
+
+    const echo = openPlanFeedIdentitySource({
+      profile_photos: [GOOGLE_LETTER],
+      echo_preset: "preset:owl_04",
+      avatar_url: GOOGLE_LETTER,
+    });
+    expect(echo.echo_preset).toBe("preset:owl_04");
+    expect(echo.avatar_url).toBeNull();
+    expect(resolveProfileIdentityMedia(echo).kind).toBe("echo");
+  });
+
+  it("keeps a trimmed name on the feed and strips it from the composer snapshot", () => {
+    const named = openPlanFeedIdentitySource({
+      profile_photos: [REAL_PHOTO],
+      echo_preset: null,
+      avatar_url: null,
+      display_name: "  Ada  ",
+    });
+    expect(named.display_name).toBe("Ada");
+    expect(named.username).toBeNull();
+    const blank = openPlanFeedIdentitySource({
+      profile_photos: [],
+      echo_preset: null,
+      avatar_url: null,
+      display_name: "   ",
+    });
+    expect(blank.display_name).toBeNull();
+    const composer = openPlanComposerIdentitySource({
+      profile_photos: [REAL_PHOTO],
+      echo_preset: null,
+      avatar_url: null,
+      display_name: "Ada",
+    });
+    expect(composer.display_name).toBeNull();
+    expect(composer.profile_photos).toEqual([REAL_PHOTO]);
+    expect(composer.username).toBeNull();
+  });
+});
+
 describe("PeopleOpenPlanFeedCard", () => {
   it("uses Discover portrait width/aspect and info-card chrome", () => {
     const html = renderToStaticMarkup(
@@ -72,6 +171,144 @@ describe("PeopleOpenPlanFeedCard", () => {
     expect(html).not.toContain("data-people-see-post");
     expect(html).not.toContain("data-people-personal-note-accent");
     expect(html).not.toContain("data-people-open-plan-note");
+    expect(html).toContain("data-people-candidate-media-mock");
+    expect(html).not.toContain("data-people-discover-character-card");
+  });
+
+  it("uses the character card for Echo, empty, and Google-only sources without a name", () => {
+    const echoSource = openPlanFeedIdentitySource({
+      profile_photos: [],
+      echo_preset: "preset:owl_04",
+      avatar_url: null,
+    });
+    const emptySource = openPlanFeedIdentitySource({
+      profile_photos: [],
+      echo_preset: null,
+      avatar_url: null,
+    });
+    const googleSource = openPlanFeedIdentitySource({
+      profile_photos: [GOOGLE_LETTER],
+      echo_preset: null,
+      avatar_url: GOOGLE_LETTER,
+    });
+    const echoHtml = renderToStaticMarkup(
+      createElement(PeopleOpenPlanFeedCard, {
+        ...baseProps,
+        identitySource: echoSource,
+        feedNeutralEchoSeed: "opp-echo",
+      })
+    );
+    const emptyHtml = renderToStaticMarkup(
+      createElement(PeopleOpenPlanFeedCard, {
+        ...baseProps,
+        identitySource: emptySource,
+      })
+    );
+    const googleHtml = renderToStaticMarkup(
+      createElement(PeopleOpenPlanFeedCard, {
+        ...baseProps,
+        identitySource: googleSource,
+      })
+    );
+    const presetUrl = getAvatarPresetUrl("preset:owl_04");
+    expect(echoHtml).toContain("data-people-discover-character-card");
+    expect(echoHtml).toContain("data-people-open-plan-character");
+    expect(echoHtml).not.toContain("data-people-candidate-media-mock");
+    expect(echoHtml).not.toContain("Someone");
+    expect(echoHtml).not.toContain("data-people-discover-echo-name");
+    expect(presetUrl).toBeTruthy();
+    expect(echoHtml).toContain(presetUrl!);
+    expect(emptyHtml).toContain("data-people-discover-character-card");
+    expect(emptyHtml).not.toContain("Someone");
+    expect(googleHtml).toContain("data-people-discover-character-card");
+    const legacyHtml = renderToStaticMarkup(
+      createElement(PeopleOpenPlanFeedCard, {
+        ...baseProps,
+        identitySource: openPlanFeedIdentitySource({
+          profile_photos: [],
+          echo_preset: null,
+          avatar_url: LEGACY_PHOTO,
+        }),
+      })
+    );
+    expect(legacyHtml).toContain("data-people-candidate-media-mock");
+    expect(legacyHtml).toContain("data-people-open-plan-photo-clip");
+    expect(googleHtml).not.toContain("data-people-open-plan-photo-clip");
+    expect(googleHtml).not.toContain("Someone");
+    expect(echoHtml).toContain("Sat 3 May");
+    expect(echoHtml).toContain("data-people-open-plan-heart");
+    expect(echoHtml).toContain("A long source caption");
+
+    const named = renderToStaticMarkup(
+      createElement(PeopleDiscoverCharacterCard, {
+        identitySource: echoSource,
+        displayName: "Ada",
+        feedNeutralEchoSeed: "person-ada",
+      })
+    );
+    const hidden = renderToStaticMarkup(
+      createElement(PeopleDiscoverCharacterCard, {
+        identitySource: echoSource,
+        displayName: "",
+        feedNeutralEchoSeed: "opp-echo",
+        showName: false,
+      })
+    );
+    expect(named).toContain("Ada");
+    expect(named).toContain("data-people-discover-echo-name");
+    expect(hidden).not.toContain("Someone");
+    expect(hidden).not.toContain("data-people-discover-echo-name");
+    expect(hidden).toContain("data-people-discover-character-card");
+  });
+
+  it("shows the creator name on Echo and photo cards without profile navigation", () => {
+    const echoSource = openPlanFeedIdentitySource({
+      profile_photos: [],
+      echo_preset: "preset:owl_04",
+      avatar_url: null,
+      display_name: "Ada",
+    });
+    const echoHtml = renderToStaticMarkup(
+      createElement(PeopleOpenPlanFeedCard, {
+        ...baseProps,
+        identitySource: echoSource,
+        feedNeutralEchoSeed: "opp-echo",
+      })
+    );
+    expect(echoHtml).toContain("Ada");
+    expect(echoHtml).toContain("data-people-discover-echo-name");
+    expect(echoHtml).not.toContain("data-people-discover-echo-name-hit");
+    expect(echoHtml).not.toContain("Someone");
+    expect(echoHtml).toContain("data-people-open-plan-character");
+
+    const photoHtml = renderToStaticMarkup(
+      createElement(PeopleOpenPlanFeedCard, {
+        ...baseProps,
+        identitySource: {
+          ...baseProps.identitySource,
+          display_name: "Barok",
+        },
+      })
+    );
+    expect(photoHtml).toContain("Barok");
+    expect(photoHtml).toContain("data-people-mine-identity-name-row");
+    expect(photoHtml).not.toContain("data-people-mine-profile-hit");
+    expect(photoHtml).not.toContain("Someone");
+    expect(photoHtml).toContain("data-people-open-plan-photo-clip");
+    expect(photoHtml).toContain("var(--people-discover-photo-aspect, 4 / 5)");
+
+    const unnamed = renderToStaticMarkup(
+      createElement(PeopleOpenPlanFeedCard, {
+        ...baseProps,
+        identitySource: {
+          ...baseProps.identitySource,
+          display_name: "   ",
+        },
+      })
+    );
+    expect(unnamed).not.toContain("Someone");
+    expect(unnamed).not.toContain("data-people-mine-identity-name-row");
+    expect(unnamed).not.toContain("data-people-discover-echo-name");
   });
 
   it("keeps the 44px circle and enlarges the red active heart glyph", () => {
@@ -112,8 +349,17 @@ describe("PeopleOpenPlanFeedCard", () => {
     expect(html).toContain("data-people-open-plan-caption");
     expect(html).toContain("A long source caption for clamp testing");
     expect(html).toContain("data-people-open-plan-note");
+    expect(html).toContain('data-people-open-plan-note-text="true"');
     expect(html).toContain('data-people-personal-note-accent="true"');
     expect(html).toContain(PEOPLE_PERSONAL_NOTE_ACCENT_CLASS);
+    const noteAt = html.indexOf('data-people-open-plan-note="true"');
+    const noteOpen = html.slice(html.lastIndexOf("<", noteAt), noteAt);
+    expect(noteOpen).toContain("px-3");
+    expect(noteOpen).not.toContain("line-clamp-4");
+    const noteTextAt = html.indexOf('data-people-open-plan-note-text="true"');
+    const noteTextOpen = html.slice(html.lastIndexOf("<", noteTextAt), noteTextAt);
+    expect(noteTextOpen).toContain("line-clamp-4");
+    expect(noteTextOpen).toContain("whitespace-pre-wrap");
     expect(html).toContain(PEOPLE_PERSONAL_NOTE_TEXT_CLASS);
     expect(html).toContain("Looking for a chill");
     expect(html).toContain("afternoon walk near the lake");
@@ -205,18 +451,32 @@ describe("PeopleOpenPlanFeedCard", () => {
     expect(body).toContain("feedNeutralEchoSeed={row.opportunity_id}");
     expect(body).toContain("caption={row.source_caption}");
     expect(body).toContain("note={row.description?.trim() || null}");
-    expect(body).toContain("display_name: null");
-    expect(body).toContain("username: null");
+    expect(body).toContain("display_name: row.display_name");
+    expect(body).toContain("openPlanComposerIdentitySource");
+    expect(body).toContain("openPlanFeedIdentitySource");
     expect(body).toContain("profile_photos: row.profile_photos");
     expect(body).toContain("echo_preset: row.echo_preset");
+    expect(body).not.toContain("user_id:");
+    const identity = read("lib/people/openPlanFeedIdentity.ts");
+    expect(identity).toContain("filterDiscoverPresentationPhotos");
+    expect(identity).toContain("isGoogleOAuthProviderPhotoUrl");
+    expect(identity).toContain("display_name: trimmedDisplayName(input.display_name)");
+    expect(identity).toContain("display_name: null");
+    expect(identity).toContain("username: null");
+    expect(identity).not.toContain("user_id:");
     expect(body).toContain("requestOpenPlan");
     expect(body).toContain("withdrawOpenPlanRequest");
     expect(body).toContain("openPlanHeartIntent");
     expect(body).toContain("OpenPlanRequestNoteComposer");
     expect(body).not.toContain("onSeePost");
-    expect(card).toContain("identityOverlay={null}");
+    expect(card).toContain("MinePortraitIdentityOverlay");
+    expect(card).toContain("interactive={false}");
+    expect(card).not.toContain("onOpenProfile");
     expect(card).toContain("feedNeutralEchoSeed");
     expect(card).toContain("PeopleCandidateMedia");
+    expect(card).toContain("enableTapCycle={false}");
+    expect(card).toContain("enableHorizontalPhotoSwipe");
+    expect(card).not.toContain("enableTapCycle={isCurrent}");
     expect(card).not.toContain("PeopleActionStateButton");
     expect(card).not.toContain("onSeePost");
     expect(card).not.toContain("onOpenProfile");

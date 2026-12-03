@@ -77,6 +77,7 @@ import {
   openGroupUpCancelConfirm,
   subscribeGroupUpActiveOverlay,
 } from "../../lib/groupUpActiveOverlayStore";
+import { usePublishedVideoObscuringOverlay } from "../../lib/publishedMedia";
 import {
   getGroupUpDiscoverableCount,
   subscribeGroupUpCount,
@@ -105,6 +106,7 @@ import {
 import { SOCIAL_OVERLAY_LAYER } from "../../lib/socialOverlayLayers";
 import { openSourceGroupsOverlay } from "../../lib/sourceGroupsOverlayStore";
 import { socialUiCopy } from "../../lib/social/socialUiCopy";
+import { requestPeopleTabSuccessPulse } from "../../lib/peopleTabSuccessPulseStore";
 import { peopleUiCopy } from "../../pages/people/peopleUiCopy";
 import { buildGroupManageOpenGroupNavigation } from "../../lib/messages/dismissConversationNav";
 import { isMessagesConversationPath } from "../../router/Paths";
@@ -214,6 +216,7 @@ export default function GroupUpActiveOverlay() {
   const postId = overlay.postId;
   const mode = overlay.mode;
   const sheetOpen = Boolean(postId && mode);
+  usePublishedVideoObscuringOverlay(sheetOpen, "group-up-active-overlay");
   const createOpen = mode === "create";
   const manageOpen = mode === "manage";
   const ownsActive = ownStatus === "active";
@@ -1051,6 +1054,7 @@ export default function GroupUpActiveOverlay() {
         occursAt: payload.occursAt,
         occursTimeExplicit: payload.occursTimeExplicit,
       });
+      requestPeopleTabSuccessPulse("group");
       toast.success(peopleUiCopy.groupUpCreateSuccess);
       closeGroupUpOverlay();
     } catch {
@@ -1268,7 +1272,6 @@ export default function GroupUpActiveOverlay() {
     focusWithoutScroll(el);
   };
 
-  const sourceCaption = overlay.sourceCaption?.trim() || null;
   const dateTimeActive = showDatePanel;
   const needsDate = isPlaceSource && selectedDate == null;
 
@@ -1370,10 +1373,17 @@ export default function GroupUpActiveOverlay() {
 
   const openSeeOtherGroups = () => {
     if (!postId) return;
+    const postType =
+      overlay.sourceSchedule?.postType ?? manageIdentity.sourceType ?? null;
     openSourceGroupsOverlay(
       postId,
       overlay.sourceCaption ?? manageIdentity.sourceCaption,
-      overlay.sourceSchedule
+      overlay.sourceSchedule,
+      {
+        view: "list",
+        sourcePostType:
+          postType === "hangout" || postType === "experience" ? postType : null,
+      }
     );
   };
 
@@ -1500,6 +1510,8 @@ export default function GroupUpActiveOverlay() {
     </div>
   ) : null;
 
+  const createSourceCaption = overlay.sourceCaption?.trim() || null;
+
   const createPanel = (
     <div
       data-group-up-create-swipe-panel
@@ -1507,6 +1519,33 @@ export default function GroupUpActiveOverlay() {
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div className="relative flex flex-col gap-2 px-3 pb-3 pt-3 sm:px-4">
+        <h2
+          className="px-1 text-base font-semibold leading-snug text-[var(--text)]"
+          data-group-up-create-heading="true"
+        >
+          {peopleUiCopy.groupUpCreateHeading}
+        </h2>
+
+        {createSourceCaption ? (
+          <div
+            className={[
+              "rounded-2xl px-3 py-2",
+              "border border-[var(--border)]/40",
+              "bg-[color-mix(in_oklab,var(--surface)_42%,transparent)]",
+              "app-dark:bg-[color-mix(in_oklab,white_5%,transparent)]",
+            ].join(" ")}
+            data-group-up-create-source-context="true"
+            aria-label={peopleUiCopy.groupUpCreateOriginalPostLabel}
+          >
+            <p className="text-[11px] font-medium leading-none text-[var(--text)]/55">
+              {peopleUiCopy.groupUpCreateOriginalPostLabel}
+            </p>
+            <p className="mt-1 line-clamp-2 break-words text-[13px] leading-snug text-[var(--text)]/72">
+              {createSourceCaption}
+            </p>
+          </div>
+        ) : null}
+
         {isPlaceSource && showDatePanel ? (
           <div className="flex w-full min-w-0 flex-col gap-2 py-1">
             <FutureDateTimePanel
@@ -1525,66 +1564,90 @@ export default function GroupUpActiveOverlay() {
           </div>
         ) : null}
 
-        {sourceCaption ? (
-          <p className="truncate px-1 text-[12px] font-medium text-[var(--text)]/45">
-            {sourceCaption}
-          </p>
-        ) : null}
-
-        <div className="relative flex flex-col">
-          <div className="relative flex min-w-0 items-center gap-1 px-1">
-            <input
-              id="group-up-name"
-              ref={titleInputRef}
-              type="text"
-              value={titleDraft}
-              maxLength={GROUP_UP_TITLE_MAX}
-              onChange={(e) => {
-                setTitleDraft(e.target.value);
-                if (titleEmphasize) setTitleEmphasize(false);
-              }}
-              onPointerDown={handleTitlePointerDown}
-              placeholder={peopleUiCopy.groupUpNamePlaceholder}
-              disabled={createInteractionLocked}
-              autoFocus={false}
-              aria-required
-              aria-invalid={titleEmphasize && !titleValid}
+        <div
+          className="relative flex flex-col gap-3"
+          data-group-up-create-fields="true"
+        >
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <label
+              htmlFor="group-up-name"
+              className="px-1 text-[12px] font-medium text-[var(--text)]/70"
+            >
+              {peopleUiCopy.groupUpNameLabel}
+            </label>
+            <div
               className={[
-                "min-w-0 flex-1 border-0 bg-transparent",
-                "py-1 text-base font-semibold leading-snug text-[var(--text)]",
-                "outline-none ring-0 placeholder:font-semibold",
-                "placeholder:text-[var(--text)]/42",
-                "focus:outline-none focus:ring-0",
-                titleEmphasize || titlePlaceholderPulse
-                  ? "duo-note-canvas--placeholder-pulse"
-                  : "",
+                "relative flex min-w-0 items-center gap-1 rounded-full",
+                "border border-[var(--border)]/45",
+                "bg-[color-mix(in_oklab,var(--surface)_50%,transparent)]",
+                "px-3 py-1.5",
+                "app-dark:bg-[color-mix(in_oklab,white_6%,transparent)]",
               ].join(" ")}
-            />
-            {!titleValid ? (
-              <span
+              data-group-up-create-name-field="true"
+            >
+              <input
+                id="group-up-name"
+                ref={titleInputRef}
+                type="text"
+                value={titleDraft}
+                maxLength={GROUP_UP_TITLE_MAX}
+                onChange={(e) => {
+                  setTitleDraft(e.target.value);
+                  if (titleEmphasize) setTitleEmphasize(false);
+                }}
+                onPointerDown={handleTitlePointerDown}
+                placeholder={peopleUiCopy.groupUpCreateNamePlaceholder}
+                disabled={createInteractionLocked}
+                autoFocus={false}
+                aria-required
+                aria-invalid={titleEmphasize && !titleValid}
                 className={[
-                  "shrink-0 text-sm font-semibold leading-none",
+                  "min-w-0 flex-1 border-0 bg-transparent",
+                  "py-0.5 text-base font-semibold leading-snug text-[var(--text)]",
+                  "outline-none ring-0 placeholder:font-semibold",
+                  "placeholder:text-[var(--text)]/42",
+                  "focus:outline-none focus:ring-0",
                   titleEmphasize || titlePlaceholderPulse
-                    ? "text-[color-mix(in_oklab,var(--brand)_88%,#f5c542)]"
-                    : "text-[var(--text)]/35",
-                  titleEmphasize || titlePlaceholderPulse
-                    ? "duo-note-guide--pulse"
+                    ? "duo-note-canvas--placeholder-pulse"
                     : "",
                 ].join(" ")}
-                aria-hidden
-              >
-                *
-              </span>
-            ) : null}
+              />
+              {!titleValid ? (
+                <span
+                  className={[
+                    "shrink-0 text-sm font-semibold leading-none",
+                    titleEmphasize || titlePlaceholderPulse
+                      ? "text-[color-mix(in_oklab,var(--brand)_88%,#f5c542)]"
+                      : "text-[var(--text)]/35",
+                    titleEmphasize || titlePlaceholderPulse
+                      ? "duo-note-guide--pulse"
+                      : "",
+                  ].join(" ")}
+                  aria-hidden
+                >
+                  *
+                </span>
+              ) : null}
+            </div>
           </div>
 
-          <div
-            className="mx-1 my-1.5 h-px bg-[color-mix(in_oklab,var(--border)_55%,transparent)] app-dark:bg-[color-mix(in_oklab,white_12%,transparent)]"
-            aria-hidden
-          />
-
-          <div className="relative px-1">
-            <div className="relative">
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <label
+              htmlFor="group-up-description"
+              className="px-1 text-[12px] font-medium text-[var(--text)]/70"
+            >
+              {peopleUiCopy.groupUpDescriptionLabel}
+            </label>
+            <div
+              className={[
+                "relative rounded-2xl",
+                "border border-[var(--border)]/45",
+                "bg-[color-mix(in_oklab,var(--surface)_50%,transparent)]",
+                "px-3 py-2",
+                "app-dark:bg-[color-mix(in_oklab,white_6%,transparent)]",
+              ].join(" ")}
+              data-group-up-create-description-field="true"
+            >
               <textarea
                 id="group-up-description"
                 ref={descriptionInputRef}
@@ -1595,7 +1658,7 @@ export default function GroupUpActiveOverlay() {
                   if (descriptionEmphasize) setDescriptionEmphasize(false);
                 }}
                 onPointerDown={handleDescriptionPointerDown}
-                placeholder={peopleUiCopy.groupUpDescriptionPlaceholder}
+                placeholder={peopleUiCopy.groupUpCreateDescriptionPlaceholder}
                 disabled={createInteractionLocked}
                 rows={DESC_MIN_LINES}
                 autoFocus={false}
@@ -1604,7 +1667,7 @@ export default function GroupUpActiveOverlay() {
                 data-duo-note-canvas
                 className={[
                   "duo-note-canvas relative z-0 w-full resize-none border-0 bg-transparent",
-                  "pr-5 py-1 text-base leading-relaxed text-[var(--text)]",
+                  "pr-5 py-0.5 text-base leading-relaxed text-[var(--text)]",
                   "outline-none ring-0 placeholder:text-[var(--text)]/42",
                   "focus:outline-none focus:ring-0",
                   "overscroll-contain touch-pan-y",
@@ -1621,7 +1684,7 @@ export default function GroupUpActiveOverlay() {
               {!descriptionValid ? (
                 <span
                   className={[
-                    "pointer-events-none absolute right-0 top-1.5",
+                    "pointer-events-none absolute right-3 top-2.5",
                     "text-sm font-semibold leading-none",
                     descriptionEmphasize || descPlaceholderPulse
                       ? "text-[color-mix(in_oklab,var(--brand)_88%,#f5c542)]"
