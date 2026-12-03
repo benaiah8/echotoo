@@ -11,11 +11,9 @@ public class EchoPhotoNormalizePlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func normalize(_ call: CAPPluginCall) {
         let sourcePath = call.getString("sourcePath") ?? ""
-        let maxEdgePx = call.getInt("maxEdgePx")
-        let jpegQuality = call.getInt("jpegQuality")
         guard !sourcePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              maxEdgePx > 0,
-              jpegQuality > 0
+              let maxEdgePx = call.getInt("maxEdgePx"), maxEdgePx > 0,
+              let jpegQuality = call.getInt("jpegQuality"), jpegQuality > 0
         else {
             call.reject(
                 "sourcePath, maxEdgePx, and jpegQuality are required",
