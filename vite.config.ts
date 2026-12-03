@@ -53,6 +53,8 @@ function generateMarketingLandingHtmlPlugin(): Plugin {
       outDir = path.resolve(config.root, config.build.outDir);
     },
     async closeBundle() {
+      // Web-only: prerender always embeds Play Store links. Capacitor boots index.html.
+      if (IS_IOS_BUILD) return;
       const tmp = path.join(
         outDir,
         `_echotoo_write_marketing_${Date.now()}.mjs`

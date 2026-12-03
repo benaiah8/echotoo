@@ -12,8 +12,9 @@ export function DeleteAccountPolicyDocument({
 }: {
   variant: DeleteAccountPolicyVariant;
 }) {
-  const deletionPurpose =
-    variant === "ios"
+  const deletionPurpose = __ECHOTOO_IOS_BUILD__
+    ? "This page is intended for account deletion requests."
+    : variant === "ios"
       ? "This page is intended for account deletion requests."
       : "This page is intended for account deletion requests and Google Play compliance.";
   return (

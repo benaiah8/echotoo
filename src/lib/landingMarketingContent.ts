@@ -37,7 +37,17 @@ export const LANDING_FEATURES = copy.features;
 
 export const LANDING_AUDIENCES = copy.audiences;
 
-export const LANDING_FAQ = copy.faq;
+const DOWNLOAD_FAQ_QUESTION = "Where can I download it?";
+const DOWNLOAD_FAQ_WEB_ANSWER =
+  "Download EchoToo from the App Store and Google Play using the official links on this page, or open the web app directly.";
+
+export const LANDING_FAQ = __ECHOTOO_IOS_BUILD__
+  ? copy.faq
+  : copy.faq.map((item) =>
+      item.q === DOWNLOAD_FAQ_QUESTION
+        ? { ...item, a: DOWNLOAD_FAQ_WEB_ANSWER }
+        : item
+    );
 
 export const LANDING_FOOTER_POLICY = [
   { path: Paths.support, label: "Support" },

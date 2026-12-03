@@ -50,6 +50,9 @@ export function resolveMobileWebInstallStoreUrl(
 export function resolveMobileWebInstallCtaLabel(
   platform: MobileWebInstallPlatform
 ): string {
+  if (__ECHOTOO_IOS_BUILD__) {
+    return "Download on the App Store";
+  }
   return platform === "ios"
     ? "Download on the App Store"
     : "Get it on Google Play";

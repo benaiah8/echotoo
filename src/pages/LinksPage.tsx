@@ -164,22 +164,30 @@ export default function LinksPage() {
 
         <section className="mt-8" aria-labelledby="links-get-the-app">
           <SectionHeading id="links-get-the-app">GET THE APP</SectionHeading>
-          <div className="grid grid-cols-2 gap-2.5">
-            <TileLink
-              href={PUBLIC_LINKS.playStore}
-              label="Google Play"
-              hint="Android"
-              ariaLabel="Google Play, Android"
-              surface="bg-[linear-gradient(165deg,rgba(247,208,71,0.16),rgba(255,255,255,0.03))] hover:border-[#F7D047]/40"
-              icon={
-                <span
-                  className="mb-1 flex h-12 w-12 items-center justify-center rounded-2xl border border-[#F7D047]/30 bg-[#F7D047]/12 text-[#F7D047]"
-                  aria-hidden
-                >
-                  <PiGooglePlayLogo className="h-7 w-7" />
-                </span>
-              }
-            />
+          <div
+            className={
+              __ECHOTOO_IOS_BUILD__
+                ? "grid grid-cols-1 gap-2.5"
+                : "grid grid-cols-2 gap-2.5"
+            }
+          >
+            {!__ECHOTOO_IOS_BUILD__ ? (
+              <TileLink
+                href={PUBLIC_LINKS.playStore}
+                label="Google Play"
+                hint="Android"
+                ariaLabel="Google Play, Android"
+                surface="bg-[linear-gradient(165deg,rgba(247,208,71,0.16),rgba(255,255,255,0.03))] hover:border-[#F7D047]/40"
+                icon={
+                  <span
+                    className="mb-1 flex h-12 w-12 items-center justify-center rounded-2xl border border-[#F7D047]/30 bg-[#F7D047]/12 text-[#F7D047]"
+                    aria-hidden
+                  >
+                    <PiGooglePlayLogo className="h-7 w-7" />
+                  </span>
+                }
+              />
+            ) : null}
             <TileLink
               href={PUBLIC_LINKS.appStore}
               label="App Store"

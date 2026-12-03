@@ -3,7 +3,10 @@
  * Override a store URL here if a listing’s canonical address changes.
  */
 export const PUBLIC_LINKS = {
-  playStore: "https://play.google.com/store/apps/details?id=com.echotoo.app",
+  /** Empty in the iOS App Store build (__ECHOTOO_IOS_BUILD__). */
+  playStore: __ECHOTOO_IOS_BUILD__
+    ? ""
+    : "https://play.google.com/store/apps/details?id=com.echotoo.app",
   appStore: "https://apps.apple.com/app/id6764676789",
   website: "https://www.echotoo.com/",
   instagram: "https://www.instagram.com/echotoo_app/",
