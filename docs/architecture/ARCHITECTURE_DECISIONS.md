@@ -56,8 +56,8 @@ One roadmap. Later phases do not add a second plan. Updated for the P3.1B accept
 
 ### Order
 
-1. **P3.1 session ownership.** Accepted locally, including parked drafts and synchronous viewer cleanup. Contract below.
-2. **P3.2 request result.** Consume that contract. Distinguish uninitialized, loading, valid cache, background revalidation, populated success, empty success, cancelled, failed, and offline. An abort is not an empty page. Do not replace the session module.
+1. **P3.1 session ownership.** Accepted locally. The session generation, parked drafts, synchronous viewer cleanup, and session-owned `requestManager` work are the contract below. Request ownership was pulled into this phase because a queued or deduped call could otherwise run as the next account.
+2. **P3.2 request result.** Consume that contract. Distinguish uninitialized, loading, valid cache, background revalidation, populated success, empty success, cancelled, failed, and offline. An abort is not an empty page. Correct the Home abort-as-empty path. Define shared loading, cache freshness, retention, and reconciliation. Adopt the generation check on direct requests, optimistic mutations, and feature caches that do not go through `requestManager`. Evaluate the concurrency limit and priority policy. Do not replace the session module or the request-ownership rule.
 3. **P3.3 shared post record.** One post for canonical count, demo adjustment, and viewer like/save. Profile, Saved, Home, detail, and previews read it. Subscriptions and projections stay granular. People opportunities stay a different entity.
 4. **P3.4 relationship ownership.** One follow row is authority. A pending request stays pending when notification creation fails. The cache must not show "none" over pending.
 5. **P3.5 Release B.** Social privacy and owner-only liked-collection privacy, with the installed-client constraint above.
@@ -71,7 +71,9 @@ Profile and Saved like-count consistency and canonical post engagement (P3.3). P
 
 ### P3.2 integration contract
 
-Capture `getSessionGeneration()` when a viewer-scoped read, optimistic mutation, or subscription callback starts. Apply or commit only when `sessionStillOwns` is still true. Use `commitIfSessionOwns` for the write. A finished `requestManager` call whose generation moved returns `SessionSuperseded` and must not be stored as an empty page. Cache reads and writes for the feed include that generation in the key. Other caches must include the viewer id and must drop a write when the captured generation is stale. Subscriptions that show viewer state resubscribe when the generation changes, not on same-user token refresh. Optimistic rows are scoped to the generation that created them and are discarded when it changes. `runPreviousAccountCleanup` is the centralized in-memory clear for messages, notifications, follow-status, feed memory, pair-up, invites, blocks, and DM caches. Feature owners keep their own listeners for flight maps, comment composers, and RSVP component state, and those listeners must clear on account change. Do not add a wrapper this phase would replace. Do not replace `sessionOwnership.ts`.
+Capture `getSessionGeneration()` when viewer-scoped work is submitted, including a `requestManager` call, a direct read, an optimistic mutation, or a subscription callback. `requestManager` stores that generation on the queued and in-flight entry. Deduplication shares a promise only inside that generation, so a token refresh still shares and an account change does not. A queued entry from an older generation resolves `SessionSuperseded` and does not call its function. An in-flight entry is aborted when the transport allows it, and the caller still receives `SessionSuperseded` if the body returns after the generation moved. `Aborted` remains the result of `cancel`. Apply a result only when `sessionStillOwns` the captured generation. `runPreviousAccountCleanup` calls `abandonStaleSessionRequests` before it clears viewer memory. Feature owners still clear flight maps, comment composers, and RSVP state. Do not replace `sessionOwnership.ts`.
+
+Public and viewer-specific calls both carry the generation. A caller cannot mark work as public to skip that, because the queue cannot check the claim. Same-session public calls still dedupe.
 
 ### Production defects this roadmap does not close
 

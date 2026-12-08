@@ -15,6 +15,7 @@
 import {
   getSessionGeneration,
   sessionStillOwns,
+  SESSION_SUPERSEDED_ERROR,
 } from "./sessionOwnership";
 
 type Priority = "high" | "medium" | "low";
@@ -26,14 +27,23 @@ interface RequestResult<T> {
 
 interface QueuedRequest<T> {
   key: string;
-  fn: (signal: AbortSignal) => Promise<T>; // [OPTIMIZATION: Phase 3 - Fix] Changed from AbortController to AbortSignal to match executeRequest signature
+  slot: string;
+  generation: number;
+  fn: (signal: AbortSignal) => Promise<T>;
   priority: Priority;
   resolve: (result: RequestResult<T>) => void;
-  reject: (error: any) => void;
   abortController: AbortController;
-  /** DEV-only queue timestamp (performance.now). */
   queuedAt?: number;
 }
+
+type InflightEntry = {
+  logicalKey: string;
+  generation: number;
+  controller: AbortController;
+  counted: boolean;
+  settled: boolean;
+  resolve: (result: RequestResult<any>) => void;
+};
 
 type RequestDebugStatus =
   | "queued"
@@ -56,9 +66,9 @@ type RequestDebugEntry = {
 };
 
 class RequestManager {
-  // [OPTIMIZATION: Phase 3 - Dedupe] Active requests map (key -> AbortController)
-  // Why: Tracks in-flight requests to prevent duplicates
-  private requests: Map<string, AbortController> = new Map();
+  // In-flight controllers keyed by generation + logical key, so two accounts
+  // can overlap without one deleting the other's slot.
+  private inflight: Map<string, InflightEntry> = new Map();
   
   // [OPTIMIZATION: Phase 3 - Priority] Priority queues for different priority levels
   // Why: Allows high-priority requests to execute before low-priority ones
@@ -71,8 +81,8 @@ class RequestManager {
   private executingCount = 0;
   private readonly maxConcurrent = 5; // Max concurrent requests
 
-  // [OPTIMIZATION: Phase 3 - Dedupe] Map of pending requests (key -> Promise)
-  // Why: Allows multiple callers to share the same request result
+  // Pending promises keyed by generation + logical key.
+  // Same-session callers share one promise. Another account does not.
   private pendingRequests: Map<string, Promise<RequestResult<any>>> = new Map();
 
   /** DEV-only lifecycle metadata — never affects scheduling. */
@@ -120,6 +130,66 @@ class RequestManager {
     }
   }
 
+  private slotId(generation: number, key: string): string {
+    return `${generation}\0${key}`;
+  }
+
+  private logicalKeyFromSlot(slot: string): string {
+    const splitAt = slot.indexOf("\0");
+    return splitAt === -1 ? slot : slot.slice(splitAt + 1);
+  }
+
+  private superseded(): RequestResult<never> {
+    return { data: null, error: new Error(SESSION_SUPERSEDED_ERROR) };
+  }
+
+  private aborted(): RequestResult<never> {
+    return { data: null, error: new Error("Aborted") };
+  }
+
+  private queues(): QueuedRequest<any>[][] {
+    return [
+      this.highPriorityQueue,
+      this.mediumPriorityQueue,
+      this.lowPriorityQueue,
+    ];
+  }
+
+  private releaseInflight(entry: InflightEntry, slot: string): void {
+    if (entry.counted) {
+      entry.counted = false;
+      this.executingCount--;
+    }
+    if (this.inflight.get(slot) === entry) {
+      this.inflight.delete(slot);
+    }
+    this.processQueues();
+  }
+
+  /**
+   * Settle queued work and abort in-flight work that belongs to an older
+   * generation. The caller is resolved even when the transport ignores abort.
+   */
+  abandonStaleSessionRequests(): void {
+    const current = getSessionGeneration();
+    for (const queue of this.queues()) {
+      for (let i = queue.length - 1; i >= 0; i--) {
+        if (queue[i].generation === current) continue;
+        const item = queue.splice(i, 1)[0];
+        item.resolve(this.superseded());
+      }
+    }
+    const stale = [...this.inflight.entries()].filter(
+      ([, entry]) => entry.generation !== current && !entry.settled
+    );
+    for (const [slot, entry] of stale) {
+      entry.controller.abort();
+      entry.settled = true;
+      entry.resolve(this.superseded());
+      this.releaseInflight(entry, slot);
+    }
+  }
+
   // Not `async`: returning an existing/in-flight promise must preserve reference
   // identity so callers and pendingRequests share the same thenable.
   execute<T>(
@@ -127,12 +197,11 @@ class RequestManager {
     fn: (signal: AbortSignal) => Promise<T>,
     priority: Priority = "medium"
   ): Promise<RequestResult<T>> {
-    // [OPTIMIZATION: Phase 3 - Dedupe] Check if request with same key is already in flight
-    // Why: Prevents duplicate requests for same resource (e.g., same follow status check, privacy check)
-    const existingPromise = this.pendingRequests.get(key);
+    this.abandonStaleSessionRequests();
+    const generation = getSessionGeneration();
+    const slot = this.slotId(generation, key);
+    const existingPromise = this.pendingRequests.get(slot);
     if (existingPromise) {
-      // Request already in flight - return the same promise
-      // This prevents duplicate follow status checks, privacy checks, etc.
       if (import.meta.env.DEV) {
         const prev = this.debugEntries.get(key);
         this.touchDebug(
@@ -147,67 +216,77 @@ class RequestManager {
       return existingPromise as Promise<RequestResult<T>>;
     }
 
-    // [OPTIMIZATION: Phase 3 - Priority] Queue request based on priority
-    // Why: High-priority requests execute first, low-priority wait
-    if (this.executingCount >= this.maxConcurrent) {
-      return new Promise<RequestResult<T>>((resolve, reject) => {
-        const abortController = new AbortController();
-        const queuedAt = this.debugNow();
-        const queuedRequest: QueuedRequest<T> = {
-          key,
-          fn: async (signal) => fn(signal),
-          priority,
-          resolve,
-          reject,
-          abortController,
-          queuedAt,
-        };
-
-        // Add to appropriate queue based on priority
-        if (priority === "high") {
-          this.highPriorityQueue.push(queuedRequest);
-        } else if (priority === "medium") {
-          this.mediumPriorityQueue.push(queuedRequest);
-        } else {
-          this.lowPriorityQueue.push(queuedRequest);
-        }
-
-        this.touchDebug(
-          key,
-          { status: "queued", queuedAt, priority },
-          priority
-        );
-
-        // Process queues
-        this.processQueues();
-      });
-    }
-
-    // Execute immediately if under limit
-    const promise = this.executeRequest(key, fn, priority, null);
-    this.pendingRequests.set(key, promise);
-    
-    // Clean up when request completes — only if we still own the slot
-    // (cancel+retry may have replaced this promise for the same key).
+    const abortController = new AbortController();
+    const queuedAt = this.debugNow();
+    let resolveQueued!: (result: RequestResult<T>) => void;
+    const promise = new Promise<RequestResult<T>>((resolve) => {
+      resolveQueued = resolve;
+    });
+    this.pendingRequests.set(slot, promise);
     promise.finally(() => {
-      if (this.pendingRequests.get(key) === promise) {
-        this.pendingRequests.delete(key);
+      if (this.pendingRequests.get(slot) === promise) {
+        this.pendingRequests.delete(slot);
       }
     });
-    
+
+    const launch = () => {
+      if (!sessionStillOwns(generation)) {
+        resolveQueued(this.superseded());
+        return;
+      }
+      void this.executeRequest(
+        key,
+        fn,
+        priority,
+        queuedAt,
+        generation,
+        abortController,
+        slot,
+        resolveQueued
+      );
+    };
+
+    if (this.executingCount >= this.maxConcurrent) {
+      const queuedRequest: QueuedRequest<T> = {
+        key,
+        slot,
+        generation,
+        fn,
+        priority,
+        resolve: resolveQueued,
+        abortController,
+        queuedAt,
+      };
+      if (priority === "high") this.highPriorityQueue.push(queuedRequest);
+      else if (priority === "medium") this.mediumPriorityQueue.push(queuedRequest);
+      else this.lowPriorityQueue.push(queuedRequest);
+      this.touchDebug(key, { status: "queued", queuedAt, priority }, priority);
+      return promise;
+    }
+
+    launch();
     return promise;
   }
 
-  // [OPTIMIZATION: Phase 3 - Priority] Execute a request immediately
-  // Why: Handles actual request execution and queue processing
   private async executeRequest<T>(
     key: string,
     fn: (signal: AbortSignal) => Promise<T>,
     priority: Priority,
-    queuedAt: number | null
-  ): Promise<RequestResult<T>> {
-    const abortController = new AbortController();
-    this.requests.set(key, abortController);
+    queuedAt: number | null,
+    generation: number,
+    abortController: AbortController,
+    slot: string,
+    resolve: (result: RequestResult<T>) => void
+  ): Promise<void> {
+    const entry: InflightEntry = {
+      logicalKey: key,
+      generation,
+      controller: abortController,
+      counted: true,
+      settled: false,
+      resolve,
+    };
+    this.inflight.set(slot, entry);
     this.executingCount++;
     const startedAt = this.debugNow();
     const queueWaitMs =
@@ -224,25 +303,43 @@ class RequestManager {
       priority
     );
 
-    const capturedGeneration = getSessionGeneration();
+    const finish = (result: RequestResult<T>) => {
+      if (entry.settled) return;
+      entry.settled = true;
+      resolve(result);
+    };
+
     try {
+      if (!sessionStillOwns(generation)) {
+        this.touchDebug(
+          key,
+          {
+            status: "cancelled",
+            endedAt: this.debugNow(),
+            errorName: SESSION_SUPERSEDED_ERROR,
+          },
+          priority
+        );
+        finish(this.superseded());
+        return;
+      }
       const data = await fn(abortController.signal);
-      if (!sessionStillOwns(capturedGeneration)) {
-        const endedAt = this.debugNow();
+      const endedAt = this.debugNow();
+      if (!sessionStillOwns(generation)) {
         this.touchDebug(
           key,
           {
             status: "cancelled",
             endedAt,
             executionMs: Math.round(endedAt - startedAt),
-            errorName: "SessionSuperseded",
+            errorName: SESSION_SUPERSEDED_ERROR,
           },
           priority
         );
-        return { data: null, error: new Error("SessionSuperseded") };
+        finish(this.superseded());
+        return;
       }
       if (abortController.signal.aborted) {
-        const endedAt = this.debugNow();
         this.touchDebug(
           key,
           {
@@ -252,9 +349,9 @@ class RequestManager {
           },
           priority
         );
-        return { data: null, error: new Error("Aborted") };
+        finish(this.aborted());
+        return;
       }
-      const endedAt = this.debugNow();
       this.touchDebug(
         key,
         {
@@ -264,23 +361,24 @@ class RequestManager {
         },
         priority
       );
-      return { data, error: null };
+      finish({ data, error: null });
     } catch (error: any) {
       const endedAt = this.debugNow();
-      if (!sessionStillOwns(capturedGeneration)) {
+      if (!sessionStillOwns(generation)) {
         this.touchDebug(
           key,
           {
             status: "cancelled",
             endedAt,
             executionMs: Math.round(endedAt - startedAt),
-            errorName: "SessionSuperseded",
+            errorName: SESSION_SUPERSEDED_ERROR,
           },
           priority
         );
-        return { data: null, error: new Error("SessionSuperseded") };
+        finish(this.superseded());
+        return;
       }
-      if (error.name === "AbortError" || abortController.signal.aborted) {
+      if (error?.name === "AbortError" || abortController.signal.aborted) {
         this.touchDebug(
           key,
           {
@@ -291,7 +389,8 @@ class RequestManager {
           },
           priority
         );
-        return { data: null, error: new Error("Aborted") };
+        finish(this.aborted());
+        return;
       }
       this.touchDebug(
         key,
@@ -303,26 +402,15 @@ class RequestManager {
         },
         priority
       );
-      return { data: null, error };
+      finish({ data: null, error });
     } finally {
-      // Only clear if this request still owns the key — a cancel+retry may
-      // have registered a newer AbortController under the same key.
-      if (this.requests.get(key) === abortController) {
-        this.requests.delete(key);
-      }
-      this.executingCount--;
-      // Process next queued requests
-      this.processQueues();
+      this.releaseInflight(entry, slot);
     }
   }
 
-  // [OPTIMIZATION: Phase 3 - Priority] Process queued requests in priority order
-  // Why: Ensures high-priority requests execute before low-priority ones
   private processQueues(): void {
     while (this.executingCount < this.maxConcurrent) {
       let nextRequest: QueuedRequest<any> | undefined;
-
-      // Get next request from highest priority queue
       if (this.highPriorityQueue.length > 0) {
         nextRequest = this.highPriorityQueue.shift();
       } else if (this.mediumPriorityQueue.length > 0) {
@@ -330,38 +418,40 @@ class RequestManager {
       } else if (this.lowPriorityQueue.length > 0) {
         nextRequest = this.lowPriorityQueue.shift();
       }
-
       if (!nextRequest) break;
-
-      // Execute the request
-      this.executeRequest(
+      if (!sessionStillOwns(nextRequest.generation)) {
+        nextRequest.resolve(this.superseded());
+        continue;
+      }
+      void this.executeRequest(
         nextRequest.key,
         nextRequest.fn,
         nextRequest.priority,
-        nextRequest.queuedAt ?? null
-      )
-        .then(nextRequest.resolve)
-        .catch(nextRequest.reject);
+        nextRequest.queuedAt ?? null,
+        nextRequest.generation,
+        nextRequest.abortController,
+        nextRequest.slot,
+        nextRequest.resolve
+      );
     }
   }
 
   cancel(key: string): void {
-    const controller = this.requests.get(key);
-    if (controller) {
-      controller.abort();
-      this.requests.delete(key);
+    for (const [slot, entry] of this.inflight) {
+      if (entry.logicalKey !== key) continue;
+      entry.controller.abort();
+      this.inflight.delete(slot);
     }
-
-    // Remove from pending requests
-    this.pendingRequests.delete(key);
-
-    // Also remove from queues
-    this.highPriorityQueue = this.highPriorityQueue.filter((r) => r.key !== key);
-    this.mediumPriorityQueue = this.mediumPriorityQueue.filter(
-      (r) => r.key !== key
-    );
-    this.lowPriorityQueue = this.lowPriorityQueue.filter((r) => r.key !== key);
-
+    this.pendingRequests.forEach((_promise, slot) => {
+      if (this.logicalKeyFromSlot(slot) === key) this.pendingRequests.delete(slot);
+    });
+    for (const queue of this.queues()) {
+      for (let i = queue.length - 1; i >= 0; i--) {
+        if (queue[i].key !== key) continue;
+        const item = queue.splice(i, 1)[0];
+        item.resolve(this.aborted());
+      }
+    }
     if (import.meta.env.DEV) {
       const endedAt = this.debugNow();
       const prev = this.debugEntries.get(key);
@@ -369,28 +459,33 @@ class RequestManager {
         status: "cancelled",
         endedAt,
         executionMs:
-          prev?.startedAt != null
-            ? Math.round(endedAt - prev.startedAt)
-            : null,
+          prev?.startedAt != null ? Math.round(endedAt - prev.startedAt) : null,
       });
     }
   }
 
   cancelAll(): void {
-    this.requests.forEach((controller) => controller.abort());
-    this.requests.clear();
-    this.pendingRequests.clear();
+    for (const entry of this.inflight.values()) {
+      entry.controller.abort();
+      if (entry.counted) {
+        entry.counted = false;
+        this.executingCount--;
+      }
+    }
+    this.inflight.clear();
+    for (const queue of this.queues()) {
+      for (const item of queue) item.resolve(this.aborted());
+    }
     this.highPriorityQueue = [];
     this.mediumPriorityQueue = [];
     this.lowPriorityQueue = [];
-    if (import.meta.env.DEV) {
-      this.debugEntries.clear();
-    }
+    this.pendingRequests.clear();
+    if (import.meta.env.DEV) this.debugEntries.clear();
   }
 
   // Public method to get all request keys
   getRequestKeys(): string[] {
-    return Array.from(this.requests.keys());
+    return Array.from(this.inflight.values()).map((entry) => entry.logicalKey);
   }
 
   /**
@@ -422,8 +517,12 @@ class RequestManager {
       queuedHigh: this.highPriorityQueue.length,
       queuedMedium: this.mediumPriorityQueue.length,
       queuedLow: this.lowPriorityQueue.length,
-      executingKeys: Array.from(this.requests.keys()),
-      pendingKeys: Array.from(this.pendingRequests.keys()),
+      executingKeys: Array.from(this.inflight.values()).map(
+        (entry) => entry.logicalKey
+      ),
+      pendingKeys: Array.from(this.pendingRequests.keys()).map((slot) =>
+        this.logicalKeyFromSlot(slot)
+      ),
       queuedKeys,
       active: Array.from(this.debugEntries.values()),
       recent: this.debugRecent.slice(-20),

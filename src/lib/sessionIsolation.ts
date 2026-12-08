@@ -26,8 +26,10 @@ import { clearDmPrivateImageCache } from "./dmImage/privateImageCache";
 import { clearDmConversationParticipantsCache } from "./dmConversationParticipantsCache";
 import { clearGroupConversationIdentityCache } from "./groupConversationIdentityCache";
 import { clearListMyConversationsInflight } from "../api/services/messaging";
+import { requestManager } from "./requestManager";
 
 export function runPreviousAccountCleanup(): void {
+  requestManager.abandonStaleSessionRequests();
   clearMessagesUnreadStore();
   clearMessagesActivitiesAttentionStore();
   clearRequestsAttention();
