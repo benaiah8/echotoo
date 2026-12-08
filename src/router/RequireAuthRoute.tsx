@@ -4,6 +4,7 @@ import { useDispatch, useSelector } from "react-redux";
 import { setAuthModal } from "../reducers/modalReducer";
 import { appHomePath, isAppHomePath } from "../lib/webAppRouting";
 import { supabase } from "../lib/supabaseClient";
+import { getSessionGeneration, sessionStillOwns } from "../lib/sessionOwnership";
 
 interface RequireAuthRouteProps {
   children: ReactNode;
@@ -35,8 +36,10 @@ export function RequireAuthRoute({
   const [sessionUserId, setSessionUserId] = useState<string | null>(null);
   useEffect(() => {
     let on = true;
+    const capturedGeneration = getSessionGeneration();
     supabase.auth.getSession().then(({ data }) => {
-      if (on) setSessionUserId(data.session?.user?.id ?? null);
+      if (!on || !sessionStillOwns(capturedGeneration)) return;
+      setSessionUserId(data.session?.user?.id ?? null);
     });
     const { data: sub } = supabase.auth.onAuthStateChange((_e, sess) => {
       if (on) setSessionUserId(sess?.user?.id ?? null);

@@ -309,24 +309,254 @@ export const DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 /** Dispatched after {@link discardAllDrafts} so UI (e.g. profile draft card) can refresh. */
 export const LOCAL_DRAFT_DISCARDED_EVENT = "local-draft:discarded";
 
+/** One parked create draft per auth user. Not readable as the active draft. */
+const RETAINED_DRAFTS_KEY = "echotoo_retained_create_drafts";
+const MAX_RETAINED_DRAFT_ACCOUNTS = 3;
+
+type RetainedDraft = {
+  savedAt: string | null;
+  meta: string;
+  activities: string | null;
+  categories: string | null;
+};
+
+function readRetainedDrafts(): Record<string, RetainedDraft> {
+  try {
+    const raw = localStorage.getItem(RETAINED_DRAFTS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    return parsed as Record<string, RetainedDraft>;
+  } catch {
+    return {};
+  }
+}
+
+function writeRetainedDrafts(map: Record<string, RetainedDraft>): void {
+  if (Object.keys(map).length === 0) {
+    localStorage.removeItem(RETAINED_DRAFTS_KEY);
+    return;
+  }
+  localStorage.setItem(RETAINED_DRAFTS_KEY, JSON.stringify(map));
+}
+
+function retainedPublishPostId(entry: RetainedDraft): string | null {
+  try {
+    const meta = JSON.parse(entry.meta) as DraftMeta;
+    return typeof meta.publishPostId === "string" && meta.publishPostId.trim()
+      ? meta.publishPostId.trim()
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function retainedIsExpired(entry: RetainedDraft, now = Date.now()): boolean {
+  if (!entry.savedAt) return false;
+  const t = Date.parse(entry.savedAt);
+  if (Number.isNaN(t)) return false;
+  return now - t > DRAFT_TTL_MS;
+}
+
+function snapshotActiveDraft(): RetainedDraft | null {
+  if (!hasAnyDraftData()) return null;
+  return {
+    savedAt: localStorage.getItem(DRAFT_SAVED_AT_KEY),
+    meta: localStorage.getItem(DRAFT_META_KEY) ?? "{}",
+    activities: localStorage.getItem("draftActivities"),
+    categories: localStorage.getItem("draftCategories"),
+  };
+}
+
+function clearActiveDraftSlot(): void {
+  DRAFT_KEYS.forEach((k) => localStorage.removeItem(k));
+  localStorage.removeItem(DRAFT_SAVED_AT_KEY);
+  clearDraftDirty();
+  clearCreateFlowResumedLocalDraft();
+  clearFreshCreateLeaveBaseline();
+}
+
+function restoreActiveDraft(entry: RetainedDraft): void {
+  localStorage.setItem(DRAFT_META_KEY, entry.meta);
+  if (entry.activities) localStorage.setItem("draftActivities", entry.activities);
+  else localStorage.removeItem("draftActivities");
+  if (entry.categories) localStorage.setItem("draftCategories", entry.categories);
+  else localStorage.removeItem("draftCategories");
+  if (entry.savedAt) localStorage.setItem(DRAFT_SAVED_AT_KEY, entry.savedAt);
+  else localStorage.removeItem(DRAFT_SAVED_AT_KEY);
+}
+
+function notifyDraftSlotChanged(): void {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(LOCAL_DRAFT_DISCARDED_EVENT));
+  }
+}
+
 /**
- * Logout and account change drop a draft the next viewer must not read.
- * Guest → sign-in keeps an unowned draft (`retainUnowned`). A draft whose
- * `ownerUserId` is the next user is always kept.
+ * Delete local bytes for a parked draft without clearing the active draft's
+ * image metadata or cancelling an in-progress capture.
+ */
+function scheduleRetainedDraftMediaDiscard(entry: RetainedDraft): void {
+  let draftVideo: DraftVideo | null = null;
+  let publishPostId: string | null = null;
+  try {
+    const meta = JSON.parse(entry.meta) as DraftMeta;
+    draftVideo = meta.draftVideo ?? null;
+    publishPostId = retainedPublishPostId(entry);
+  } catch {
+    return;
+  }
+  void import("./createDraftVideo")
+    .then(({ cleanupDraftVideoAssets }) =>
+      cleanupDraftVideoAssets({ publishPostId, draftVideo })
+    )
+    .catch(() => undefined);
+  if (!publishPostId) return;
+  void import("./storage/utils/capacitorDetection")
+    .then(({ isNativeApp }) => {
+      if (isNativeApp()) {
+        return import("./createDraftImage/nativeDraftImageStorage").then(
+          ({ deleteNativeDraftImagesForPost }) =>
+            deleteNativeDraftImagesForPost(publishPostId)
+        );
+      }
+      return import("./createDraftImage/webDraftImageStorage").then(
+        ({ deleteWebDraftImagesForPost }) =>
+          deleteWebDraftImagesForPost(publishPostId)
+      );
+    })
+    .catch(() => undefined);
+}
+
+function pruneRetainedDrafts(map: Record<string, RetainedDraft>): void {
+  const now = Date.now();
+  for (const [userId, entry] of Object.entries(map)) {
+    if (!retainedIsExpired(entry, now)) continue;
+    scheduleRetainedDraftMediaDiscard(entry);
+    delete map[userId];
+  }
+  const ids = Object.keys(map);
+  if (ids.length <= MAX_RETAINED_DRAFT_ACCOUNTS) return;
+  const ranked = ids
+    .map((id) => ({ id, t: Date.parse(map[id].savedAt ?? "") || 0 }))
+    .sort((a, b) => a.t - b.t);
+  while (Object.keys(map).length > MAX_RETAINED_DRAFT_ACCOUNTS && ranked.length) {
+    const oldest = ranked.shift();
+    if (!oldest || !map[oldest.id]) continue;
+    scheduleRetainedDraftMediaDiscard(map[oldest.id]);
+    delete map[oldest.id];
+  }
+}
+
+function parkActiveDraftFor(ownerUserId: string): void {
+  const snap = snapshotActiveDraft();
+  if (!snap) return;
+  if (retainedIsExpired(snap)) {
+    discardAllDrafts();
+    return;
+  }
+  const map = readRetainedDrafts();
+  const previous = map[ownerUserId];
+  if (
+    previous &&
+    retainedPublishPostId(previous) &&
+    retainedPublishPostId(previous) !== retainedPublishPostId(snap)
+  ) {
+    scheduleRetainedDraftMediaDiscard(previous);
+  }
+  map[ownerUserId] = snap;
+  pruneRetainedDrafts(map);
+  writeRetainedDrafts(map);
+  clearActiveDraftSlot();
+}
+
+function claimUnownedActiveDraft(nextUserId: string): void {
+  const prev = readDraftMetaRecord();
+  writeDraftMetaRecord({ ...prev, ownerUserId: nextUserId });
+  const map = readRetainedDrafts();
+  const parked = map[nextUserId];
+  if (parked) {
+    const parkedId = retainedPublishPostId(parked);
+    const activeId = readDraftPublishPostId();
+    if (parkedId && parkedId !== activeId) {
+      scheduleRetainedDraftMediaDiscard(parked);
+    }
+    delete map[nextUserId];
+    writeRetainedDrafts(map);
+  }
+}
+
+function restoreParkedDraft(nextUserId: string): void {
+  const map = readRetainedDrafts();
+  const parked = map[nextUserId];
+  if (!parked) return;
+  if (retainedIsExpired(parked)) {
+    scheduleRetainedDraftMediaDiscard(parked);
+    delete map[nextUserId];
+    writeRetainedDrafts(map);
+    return;
+  }
+  restoreActiveDraft(parked);
+  delete map[nextUserId];
+  writeRetainedDrafts(map);
+}
+
+/**
+ * Hide another account's draft without deleting an owned draft's media.
+ * Guest → sign-in claims an unowned draft. Logout and account change park an
+ * owned draft under that auth user id. An unowned draft is deleted so it cannot
+ * attach to a later unrelated account. Explicit {@link discardAllDrafts} still
+ * deletes the active draft and that owner's parked copy.
  */
 export function releaseDraftsOnSessionBoundary(options: {
   nextUserId: string | null;
   retainUnowned: boolean;
 }): void {
-  if (!hasAnyDraftData()) return;
-  const owner = readDraftOwnerUserId();
-  if (options.nextUserId && owner === options.nextUserId) return;
-  if (!owner && options.retainUnowned) return;
-  discardAllDrafts();
+  const nextUserId = options.nextUserId;
+  const owner = hasAnyDraftData() ? readDraftOwnerUserId() : null;
+
+  if (!owner && hasAnyDraftData() && options.retainUnowned && nextUserId) {
+    claimUnownedActiveDraft(nextUserId);
+    notifyDraftSlotChanged();
+    return;
+  }
+
+  if (nextUserId && owner === nextUserId) return;
+
+  let changed = false;
+  if (owner) {
+    parkActiveDraftFor(owner);
+    changed = true;
+  } else if (hasAnyDraftData()) {
+    discardAllDrafts();
+    changed = true;
+  }
+
+  if (nextUserId && !hasAnyDraftData()) {
+    const before = localStorage.getItem(DRAFT_META_KEY);
+    restoreParkedDraft(nextUserId);
+    if (localStorage.getItem(DRAFT_META_KEY) !== before) changed = true;
+  }
+
+  if (changed) notifyDraftSlotChanged();
 }
 
 export function discardAllDrafts() {
   try {
+    const owner = readDraftOwnerUserId();
+    const activeId = readDraftPublishPostId();
+    if (owner) {
+      const map = readRetainedDrafts();
+      const parked = map[owner];
+      if (parked) {
+        const parkedId = retainedPublishPostId(parked);
+        if (parkedId && parkedId !== activeId) {
+          scheduleRetainedDraftMediaDiscard(parked);
+        }
+        delete map[owner];
+        writeRetainedDrafts(map);
+      }
+    }
     const publishPostId = readDraftPublishPostId();
     const draftVideo = readDraftVideoMeta();
     const draftImages = readDraftImagesMeta();

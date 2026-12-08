@@ -35,6 +35,7 @@ import {
 } from "../lib/avatarCache";
 import { avatarDisplayUrl } from "../lib/avatarDisplayUrl";
 import { supabase } from "../lib/supabaseClient";
+import { getSessionGeneration, sessionStillOwns } from "../lib/sessionOwnership";
 import { dbg } from "../lib/authDebug";
 import { discardAllDrafts, discardOwnerPublishedEditLocalState } from "../lib/drafts";
 import ConfirmDialog from "./ui/ConfirmDialog";
@@ -175,9 +176,11 @@ function BottomTab() {
   const [sessionUserId, setSessionUserId] = useState<string | null>(null);
   useEffect(() => {
     let on = true;
+    const capturedGeneration = getSessionGeneration();
 
     supabase.auth.getSession().then(({ data }) => {
-      if (on) setSessionUserId(data.session?.user?.id ?? null);
+      if (!on || !sessionStillOwns(capturedGeneration)) return;
+      setSessionUserId(data.session?.user?.id ?? null);
     });
 
     const { data: sub } = supabase.auth.onAuthStateChange((_e, sess) => {

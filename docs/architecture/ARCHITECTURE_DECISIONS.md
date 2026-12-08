@@ -39,42 +39,43 @@ Only items with evidence are listed as decisions. Ideas for geography or the nex
 
 ## Modernization roadmap
 
-One roadmap. Later phases do not add a second plan. Updated for the P3.1A session foundation.
+One roadmap. Later phases do not add a second plan. Updated for the P3.1B acceptance pass. Order is unchanged.
 
 ### Principles
 
-- Redux remains the signed-in user record. `src/lib/sessionOwnership.ts` is the generation other subsystems use to drop a stale write. No second auth library.
-- A same-user token refresh does not bump the generation and does not clear viewer caches.
-- Logout, expiry, and a different user id bump the generation and clear the previous account's viewer stores. Clearing a cache does not cancel the HTTP call. The request result is `SessionSuperseded`, which the Home feed must not treat as an empty success page.
-- Guest to first sign-in bumps the generation so an in-flight guest response cannot land as the user, and it keeps an unowned create draft. It does not wipe feed keys that already include the viewer id.
+- Redux remains the signed-in user record. `App.tsx` is the only writer of that record and of the session generation. Feature listeners may follow the same Supabase event for their own work. They are not a second cleanup owner. A late `getSession()` on the tab bar and auth route is ignored once the generation has moved.
+- A same-user token refresh or same-user sign-in does not bump the generation and does not clear viewer caches.
+- Logout, expiry, and a different user id bump the generation. In-memory viewer stores clear before Redux is updated. Feed keys include the generation, and a late feed delete keeps the current generation.
+- An owned create draft is parked for that auth user on logout and account change, one draft per account, at most three accounts, and the existing seven-day TTL. The next account cannot read it. Signing back in restores it. A guest draft is claimed by the account that signs in. An unowned draft is deleted on logout so it cannot attach to a later account. Explicit draft discard still deletes the active draft and that account's parked copy.
+- Guest to first sign-in bumps the generation so an in-flight guest response cannot land as the user. It does not wipe feed keys for the new generation.
 - A database restore is emergency recovery, not a routine rollback.
-- Backend cron and HTTP maintenance stays an independently verified track. It is not part of P3.1.
+- Backend cron and HTTP maintenance stays an independently verified track.
 - Release B must still speak a denied result that already-installed native clients understand. Shipping the client interpretation comes before or with the RPC change.
 - Ranking and geographic eligibility are unchanged by session isolation. `GEOGRAPHIC_DISCOVERY_RPC_ENABLED` stays false until that workstream is approved.
-- Capacitor stays 8.6.3. iOS compile and store release are a separate track from P3.
+- Capacitor stays 8.6.3. iOS compile and the store release stay outside P3. Native build reproducibility stays in the security backlog.
 
 ### Order
 
-1. **P3.1 session ownership.** Done locally. Contract: `getSessionSnapshot()`, `sessionStillOwns(generation)`, `commitIfSessionOwns`. Phase is `uninitialized`, `guest`, or `authenticated`.
+1. **P3.1 session ownership.** Accepted locally, including parked drafts and synchronous viewer cleanup. Contract below.
 2. **P3.2 request result.** Consume that contract. Distinguish uninitialized, loading, valid cache, background revalidation, populated success, empty success, cancelled, failed, and offline. An abort is not an empty page. Do not replace the session module.
 3. **P3.3 shared post record.** One post for canonical count, demo adjustment, and viewer like/save. Profile, Saved, Home, detail, and previews read it. Subscriptions and projections stay granular. People opportunities stay a different entity.
 4. **P3.4 relationship ownership.** One follow row is authority. A pending request stays pending when notification creation fails. The cache must not show "none" over pending.
 5. **P3.5 Release B.** Social privacy and owner-only liked-collection privacy, with the installed-client constraint above.
 6. **P3.6 startup and navigation.** Only after tab retention is decided. Measured defects to use: People CLS 0.78, Home-scroll CLS 0.68, fixed 3 s native splash and 600 ms web splash, image delivery. Virtualization is not selected.
-7. **P3.7 RPC inventory.** Which of the exposed Data API functions the app calls.
-8. **P4** cross-platform verification.
+7. **P3.7 RPC inventory.** Which of the exposed Data API functions the app calls. Backend efficiency and database simplification stay on the independent maintenance track, then this inventory.
+8. **P4** cross-platform verification, after Capacitor iOS verification. Store release stays independent.
 
 ### Still open inside that order
 
-Profile and Saved engagement consistency (P3.3). Private follow requests (P3.4). Loading and empty states (P3.2). Session isolation of stores that are not yet generation-checked at the write (P3.2). Release B (P3.5). Realtime reliability, including the unknown invalid-filter column (do not redesign channels until one redacted table and column is known). Backend efficiency (independent maintenance track). Navigation performance (P3.6, not decided here).
+Profile and Saved like-count consistency and canonical post engagement (P3.3). Private follow-request persistence and discovery (P3.4). Reliable loading and empty states (P3.2). Realtime invalid-filter column, unknown until one redacted table and column is known (do not redesign channels). Startup, rendering, and navigation (P3.6, tab retention not decided). Native build reproducibility (security backlog). Capacitor iOS verification and store releases (outside this app sequence).
 
 ### P3.2 integration contract
 
-Import from `src/lib/sessionOwnership.ts`. Capture `getSessionGeneration()` when a viewer-scoped read starts. Apply the result only when `sessionStillOwns` is still true. `TOKEN_REFRESHED` for the same user keeps the generation, so caches stay. `preservesViewerData` is false for sign-in, logout, expiry, and account change. `isolatePreviousAccount` is true only for logout, expiry, and account change. `runPreviousAccountCleanup` in `src/lib/sessionIsolation.ts` is that cleanup. Do not add a wrapper P3.2 would delete. Remaining gap: follow counts, Profile and Saved lists, and optimistic like/save rows are not yet fenced at every write. The generation and the request-manager rejection are the interim boundary.
+Capture `getSessionGeneration()` when a viewer-scoped read, optimistic mutation, or subscription callback starts. Apply or commit only when `sessionStillOwns` is still true. Use `commitIfSessionOwns` for the write. A finished `requestManager` call whose generation moved returns `SessionSuperseded` and must not be stored as an empty page. Cache reads and writes for the feed include that generation in the key. Other caches must include the viewer id and must drop a write when the captured generation is stale. Subscriptions that show viewer state resubscribe when the generation changes, not on same-user token refresh. Optimistic rows are scoped to the generation that created them and are discarded when it changes. `runPreviousAccountCleanup` is the centralized in-memory clear for messages, notifications, follow-status, feed memory, pair-up, invites, blocks, and DM caches. Feature owners keep their own listeners for flight maps, comment composers, and RSVP component state, and those listeners must clear on account change. Do not add a wrapper this phase would replace. Do not replace `sessionOwnership.ts`.
 
 ### Production defects this roadmap does not close
 
-Home can still show "No posts" when `getPublicFeed` maps an abort to an empty page. Realtime invalid-filter column is unknown. Profile and Saved can disagree on like and save counts. A follow request can look like "none" if the cache wins over the row. Installed native clients still need a Release B denied shape they already understand.
+Home can still show "No posts" when `getPublicFeed` maps an abort to an empty page. Realtime invalid-filter column is unknown. Profile and Saved can disagree on like and save counts. A follow request can look like "none" if the cache wins over the row. Comment and RSVP component state is not centrally cleared. Installed native clients still need a Release B denied shape they already understand. Parked draft media is local to the device and is not a server copy.
 
 ### Security requirements carried forward
 

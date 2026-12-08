@@ -11,6 +11,12 @@ import {
   DATA_CACHE_MAX_MEMORY_ENTRIES,
   pickDataCacheEvictionKey,
 } from './dataCacheEviction';
+import { getSessionGeneration } from './sessionOwnership';
+
+/** Feed entries for other session generations are invisible and safe to delete. */
+export function sessionFeedGenerationMarker(): string {
+  return `|sg=${getSessionGeneration()}`;
+}
 
 export { DATA_CACHE_MAX_MEMORY_ENTRIES } from './dataCacheEviction';
 
@@ -373,10 +379,12 @@ class DataCache {
   // Why: Called on auth change to prevent cross-user data leakage
   // [OPTIMIZATION: Phase 1 - Storage Abstraction] Now also clears unified storage
   async clearFeedCache(): Promise<void> {
-    // Clear in-memory cache entries that start with "feed:"
+    // Keep entries written for the session generation that is current when this
+    // clear starts. A late storage listing must not delete the next account.
+    const keepMarker = sessionFeedGenerationMarker();
     const keysToDelete: string[] = [];
     this.cache.forEach((_, key) => {
-      if (key.startsWith("feed:")) {
+      if (key.startsWith("feed:") && !key.includes(keepMarker)) {
         keysToDelete.push(key);
       }
     });
@@ -389,9 +397,12 @@ class DataCache {
     if (this.useStorageManager && this.storageManager) {
       try {
         const feedKeys = await this.storageManager.keys("feed:");
-        await Promise.all(feedKeys.map((key) => this.storageManager!.delete(key)));
+        const stale = feedKeys.filter(
+          (key) => !key.includes(sessionFeedGenerationMarker())
+        );
+        await Promise.all(stale.map((key) => this.storageManager!.delete(key)));
         dcDbg(
-          `[DataCache] Cleared ${feedKeys.length} feed cache entries from unified storage`
+          `[DataCache] Cleared ${stale.length} feed cache entries from unified storage`
         );
       } catch (error) {
         console.warn("[DataCache] Failed to clear feed cache from unified storage:", error);
@@ -445,7 +456,7 @@ class DataCache {
     const occursToSeg = occursTo || "";
     return `feed:${type || "all"}:${q || ""}:${tags?.join(",") || ""}:${filtersKey}:${
       limit || 12
-    }:${offset || 0}:${occursOnSeg}:${occursTzSeg}:${occursFromSeg}:${occursToSeg}:${userId}`;
+    }:${offset || 0}:${occursOnSeg}:${occursTzSeg}:${occursFromSeg}:${occursToSeg}:${userId}${sessionFeedGenerationMarker()}`;
   }
 
   // [PHASE 2.2] Enhanced cache update with SmartCacheValidator

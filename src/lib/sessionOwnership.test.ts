@@ -11,7 +11,8 @@ import {
   sessionStillOwns,
 } from "./sessionOwnership";
 import { requestManager } from "./requestManager";
-import { releaseDraftsOnSessionBoundary } from "./drafts";
+import { releaseDraftsOnSessionBoundary, discardAllDrafts } from "./drafts";
+import { dataCache, sessionFeedGenerationMarker } from "./dataCache";
 
 describe("sessionOwnership", () => {
   beforeEach(() => {
@@ -127,7 +128,7 @@ describe("sessionOwnership", () => {
     requestManager.cancelAll();
   });
 
-  it("keeps an unowned draft on sign-in and drops another account's draft", () => {
+  it("claims a guest draft and parks an owned draft for that account only", () => {
     const memory = new Map<string, string>();
     vi.stubGlobal("localStorage", {
       getItem: (key: string) => memory.get(key) ?? null,
@@ -143,17 +144,74 @@ describe("sessionOwnership", () => {
       nextUserId: "user-a",
       retainUnowned: true,
     });
+    expect(memory.get("draftMeta")).toContain("user-a");
     expect(memory.get("draftMeta")).toContain("guest draft");
 
-    memory.set(
-      "draftMeta",
-      JSON.stringify({ caption: "owned", ownerUserId: "user-a" })
-    );
     releaseDraftsOnSessionBoundary({
-      nextUserId: "user-b",
+      nextUserId: null,
       retainUnowned: false,
     });
     expect(memory.has("draftMeta")).toBe(false);
+    expect(memory.get("echotoo_retained_create_drafts")).toContain("user-a");
+    expect(memory.get("echotoo_retained_create_drafts")).toContain("guest draft");
+
+    memory.set("draftMeta", JSON.stringify({ caption: "guest for b" }));
+    releaseDraftsOnSessionBoundary({
+      nextUserId: "user-b",
+      retainUnowned: true,
+    });
+    expect(memory.get("draftMeta")).toContain("guest for b");
+    expect(memory.get("draftMeta")).not.toContain("guest draft");
+    expect(memory.get("echotoo_retained_create_drafts")).toContain("user-a");
+
+    memory.delete("draftMeta");
+    releaseDraftsOnSessionBoundary({
+      nextUserId: "user-a",
+      retainUnowned: false,
+    });
+    expect(memory.get("draftMeta")).toContain("guest draft");
+    expect(memory.get("echotoo_retained_create_drafts") ?? "").not.toContain(
+      "user-a"
+    );
+    vi.unstubAllGlobals();
+  });
+
+  it("discards an unowned draft on logout and an explicit discard removes a parked draft", () => {
+    const memory = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => memory.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        memory.set(key, value);
+      },
+      removeItem: (key: string) => {
+        memory.delete(key);
+      },
+    });
+    memory.set("draftMeta", JSON.stringify({ caption: "legacy" }));
+    releaseDraftsOnSessionBoundary({
+      nextUserId: null,
+      retainUnowned: false,
+    });
+    expect(memory.has("draftMeta")).toBe(false);
+    expect(memory.has("echotoo_retained_create_drafts")).toBe(false);
+
+    memory.set(
+      "draftMeta",
+      JSON.stringify({ caption: "keep", ownerUserId: "user-a" })
+    );
+    releaseDraftsOnSessionBoundary({
+      nextUserId: null,
+      retainUnowned: false,
+    });
+    expect(memory.get("echotoo_retained_create_drafts")).toContain("keep");
+    releaseDraftsOnSessionBoundary({
+      nextUserId: "user-a",
+      retainUnowned: false,
+    });
+    expect(memory.get("draftMeta")).toContain("keep");
+    discardAllDrafts();
+    expect(memory.has("draftMeta")).toBe(false);
+    expect(memory.has("echotoo_retained_create_drafts")).toBe(false);
     vi.unstubAllGlobals();
   });
 
@@ -166,5 +224,58 @@ describe("sessionOwnership", () => {
     const clear = app.indexOf("clearAuthCache();");
     expect(refresh).toBeGreaterThan(-1);
     expect(clear).toBeGreaterThan(refresh);
+  });
+
+  it("moves A to B to A without a same-user refresh bump, and ignores a late bootstrap", () => {
+    applyBootstrapSession("user-a");
+    const first = getSessionGeneration();
+    const away = applySessionAuthEvent("SIGNED_IN", "user-b");
+    expect(away.kind).toBe("account_change");
+    const back = applySessionAuthEvent("SIGNED_IN", "user-a");
+    expect(back.kind).toBe("account_change");
+    expect(back.generation).toBeGreaterThan(away.generation);
+    const refreshed = applySessionAuthEvent("TOKEN_REFRESHED", "user-a");
+    expect(refreshed.kind).toBe("token_refresh");
+    expect(refreshed.generation).toBe(back.generation);
+    expect(sessionStillOwns(first)).toBe(false);
+    const late = applyBootstrapSession("user-b");
+    expect(late.kind).toBe("noop");
+    expect(getSessionSnapshot().userId).toBe("user-a");
+  });
+
+  it("keeps the current feed generation when a previous clear finishes", async () => {
+    applyBootstrapSession("user-a");
+    const oldKey = dataCache.generateFeedKey({
+      type: "all",
+      viewerProfileId: "profile-a",
+    });
+    expect(oldKey).toContain(sessionFeedGenerationMarker());
+    dataCache.set(oldKey, [{ id: "old" }], 60_000);
+    applySessionAuthEvent("SIGNED_IN", "user-b");
+    const currentKey = dataCache.generateFeedKey({
+      type: "all",
+      viewerProfileId: "profile-b",
+    });
+    dataCache.set(currentKey, [{ id: "current" }], 60_000);
+    await dataCache.clearFeedCache();
+    expect(dataCache.get(oldKey)).toBeNull();
+    expect(dataCache.get(currentKey)).toEqual([{ id: "current" }]);
+    dataCache.delete(currentKey);
+  });
+
+  it("drops a debounced engagement flush from the previous generation", () => {
+    const source = readFileSync(
+      join(__dirname, "postEngagementRealtime.ts"),
+      "utf8"
+    );
+    expect(source).toContain("if (!sessionStillOwns(capturedGeneration)) return;");
+    const cleanup = readFileSync(
+      join(__dirname, "sessionIsolation.ts"),
+      "utf8"
+    );
+    expect(cleanup.indexOf("clearMessagesUnreadStore()")).toBeLessThan(
+      cleanup.indexOf("dataCache.clearFeedCache()")
+    );
+    expect(cleanup).not.toContain("import(");
   });
 });
