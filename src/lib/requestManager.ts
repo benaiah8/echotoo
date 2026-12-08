@@ -12,6 +12,11 @@
  * - See: src/lib/cacheInvalidation.ts for unified cache invalidation
  */
 
+import {
+  getSessionGeneration,
+  sessionStillOwns,
+} from "./sessionOwnership";
+
 type Priority = "high" | "medium" | "low";
 
 interface RequestResult<T> {
@@ -219,8 +224,23 @@ class RequestManager {
       priority
     );
 
+    const capturedGeneration = getSessionGeneration();
     try {
       const data = await fn(abortController.signal);
+      if (!sessionStillOwns(capturedGeneration)) {
+        const endedAt = this.debugNow();
+        this.touchDebug(
+          key,
+          {
+            status: "cancelled",
+            endedAt,
+            executionMs: Math.round(endedAt - startedAt),
+            errorName: "SessionSuperseded",
+          },
+          priority
+        );
+        return { data: null, error: new Error("SessionSuperseded") };
+      }
       if (abortController.signal.aborted) {
         const endedAt = this.debugNow();
         this.touchDebug(
@@ -247,6 +267,19 @@ class RequestManager {
       return { data, error: null };
     } catch (error: any) {
       const endedAt = this.debugNow();
+      if (!sessionStillOwns(capturedGeneration)) {
+        this.touchDebug(
+          key,
+          {
+            status: "cancelled",
+            endedAt,
+            executionMs: Math.round(endedAt - startedAt),
+            errorName: "SessionSuperseded",
+          },
+          priority
+        );
+        return { data: null, error: new Error("SessionSuperseded") };
+      }
       if (error.name === "AbortError" || abortController.signal.aborted) {
         this.touchDebug(
           key,

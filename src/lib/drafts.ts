@@ -309,6 +309,22 @@ export const DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 /** Dispatched after {@link discardAllDrafts} so UI (e.g. profile draft card) can refresh. */
 export const LOCAL_DRAFT_DISCARDED_EVENT = "local-draft:discarded";
 
+/**
+ * Logout and account change drop a draft the next viewer must not read.
+ * Guest → sign-in keeps an unowned draft (`retainUnowned`). A draft whose
+ * `ownerUserId` is the next user is always kept.
+ */
+export function releaseDraftsOnSessionBoundary(options: {
+  nextUserId: string | null;
+  retainUnowned: boolean;
+}): void {
+  if (!hasAnyDraftData()) return;
+  const owner = readDraftOwnerUserId();
+  if (options.nextUserId && owner === options.nextUserId) return;
+  if (!owner && options.retainUnowned) return;
+  discardAllDrafts();
+}
+
 export function discardAllDrafts() {
   try {
     const publishPostId = readDraftPublishPostId();

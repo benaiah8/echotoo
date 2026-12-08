@@ -15,6 +15,7 @@ import { emitPostChanged, type PostPatch } from "./postEvents";
 import { fetchPostEngagementSnapshot } from "../api/queries/fetchPostEngagementSnapshot";
 import { invalidatePostDetailCache } from "../api/queries/getPostById";
 import { isDraftPostId } from "./drafts";
+import { getSessionGeneration, sessionStillOwns } from "./sessionOwnership";
 import {
   beginSnapshotFetch,
   canEmitSnapshot,
@@ -70,6 +71,7 @@ function rememberPost(postId: string) {
 
 function scheduleEngagementRefresh(postId: string) {
   if (isDraftPostId(postId)) return;
+  const capturedGeneration = getSessionGeneration();
   rememberPost(postId);
   const existing = debounceTimers.get(postId);
   if (existing) clearTimeout(existing);
@@ -77,6 +79,7 @@ function scheduleEngagementRefresh(postId: string) {
     postId,
     setTimeout(() => {
       debounceTimers.delete(postId);
+      if (!sessionStillOwns(capturedGeneration)) return;
       void flushEngagementSnapshot(postId);
     }, DEBOUNCE_MS)
   );

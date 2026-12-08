@@ -398,13 +398,19 @@ describe("logout attention isolation", () => {
     expect(getHasRequestAttention()).toBe(true);
 
     const app = readFileSync(join(__dirname, "../App.tsx"), "utf8");
-    const signedOutStart = app.indexOf('if (event === "SIGNED_OUT")');
+    const signedOutStart = app.indexOf('if (event === "SIGNED_OUT"');
     const signedOutEnd = app.indexOf("clearAuthCache();", signedOutStart);
     const signedOut = app.slice(signedOutStart, signedOutEnd);
-    expect(signedOut).toContain("clearMessagesUnreadStore()");
-    expect(signedOut).toContain("clearMessagesActivitiesAttentionStore()");
-    expect(signedOut).toContain("clearRequestsAttention()");
+    expect(signedOut).toContain("runPreviousAccountCleanup()");
+    const cleanup = readFileSync(
+      join(__dirname, "../lib/sessionIsolation.ts"),
+      "utf8"
+    );
+    expect(cleanup).toContain("clearMessagesUnreadStore()");
+    expect(cleanup).toContain("clearMessagesActivitiesAttentionStore()");
+    expect(cleanup).toContain("clearRequestsAttention()");
     expect(app.slice(signedOutEnd)).not.toContain("clearRequestsAttention(");
+    expect(app.slice(signedOutEnd)).not.toContain("runPreviousAccountCleanup(");
 
     clearMessagesUnreadStore();
     clearMessagesActivitiesAttentionStore();
