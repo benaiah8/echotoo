@@ -30,6 +30,7 @@ import {
 } from "../../lib/homeFeedInterest";
 import { requestManager } from "../../lib/requestManager";
 import { unwrapOwnedRequest } from "../../lib/requestOutcome";
+import { engagementFields } from "../../lib/postEngagement";
 
 const IS_DEV_BUILD = Boolean(import.meta.env.DEV);
 
@@ -1341,10 +1342,13 @@ export async function getPublicFeedOptimizedWithCount(
                 | undefined,
               is_liked: post.is_liked,
               is_saved: post.is_saved,
-              like_count: post.like_count ?? 0,
-              save_count: post.save_count ?? 0,
-              effective_like_count: post.effective_like_count ?? (post.like_count ?? 0),
-              effective_save_count: post.effective_save_count ?? (post.save_count ?? 0),
+              ...engagementFields({
+                type: post.type,
+                like_count: post.like_count,
+                effective_like_count: post.effective_like_count,
+                save_count: post.save_count,
+                effective_save_count: post.effective_save_count,
+              }),
               comment_count: post.comment_count ?? 0,
               has_images: (post as { has_images?: boolean }).has_images ?? typeof firstUrl === "string",
               activities,

@@ -14,6 +14,7 @@ import {
 } from "./listCardSlot0";
 import { normalizeLatestCommentPreview } from "./latestCommentPreview";
 import type { LatestCommentPreview } from "./latestCommentPreview";
+import { projectEngagementCounts } from "./postEngagement";
 
 /**
  * Convert LikedPostWithDetails to FeedItem format
@@ -21,7 +22,7 @@ import type { LatestCommentPreview } from "./latestCommentPreview";
  */
 export function convertLikedToFeedItem(liked: LikedPostWithDetails): FeedItem {
   const row = liked.posts as any;
-  return {
+  return projectEngagementCounts({
     id: liked.posts.id,
     type: liked.posts.type as "experience" | "hangout",
     caption: liked.posts.caption,
@@ -41,9 +42,11 @@ export function convertLikedToFeedItem(liked: LikedPostWithDetails): FeedItem {
     follow_status: row.follow_status ?? undefined,
     is_liked: true, // Always true for interacted tab
     is_saved: row.is_saved ?? false,
-    like_count: row.like_count ?? 0,
-    save_count: row.save_count ?? 0,
-    comment_count: row.comment_count ?? 0,
+    like_count: row.like_count,
+    save_count: row.save_count,
+    effective_like_count: row.effective_like_count,
+    effective_save_count: row.effective_save_count,
+    comment_count: row.comment_count,
     has_images: row.has_images ?? false,
     rating_enabled: row.rating_enabled ?? undefined,
     rating_average: row.rating_average ?? null,
@@ -51,7 +54,7 @@ export function convertLikedToFeedItem(liked: LikedPostWithDetails): FeedItem {
     viewer_rating: row.viewer_rating ?? null,
     rsvp_data: null,
     activities: row.activities || [],
-  };
+  });
 }
 
 /**
@@ -65,7 +68,9 @@ export function convertSavedToFeedItem(saved: SavedPostWithDetails): FeedItem {
     follow_status?: FeedItem["follow_status"];
     is_liked?: boolean;
     like_count?: number;
+    effective_like_count?: number;
     save_count?: number;
+    effective_save_count?: number;
     comment_count?: number;
     has_images?: boolean;
     rating_enabled?: boolean;
@@ -74,7 +79,7 @@ export function convertSavedToFeedItem(saved: SavedPostWithDetails): FeedItem {
     viewer_rating?: number | null;
     latest_comment_preview?: LatestCommentPreview | null;
   };
-  return {
+  return projectEngagementCounts({
     id: saved.posts.id,
     type: saved.posts.type as "experience" | "hangout",
     caption: saved.posts.caption,
@@ -94,9 +99,11 @@ export function convertSavedToFeedItem(saved: SavedPostWithDetails): FeedItem {
     follow_status: row.follow_status ?? undefined,
     is_liked: row.is_liked ?? false,
     is_saved: true, // Always true for saved tab
-    like_count: row.like_count ?? 0,
-    save_count: row.save_count ?? 0,
-    comment_count: row.comment_count ?? 0,
+    like_count: row.like_count,
+    save_count: row.save_count,
+    effective_like_count: row.effective_like_count,
+    effective_save_count: row.effective_save_count,
+    comment_count: row.comment_count,
     has_images: row.has_images ?? false,
     rating_enabled: row.rating_enabled ?? undefined,
     rating_average: row.rating_average ?? null,
@@ -116,5 +123,5 @@ export function convertSavedToFeedItem(saved: SavedPostWithDetails): FeedItem {
         (saved.posts as { latest_comment_preview?: unknown })
           .latest_comment_preview,
     ),
-  };
+  });
 }

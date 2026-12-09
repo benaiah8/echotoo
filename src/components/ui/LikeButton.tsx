@@ -40,8 +40,8 @@ export default function LikeButton({
   const [isLiked, setIsLiked] = useState<boolean | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isToggling, setIsToggling] = useState(false);
-  const [currentCount, setCurrentCount] = useState(() =>
-    typeof likeCount === "number" ? likeCount : 0
+  const [currentCount, setCurrentCount] = useState<number | null>(() =>
+    typeof likeCount === "number" ? likeCount : null
   );
   const [isAnimating, setIsAnimating] = useState(false);
   const authState = useSelector((state: RootState) => state.auth);
@@ -161,11 +161,12 @@ export default function LikeButton({
     const newIsLiked = !wasLiked;
     const delta = newIsLiked ? 1 : -1;
     setIsLiked(newIsLiked);
-    const newCount = wasLiked
-      ? Math.max(0, currentCount - 1)
-      : currentCount + 1;
-    setCurrentCount(newCount);
-    onLikeChange?.(newIsLiked, newCount);
+    const newCount =
+      currentCount == null
+        ? null
+        : Math.max(0, currentCount + (newIsLiked ? 1 : -1));
+    if (newCount != null) setCurrentCount(newCount);
+    if (newCount != null) onLikeChange?.(newIsLiked, newCount);
 
     // Optimistic patch: update feed/modal immediately so FEED→MODAL nav shows correct count
     emitPostChanged(postId, { viewerLiked: newIsLiked, likesDelta: delta });
@@ -178,7 +179,7 @@ export default function LikeButton({
           // Revert on error (undo optimistic patch)
           setIsLiked(true);
           setCurrentCount(currentCount);
-          onLikeChange?.(true, currentCount);
+          if (typeof currentCount === "number") onLikeChange?.(true, currentCount);
           emitPostChanged(postId, { viewerLiked: true, likesDelta: 1 });
           toast.error("Failed to unlike post");
         } else {
@@ -198,7 +199,7 @@ export default function LikeButton({
           // Revert on error (undo optimistic patch)
           setIsLiked(false);
           setCurrentCount(currentCount);
-          onLikeChange?.(false, currentCount);
+          if (typeof currentCount === "number") onLikeChange?.(false, currentCount);
           emitPostChanged(postId, { viewerLiked: false, likesDelta: -1 });
           toast.error("Failed to like post");
         } else {
@@ -223,7 +224,9 @@ export default function LikeButton({
       // Revert on error (undo optimistic patch)
       setIsLiked(wasLiked);
       setCurrentCount(currentCount);
-      onLikeChange?.(wasLiked || false, currentCount);
+      if (typeof currentCount === "number") {
+        onLikeChange?.(wasLiked || false, currentCount);
+      }
       emitPostChanged(postId, { viewerLiked: wasLiked, likesDelta: -delta });
       toast.error("Something went wrong");
     } finally {
@@ -262,7 +265,7 @@ export default function LikeButton({
           }`}
         />
       )}
-      {showCount && (
+      {showCount && currentCount != null && (
         <span
           className={
             compactCount

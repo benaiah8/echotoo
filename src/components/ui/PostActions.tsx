@@ -13,6 +13,11 @@ import { type FeedItem } from "../../api/queries/getPublicFeed";
 import { storyCreatorFromPost } from "../../lib/shareStoryCreator";
 import useAuthActionGate from "../../hooks/useAuthActionGate";
 import { ENABLE_POST_LIKES } from "../../lib/featureFlags";
+import {
+  displayedLikeCount,
+  displayedRatingAverage,
+  displayedRatingCount,
+} from "../../lib/postEngagement";
 import { formatFeedEngageCount } from "../../lib/formatFeedEngageCount";
 import { readBrowserLocationSnapshot } from "../../lib/postDetailNavigationState";
 import {
@@ -142,12 +147,13 @@ export default function PostActions({
   const storyCreator = storyCreatorFromPost(post, postAuthor);
 
   const ratingEnabled = post?.rating_enabled === true;
-  const displayLikeCount =
-    post?.effective_like_count ?? post?.like_count ?? 0;
-  const displayRatingAverage =
-    post?.effective_rating_average ?? post?.rating_average ?? null;
-  const displayRatingCount =
-    post?.effective_rating_count ?? post?.rating_count ?? null;
+  const displayLikeCount = displayedLikeCount({
+    type: post?.type,
+    like_count: post?.like_count,
+    effective_like_count: post?.effective_like_count,
+  });
+  const displayRatingAverage = displayedRatingAverage(post);
+  const displayRatingCount = displayedRatingCount(post);
   const pairUpEligible = canOfferPairUp({
     postId,
     postType,
@@ -251,7 +257,7 @@ export default function PostActions({
                 isLiked={
                   post?.is_liked ?? batchedData?.likeStatuses?.get(postId)
                 }
-                likeCount={displayLikeCount}
+                likeCount={displayLikeCount ?? undefined}
                 showCount={true}
                 compactCount
                 post={post}

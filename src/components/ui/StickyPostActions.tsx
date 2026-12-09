@@ -15,6 +15,7 @@ import {
   POST_DETAIL_GLASS_PILL_WIDTH_CLASS,
 } from "../../lib/postDetailGlassUi";
 import { ENABLE_POST_LIKES } from "../../lib/featureFlags";
+import { displayedLikeCount } from "../../lib/postEngagement";
 // [OPTIMIZATION: Phase 3.4] Removed BatchLoadResult - PostgreSQL function provides all data
 
 /** `floatingGlass`: centered frosted pill (modal / preview) — matches HomeTopBar + BottomTab tokens. */
@@ -207,7 +208,11 @@ export default function StickyPostActions({
             size={iconMd}
             compactCount={barVariant === "floatingGlass"}
             isLiked={post?.is_liked}
-            likeCount={post?.effective_like_count ?? post?.like_count ?? 0}
+            likeCount={displayedLikeCount({
+              type: post?.type,
+              like_count: post?.like_count,
+              effective_like_count: post?.effective_like_count,
+            }) ?? undefined}
             showCount={true}
             post={post}
           />

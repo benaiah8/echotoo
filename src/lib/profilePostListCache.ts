@@ -7,7 +7,7 @@ import type { FeedItem } from "../api/queries/getPublicFeed";
 
 export const PROFILE_POST_LIST_CACHE_KEY_PREFIX = "profile_posts_v1:";
 export const PROFILE_POST_LIST_CACHE_MAX_ROWS = 20;
-export const PROFILE_POST_LIST_CACHE_SCHEMA_VERSION = 1 as const;
+export const PROFILE_POST_LIST_CACHE_SCHEMA_VERSION = 2 as const;
 
 export type ProfilePostListTab = "created" | "interacted" | "saved";
 

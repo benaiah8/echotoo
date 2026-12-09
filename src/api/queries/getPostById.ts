@@ -1,6 +1,7 @@
 import { supabase } from "../../lib/supabaseClient";
 import { type FeedItem } from "./getPublicFeed";
 import { seedSocialActionsFromFeedItem } from "../../lib/seedSocialActionsFromFeed";
+import { engagementFields } from "../../lib/postEngagement";
 
 const TTL_MS = 120_000; // 2 minutes
 
@@ -148,10 +149,17 @@ async function getPostByIdOptimizedImpl(
         | undefined,
       is_liked: post.is_liked,
       is_saved: post.is_saved,
-      like_count: post.like_count ?? 0,
-      save_count: post.save_count ?? 0,
-      effective_like_count: post.effective_like_count ?? (post.like_count ?? 0),
-      effective_save_count: post.effective_save_count ?? (post.save_count ?? 0),
+      ...engagementFields({
+        type: post.type,
+        like_count: post.like_count,
+        effective_like_count: post.effective_like_count,
+        save_count: post.save_count,
+        effective_save_count: post.effective_save_count,
+        rating_average: post.rating_average,
+        effective_rating_average: post.effective_rating_average,
+        rating_count: post.rating_count,
+        effective_rating_count: post.effective_rating_count,
+      }),
       comment_count: post.comment_count ?? 0,
       has_images: post.has_images,
       rsvp_data: post.rsvp_data || null,
@@ -162,12 +170,6 @@ async function getPostByIdOptimizedImpl(
       is_recurring: post.is_recurring,
       recurrence_days: post.recurrence_days,
       rating_enabled: post.rating_enabled,
-      rating_average: post.rating_average ?? null,
-      rating_count: post.rating_count ?? null,
-      effective_rating_average:
-        post.effective_rating_average ?? (post.rating_average ?? null),
-      effective_rating_count:
-        post.effective_rating_count ?? (post.rating_count ?? null),
       viewer_rating: post.viewer_rating ?? null,
       // Activities are included in the post object from PostgreSQL
       activities: post.activities || [],
