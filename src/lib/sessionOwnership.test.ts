@@ -12,7 +12,7 @@ import {
 } from "./sessionOwnership";
 import { requestManager } from "./requestManager";
 import { releaseDraftsOnSessionBoundary, discardAllDrafts } from "./drafts";
-import { dataCache, sessionFeedGenerationMarker } from "./dataCache";
+import { dataCache } from "./dataCache";
 
 describe("sessionOwnership", () => {
   beforeEach(() => {
@@ -243,22 +243,29 @@ describe("sessionOwnership", () => {
     expect(getSessionSnapshot().userId).toBe("user-a");
   });
 
-  it("keeps the current feed generation when a previous clear finishes", async () => {
+  it("keeps a same-account feed key stable and does not let a clear drop the current owner", async () => {
     applyBootstrapSession("user-a");
-    const oldKey = dataCache.generateFeedKey({
+    const before = dataCache.generateFeedKey({
       type: "all",
       viewerProfileId: "profile-a",
     });
-    expect(oldKey).toContain(sessionFeedGenerationMarker());
-    dataCache.set(oldKey, [{ id: "old" }], 60_000);
+    applySessionAuthEvent("TOKEN_REFRESHED", "user-a");
+    const afterRefresh = dataCache.generateFeedKey({
+      type: "all",
+      viewerProfileId: "profile-a",
+    });
+    expect(afterRefresh).toBe(before);
+    expect(before).not.toContain("|sg=");
+    dataCache.set(before, [{ id: "old" }], 60_000);
     applySessionAuthEvent("SIGNED_IN", "user-b");
     const currentKey = dataCache.generateFeedKey({
       type: "all",
       viewerProfileId: "profile-b",
     });
+    expect(currentKey).not.toBe(before);
     dataCache.set(currentKey, [{ id: "current" }], 60_000);
     await dataCache.clearFeedCache();
-    expect(dataCache.get(oldKey)).toBeNull();
+    expect(dataCache.get(before)).toBeNull();
     expect(dataCache.get(currentKey)).toEqual([{ id: "current" }]);
     dataCache.delete(currentKey);
   });

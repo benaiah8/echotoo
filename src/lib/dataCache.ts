@@ -13,11 +13,6 @@ import {
 } from './dataCacheEviction';
 import { getSessionGeneration } from './sessionOwnership';
 
-/** Feed entries for other session generations are invisible and safe to delete. */
-export function sessionFeedGenerationMarker(): string {
-  return `|sg=${getSessionGeneration()}`;
-}
-
 export { DATA_CACHE_MAX_MEMORY_ENTRIES } from './dataCacheEviction';
 
 /** Pagination must not wait forever for storage preload. */
@@ -85,6 +80,12 @@ class DataCache {
     return this.cache.size;
   }
 
+  /**
+   * Runtime owner of a feed key. Not part of the persistent key, so a restart
+   * can still read the same account's feed. Account switch deletes other owners.
+   */
+  private feedOwnerGeneration = new Map<string, number>();
+
   private touchAccess(key: string, now = Date.now()): void {
     this.lastAccessedByKey.set(key, now);
   }
@@ -112,6 +113,7 @@ class DataCache {
       if (!victim) break;
       this.cache.delete(victim);
       this.lastAccessedByKey.delete(victim);
+      this.feedOwnerGeneration.delete(victim);
       dcDbgVerbose("[DataCache] Evicted in-memory key:", victim);
     }
   }
@@ -293,6 +295,7 @@ class DataCache {
 
     // [PHASE 1.1] For feed data, use StorageManager only (legacy localStorage removed)
     if (key.startsWith("feed:")) {
+      this.feedOwnerGeneration.set(key, getSessionGeneration());
       if (this.useStorageManager && this.storageManager) {
         // [PHASE 1.1] Primary path: Use StorageManager (better performance, Capacitor support)
         this.storageManager.set(key, entry, adjustedTtl).catch((error) => {
@@ -368,6 +371,7 @@ class DataCache {
   delete(key: string): void {
     this.cache.delete(key);
     this.lastAccessedByKey.delete(key);
+    this.feedOwnerGeneration.delete(key);
   }
 
   clear(): void {
@@ -379,26 +383,25 @@ class DataCache {
   // Why: Called on auth change to prevent cross-user data leakage
   // [OPTIMIZATION: Phase 1 - Storage Abstraction] Now also clears unified storage
   async clearFeedCache(): Promise<void> {
-    // Keep entries written for the session generation that is current when this
-    // clear starts. A late storage listing must not delete the next account.
-    const keepMarker = sessionFeedGenerationMarker();
+    const current = getSessionGeneration();
     const keysToDelete: string[] = [];
     this.cache.forEach((_, key) => {
-      if (key.startsWith("feed:") && !key.includes(keepMarker)) {
-        keysToDelete.push(key);
-      }
+      if (!key.startsWith("feed:")) return;
+      if (this.feedOwnerGeneration.get(key) === current) return;
+      keysToDelete.push(key);
     });
     keysToDelete.forEach((key) => {
       this.cache.delete(key);
       this.lastAccessedByKey.delete(key);
+      this.feedOwnerGeneration.delete(key);
     });
 
-    // [PHASE 1.1] Clear from unified storage (legacy localStorage removed)
     if (this.useStorageManager && this.storageManager) {
       try {
         const feedKeys = await this.storageManager.keys("feed:");
+        const keepGeneration = getSessionGeneration();
         const stale = feedKeys.filter(
-          (key) => !key.includes(sessionFeedGenerationMarker())
+          (key) => this.feedOwnerGeneration.get(key) !== keepGeneration
         );
         await Promise.all(stale.map((key) => this.storageManager!.delete(key)));
         dcDbg(
@@ -456,7 +459,7 @@ class DataCache {
     const occursToSeg = occursTo || "";
     return `feed:${type || "all"}:${q || ""}:${tags?.join(",") || ""}:${filtersKey}:${
       limit || 12
-    }:${offset || 0}:${occursOnSeg}:${occursTzSeg}:${occursFromSeg}:${occursToSeg}:${userId}${sessionFeedGenerationMarker()}`;
+    }:${offset || 0}:${occursOnSeg}:${occursTzSeg}:${occursFromSeg}:${occursToSeg}:${userId}`;
   }
 
   // [PHASE 2.2] Enhanced cache update with SmartCacheValidator

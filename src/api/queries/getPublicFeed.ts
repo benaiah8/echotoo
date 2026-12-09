@@ -29,6 +29,7 @@ import {
   restFeedSupportsInterestSemantics,
 } from "../../lib/homeFeedInterest";
 import { requestManager } from "../../lib/requestManager";
+import { unwrapOwnedRequest } from "../../lib/requestOutcome";
 
 const IS_DEV_BUILD = Boolean(import.meta.env.DEV);
 
@@ -1585,23 +1586,13 @@ export async function getPublicFeedOptimizedWithCount(
             },
           };
         } catch (error) {
-          // Check if aborted - return empty result instead of throwing
           if (
             signal.aborted ||
-            (error instanceof Error && error.message === "Aborted")
+            (error instanceof Error &&
+              (error.message === "Aborted" ||
+                error.message === "SessionSuperseded"))
           ) {
-            return {
-              items: [],
-              consumedOffset: 0,
-              count: 0,
-              countIsAuthoritative: false,
-              __feedDiag: {
-                responseSource: "abort-fallback",
-                countSource: "none",
-                rpcError: "Aborted",
-                elapsedMs: null,
-              },
-            };
+            throw error instanceof Error ? error : new Error("Aborted");
           }
 
           console.error("[getPublicFeedOptimizedWithCount] Error:", error);
@@ -1643,35 +1634,7 @@ export async function getPublicFeedOptimizedWithCount(
       "medium" // Medium priority - feed loading is important but not critical
     );
 
-    // Check if request was aborted
-    if (result.error && result.error.message === "Aborted") {
-      return {
-        items: [],
-        consumedOffset: 0,
-        count: 0,
-        countIsAuthoritative: false,
-        __feedDiag: {
-          responseSource: "abort-fallback",
-          countSource: "none",
-          rpcError: "Aborted",
-          elapsedMs: null,
-        },
-      };
-    }
-    if (result.error) {
-      throw result.error;
-    }
-    return result.data ?? {
-      items: [],
-      consumedOffset: 0,
-      count: 0,
-      countIsAuthoritative: false,
-      __feedDiag: {
-        responseSource: "unknown",
-        countSource: "none",
-        elapsedMs: null,
-      },
-    };
+    return unwrapOwnedRequest(result);
   })();
 
   feedRpcInFlight.set(dedupeKey, promise);
