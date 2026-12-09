@@ -51,6 +51,26 @@ function getCacheKey(viewerId: string, targetProfileId: string): string {
 }
 
 const revisions = new Map<string, number>();
+/** A read that lost the revision race. The next unscoped write of that status is ignored. */
+const staleReadEcho = new Map<string, FollowStatus>();
+let publishEpoch = 0;
+
+export function followStatusPublishEpoch(): number {
+  return publishEpoch;
+}
+
+export function noteStaleFollowRead(
+  viewerId: string,
+  targetProfileId: string,
+  status: FollowStatus
+): void {
+  if (!viewerId || !targetProfileId) return;
+  const key = getCacheKey(viewerId, targetProfileId);
+  staleReadEcho.set(key, status);
+  queueMicrotask(() => {
+    if (staleReadEcho.get(key) === status) staleReadEcho.delete(key);
+  });
+}
 
 export function followStatusRevision(
   viewerId: string,
@@ -62,6 +82,8 @@ export function followStatusRevision(
 
 export function __resetFollowStatusCacheForTests(): void {
   revisions.clear();
+  staleReadEcho.clear();
+  publishEpoch = 0;
   try {
     localStorage.removeItem(FOLLOW_STATUS_CACHE_KEY);
   } catch {
@@ -117,11 +139,17 @@ export function setCachedFollowStatus(
     const current = revisions.get(key) ?? 0;
     let storedRevision = current;
     if (observedRevision === undefined) {
+      if (staleReadEcho.get(key) === status) {
+        staleReadEcho.delete(key);
+        return false;
+      }
       storedRevision = current + 1;
     } else if (observedRevision !== current) {
+      noteStaleFollowRead(viewerId, targetProfileId, status);
       return false;
     }
     revisions.set(key, storedRevision);
+    publishEpoch += 1;
 
     const storage = getStorage();
     const storageKey = `${STORAGE_PREFIX}${key}`;

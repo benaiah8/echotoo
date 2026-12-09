@@ -100,40 +100,27 @@ export default function FollowRequestNotificationItem({
   // [OPTIMIZATION: Phase 1 - Batch] Use batched follow status if provided
   // Why: Skip individual API calls when we have batched data, reduces queries and egress
   useEffect(() => {
-    if (initialFollowStatus !== undefined) {
-      // Convert follow status to request status format
-      let requestStatus: "pending" | "approved" | "declined";
-      if (initialFollowStatus === "pending") {
-        requestStatus = "pending";
-      } else if (
-        initialFollowStatus === "following" ||
-        initialFollowStatus === "friends"
-      ) {
-        requestStatus = "approved";
-      } else {
-        requestStatus = "declined";
-      }
-
-      // Update state if different from current
-      if (requestStatus !== followRequestStatus) {
-        setFollowRequestStatus(requestStatus);
-      }
-
-      // Cache the status for future use
-      if (followerProfileId && followingProfileId) {
-        setCachedFollowRequestStatus(
-          followerProfileId,
-          followingProfileId,
-          requestStatus
-        );
-      }
+    if (initialFollowStatus === undefined) return;
+    let requestStatus: "pending" | "approved" | "declined";
+    if (initialFollowStatus === "pending") {
+      requestStatus = "pending";
+    } else if (
+      initialFollowStatus === "following" ||
+      initialFollowStatus === "friends"
+    ) {
+      requestStatus = "approved";
+    } else {
+      requestStatus = "declined";
     }
-  }, [
-    initialFollowStatus,
-    followerProfileId,
-    followingProfileId,
-    followRequestStatus,
-  ]);
+    setFollowRequestStatus(requestStatus);
+    if (followerProfileId && followingProfileId) {
+      setCachedFollowRequestStatus(
+        followerProfileId,
+        followingProfileId,
+        requestStatus
+      );
+    }
+  }, [initialFollowStatus, followerProfileId, followingProfileId]);
 
   // [PHASE 2.3 - OPTIMIZATION] Get viewerProfileId once on mount
   // Why: Cache at component level to avoid duplicate getViewerId() calls

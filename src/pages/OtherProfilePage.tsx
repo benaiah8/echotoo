@@ -884,9 +884,8 @@ export default function OtherProfilePage({
         setFollowStatus(freshStatus);
       } catch (error) {
         console.error("Error fetching follow status:", error);
-        // Keep cached status if available, otherwise set to "none"
         if (!cachedStatus) {
-          setFollowStatus("none");
+          setFollowStatus(null);
         }
       } finally {
         setFollowStatusLoading(false);
@@ -1071,8 +1070,7 @@ export default function OtherProfilePage({
 
         setFollowStatus(optimisticStatus);
 
-        // Don't cache pending status
-        if (viewerId && optimisticStatus !== "pending") {
+        if (viewerId) {
           setCachedFollowStatus(viewerId, profile.id, optimisticStatus);
         }
 
@@ -1101,9 +1099,7 @@ export default function OtherProfilePage({
           if (viewerId) {
             const updatedStatus = await getFollowStatus(viewerId, profile.id);
             actualStatus = updatedStatus;
-            if (updatedStatus !== "pending") {
-              setCachedFollowStatus(viewerId, profile.id, updatedStatus);
-            }
+            setCachedFollowStatus(viewerId, profile.id, updatedStatus);
           } else {
             actualStatus = "following";
           }

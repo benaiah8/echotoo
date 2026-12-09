@@ -1321,6 +1321,16 @@ export async function getBatchFollowStatuses(
       return {};
     }
 
+    const capturedGeneration = getSessionGeneration();
+    const { followStatusRevision, setCachedFollowStatus, noteStaleFollowRead } =
+      await import("../../lib/followStatusCache");
+    const observed = new Map(
+      targetProfileIds.map((targetId) => [
+        targetId,
+        followStatusRevision(viewerProfileId, targetId),
+      ])
+    );
+
     // [OPTIMIZATION] Single query: (viewer follows target) OR (target follows viewer)
     // PostgREST .or() format: and(col.eq.val,col2.in.(v1,v2)),and(col3.eq.val,col4.in.(v1,v2))
     // targetProfileIds are UUIDs - safe to join with comma (no commas in UUIDs)
@@ -1391,6 +1401,26 @@ export async function getBatchFollowStatuses(
 
       // User is not following target
       statusMap[targetId] = "none";
+    }
+
+    if (!sessionStillOwns(capturedGeneration)) {
+      for (const targetId of targetProfileIds) {
+        noteStaleFollowRead(
+          viewerProfileId,
+          targetId,
+          statusMap[targetId] ?? "none"
+        );
+      }
+      return statusMap;
+    }
+
+    for (const targetId of targetProfileIds) {
+      setCachedFollowStatus(
+        viewerProfileId,
+        targetId,
+        statusMap[targetId],
+        observed.get(targetId) ?? 0
+      );
     }
 
     return statusMap;

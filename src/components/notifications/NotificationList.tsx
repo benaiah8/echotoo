@@ -21,6 +21,7 @@ import {
 import { supabase } from "../../lib/supabaseClient";
 import { clearCachedNotificationCount } from "../../lib/notificationCountCache";
 import { isActivitiesSurfaceNotification } from "../../lib/activitiesNotificationEligibility";
+import { activityPageHasMore } from "../../lib/relationshipStatus";
 import NotificationItem from "./NotificationItem";
 import NotificationPermissionBanner from "./NotificationPermissionBanner";
 import {
@@ -567,7 +568,7 @@ const NotificationList = forwardRef<NotificationListHandle, Props>(
         }
       }
 
-      const pageHasMore = data.length === NOTIFICATION_PAGE_SIZE;
+      const pageHasMore = activityPageHasMore(data, NOTIFICATION_PAGE_SIZE);
 
       if (append) {
         setNotifications((prev) => {
@@ -1166,7 +1167,10 @@ const NotificationList = forwardRef<NotificationListHandle, Props>(
 
   const loadMore = () => {
     if (hasMore && !loadingMore) {
-      loadNotifications(notifications.length, true);
+      const persistedCount = notifications.filter(
+        (row) => row.additional_data?.relationship_backed !== true
+      ).length;
+      loadNotifications(persistedCount, true);
     }
   };
 

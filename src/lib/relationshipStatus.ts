@@ -84,6 +84,37 @@ export type RelationshipNotification = {
  * Pending incoming follows stay visible when no notification was created.
  * An existing notification for the same follower is not duplicated.
  */
+/** Activities page length ignores relationship-backed rows so they do not stop the next page. */
+export function activityNotificationCount(
+  rows: readonly { additional_data?: Record<string, unknown> | null }[]
+): number {
+  return rows.filter((row) => row.additional_data?.relationship_backed !== true)
+    .length;
+}
+
+export function activityPageHasMore(
+  rows: readonly { additional_data?: Record<string, unknown> | null }[],
+  pageSize: number
+): boolean {
+  return activityNotificationCount(rows) === pageSize;
+}
+
+/**
+ * The bell stays a "newer than last visit" signal.
+ * A pending follow with no notification can light it.
+ * A failed follow read must not look like "nothing pending".
+ */
+export function latestActivityAttentionMs(
+  notificationMs: number | null,
+  pendingFollowMs: number | null,
+  pendingReadFailed: boolean
+): number | null | "unchanged" {
+  if (pendingReadFailed && notificationMs == null) return "unchanged";
+  if (notificationMs == null) return pendingFollowMs;
+  if (pendingFollowMs == null) return notificationMs;
+  return Math.max(notificationMs, pendingFollowMs);
+}
+
 export function mergeIncomingFollowRequests<T extends RelationshipNotification>(
   notifications: readonly T[],
   incoming: readonly IncomingFollowRow[],

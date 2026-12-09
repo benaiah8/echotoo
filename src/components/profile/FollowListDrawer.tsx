@@ -9,6 +9,7 @@ import {
 import {
   setCachedFollowStatus,
   clearCachedFollowStatus,
+  followStatusPublishEpoch,
 } from "../../lib/followStatusCache";
 import { getCachedProfile, setCachedProfile } from "../../lib/profileCache";
 import { PiDotsThreeVertical } from "react-icons/pi";
@@ -82,6 +83,7 @@ export default function FollowListDrawer({
     inFlightKeyRef.current = requestKey;
 
     (async () => {
+      const listEpoch = followStatusPublishEpoch();
       try {
         setLoading(true);
 
@@ -198,20 +200,25 @@ export default function FollowListDrawer({
 
         // Update follow status cache from RPC response
         // RPC returns viewer_follow_status for each user, which we cache for FollowButton
-        if (viewerProfileId && users.length > 0) {
+        if (
+          viewerProfileId &&
+          users.length > 0 &&
+          followStatusPublishEpoch() === listEpoch
+        ) {
           users.forEach((user: any) => {
-            // Skip self
             if (user.id === viewerProfileId) return;
-
-            // Map RPC follow status to cache format
-            // RPC returns: "none" | "pending" | "following" | "friends" | "self"
-            // Cache expects: "none" | "pending" | "following" | "friends"
             const status =
               user.viewer_follow_status === "self"
                 ? "none"
                 : user.viewer_follow_status;
-
-            setCachedFollowStatus(viewerProfileId, user.id, status);
+            if (
+              status === "none" ||
+              status === "pending" ||
+              status === "following" ||
+              status === "friends"
+            ) {
+              setCachedFollowStatus(viewerProfileId, user.id, status);
+            }
           });
         }
 

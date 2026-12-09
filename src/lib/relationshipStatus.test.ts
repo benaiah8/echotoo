@@ -8,6 +8,9 @@ import {
   setCachedFollowStatus,
 } from "./followStatusCache";
 import {
+  activityNotificationCount,
+  activityPageHasMore,
+  latestActivityAttentionMs,
   mergeIncomingFollowRequests,
   outcomeForExistingFollow,
   projectViewerRelationship,
@@ -48,14 +51,40 @@ describe("relationship status", () => {
     );
   });
 
-  it("does not let an older none replace a newer pending status", () => {
-    expect(setCachedFollowStatus("viewer", "target", "none")).toBe(true);
-    const seen = followStatusRevision("viewer", "target");
+  it("does not let an older read replace a newer relationship", () => {
     expect(setCachedFollowStatus("viewer", "target", "pending")).toBe(true);
+    const pendingSeen = followStatusRevision("viewer", "target");
+    expect(setCachedFollowStatus("viewer", "target", "following")).toBe(true);
     expect(
-      setCachedFollowStatus("viewer", "target", "none", seen)
+      setCachedFollowStatus("viewer", "target", "pending", pendingSeen)
     ).toBe(false);
-    expect(getCachedFollowStatus("viewer", "target")).toBe("pending");
+    expect(setCachedFollowStatus("viewer", "target", "pending")).toBe(false);
+    expect(getCachedFollowStatus("viewer", "target")).toBe("following");
+
+    const approvedSeen = followStatusRevision("viewer", "target");
+    expect(setCachedFollowStatus("viewer", "target", "none")).toBe(true);
+    expect(
+      setCachedFollowStatus("viewer", "target", "following", approvedSeen)
+    ).toBe(false);
+    expect(setCachedFollowStatus("viewer", "target", "following")).toBe(false);
+    expect(getCachedFollowStatus("viewer", "target")).toBe("none");
+  });
+
+  it("keeps activity paging and attention independent of relationship rows", () => {
+    const notifications = Array.from({ length: 10 }, (_, index) => ({
+      additional_data: { id: index },
+    }));
+    const withRequest = [
+      { additional_data: { relationship_backed: true } },
+      ...notifications,
+    ];
+    expect(activityPageHasMore(withRequest, 10)).toBe(true);
+    expect(activityNotificationCount(withRequest)).toBe(10);
+    expect(
+      latestActivityAttentionMs(1_000, 2_000, false)
+    ).toBe(2_000);
+    expect(latestActivityAttentionMs(null, null, true)).toBe("unchanged");
+    expect(latestActivityAttentionMs(1_000, null, true)).toBe(1_000);
   });
 
   it("keeps an incoming request when notification creation did not", () => {

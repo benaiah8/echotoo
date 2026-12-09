@@ -65,6 +65,34 @@ export function useMessagesActivitiesAttention(
     };
     document.addEventListener("visibilitychange", onVisibility);
 
+    let followChannel: ReturnType<typeof supabase.channel> | null = null;
+    void (async () => {
+      const { getViewerId } = await import("../api/services/follows");
+      const profileId = await getViewerId();
+      if (cancelled || !profileId) return;
+      if ((viewerRef.current ?? "").trim() !== me) return;
+      followChannel = supabase
+        .channel(`activities-follow-attention:${me}`)
+        .on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table: "follows",
+            filter: `following_id=eq.${profileId}`,
+          },
+          () => {
+            if (cancelled) return;
+            if ((viewerRef.current ?? "").trim() !== me) return;
+            void refreshMessagesActivitiesAttention(me);
+          }
+        )
+        .subscribe();
+      if (cancelled) {
+        void supabase.removeChannel(followChannel);
+      }
+    })();
+
     const channelName = `activities-attention:${me}`;
     const channel = supabase
       .channel(channelName)
@@ -117,6 +145,7 @@ export function useMessagesActivitiesAttention(
       );
       document.removeEventListener("visibilitychange", onVisibility);
       void supabase.removeChannel(channel);
+      if (followChannel) void supabase.removeChannel(followChannel);
     };
   }, [viewerUserId]);
 }

@@ -194,9 +194,46 @@ export async function getLatestEligibleActivityCreatedAt(): Promise<number | nul
         .maybeSingle();
       if (signal.aborted) return null;
       if (error) throw error;
-      if (!data?.created_at) return null;
-      const ms = Date.parse(data.created_at);
-      return Number.isFinite(ms) ? ms : null;
+      const notificationMs = data?.created_at ? Date.parse(data.created_at) : null;
+      const notificationAt =
+        notificationMs != null && Number.isFinite(notificationMs)
+          ? notificationMs
+          : null;
+      const { latestActivityAttentionMs } = await import(
+        "../../lib/relationshipStatus"
+      );
+      const { getViewerId } = await import("./follows");
+      let pendingFollowMs: number | null = null;
+      let pendingReadFailed = false;
+      try {
+        const profileId = await getViewerId();
+        if (profileId && !signal.aborted) {
+          const pending = await supabase
+            .from("follows")
+            .select("created_at")
+            .eq("following_id", profileId)
+            .eq("status", "pending")
+            .order("created_at", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          if (pending.error) pendingReadFailed = true;
+          else if (pending.data?.created_at) {
+            const parsed = Date.parse(pending.data.created_at);
+            if (Number.isFinite(parsed)) pendingFollowMs = parsed;
+          }
+        }
+      } catch {
+        pendingReadFailed = true;
+      }
+      const attention = latestActivityAttentionMs(
+        notificationAt,
+        pendingFollowMs,
+        pendingReadFailed
+      );
+      if (attention === "unchanged") {
+        throw new Error("Pending follow attention unavailable");
+      }
+      return attention;
     },
     "high"
   );
@@ -329,7 +366,13 @@ export async function getNotifications(
       }));
 
       if (offset === 0 && tg !== "invite") {
-        return await attachIncomingFollowRequests(finalResult, userId);
+        const { getSessionGeneration, sessionStillOwns } = await import(
+          "../../lib/sessionOwnership"
+        );
+        const captured = getSessionGeneration();
+        const merged = await attachIncomingFollowRequests(finalResult, userId);
+        if (!sessionStillOwns(captured)) return finalResult;
+        return merged;
       }
       return finalResult;
     },
