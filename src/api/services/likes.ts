@@ -5,6 +5,8 @@ import { isDraftPostId } from "../../lib/drafts";
 import { getViewerAuthUserId } from "./follows";
 import { invalidateOnLike } from "../../lib/cacheInvalidation";
 import { emitPostChanged } from "../../lib/postEvents";
+import { viewerMutationWasSuperseded } from "../../lib/requestOutcome";
+import { getSessionGeneration } from "../../lib/sessionOwnership";
 
 // Cache for likes to reduce egress
 const LIKES_CACHE_KEY = "likes_cache";
@@ -85,6 +87,7 @@ export async function likePost(
   postId: string
 ): Promise<{ data: PostLike | null; error: any }> {
   try {
+    const capturedGeneration = getSessionGeneration();
     const userId = await getViewerAuthUserId();
     if (!userId) throw new Error("Not authenticated");
 
@@ -100,6 +103,8 @@ export async function likePost(
     const inserted =
       !error && data && (Array.isArray(data) ? data.length > 0 : !!data);
     if (!error) {
+      const stale = viewerMutationWasSuperseded(capturedGeneration);
+      if (stale) return { data: null, error: stale };
       invalidateLikesCache();
       invalidateOnLike(postId, userId);
       if (inserted) {
@@ -135,6 +140,7 @@ export async function unlikePost(
   postId: string
 ): Promise<{ data: any; error: any }> {
   try {
+    const capturedGeneration = getSessionGeneration();
     const userId = await getViewerAuthUserId();
     if (!userId) throw new Error("Not authenticated");
 
@@ -148,6 +154,8 @@ export async function unlikePost(
     const deleted =
       !error && data && (Array.isArray(data) ? data.length > 0 : !!data);
     if (!error) {
+      const stale = viewerMutationWasSuperseded(capturedGeneration);
+      if (stale) return { data: null, error: stale };
       invalidateLikesCache();
       invalidateOnLike(postId, userId);
       if (deleted) {
@@ -389,7 +397,7 @@ export async function getLikedPostsWithDetailsForUserOptimized(
       console.warn(
         "[getLikedPostsWithDetailsForUserOptimized] Invalid response structure"
       );
-      return { data: [], error: null };
+      return { data: null, error: new Error("Missing request result") };
     }
 
     // Transform PostgreSQL result to LikedPostWithDetails format

@@ -2,6 +2,7 @@
  * Transport results and feed presentation are separate.
  * A cancelled or failed transport result is never a confirmed empty page.
  */
+import { SESSION_SUPERSEDED_ERROR, sessionStillOwns } from "./sessionOwnership";
 
 export type TransportFailureKind =
   | "cancelled"
@@ -112,4 +113,57 @@ export function feedPresentation(input: {
   if (input.awaitingInitial || input.revalidating) return "initial-loading";
   if (input.confirmedEmpty) return "confirmed-empty";
   return "initial-loading";
+}
+
+/** Backoff retries. Cancellation is replaced once by the caller, not retried here. */
+export function isTransientTransportRetry(error: unknown): boolean {
+  const kind = classifyTransportFailure(error);
+  return kind === "network" || kind === "server" || kind === "failed";
+}
+
+/**
+ * A successful list, or cached rows when the failure is a network failure.
+ * Cancellation, supersession, and authorization failures throw.
+ */
+export function viewerListFromResult<T>(
+  result: RequestEnvelope<T[]>,
+  cached?: T[] | null,
+): T[] {
+  if (!result.error) {
+    if (result.data == null) throw new Error("Missing request result");
+    return result.data;
+  }
+  if (
+    classifyTransportFailure(result.error) === "network" &&
+    cached &&
+    cached.length > 0
+  ) {
+    return cached;
+  }
+  throw result.error instanceof Error
+    ? result.error
+    : new Error(readMessage(result.error) || "Request failed");
+}
+
+/** Apply a confirmed value only while the captured generation still owns the session. */
+export function confirmedValueFromResult<T>(
+  result: RequestEnvelope<T>,
+  capturedGeneration: number,
+): T {
+  if (!sessionStillOwns(capturedGeneration)) {
+    const error = new Error(SESSION_SUPERSEDED_ERROR);
+    error.name = "SessionSuperseded";
+    throw error;
+  }
+  return unwrapOwnedRequest(result);
+}
+
+/** Null when this session may still publish a mutation. */
+export function viewerMutationWasSuperseded(
+  capturedGeneration: number,
+): Error | null {
+  if (sessionStillOwns(capturedGeneration)) return null;
+  const error = new Error(SESSION_SUPERSEDED_ERROR);
+  error.name = "SessionSuperseded";
+  return error;
 }

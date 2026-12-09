@@ -2,6 +2,10 @@
  * Phase 6B Home pagination decisions.
  * Does not fetch. Callers own the request, the cursor, and the list.
  */
+import {
+  classifyTransportFailure,
+  isTransientTransportRetry,
+} from "./requestOutcome";
 
 /** Hung-page replacements after the original deadline. Each has its own deadline. */
 export const HOME_FEED_TIMEOUT_REPLACEMENTS = 2;
@@ -16,11 +20,38 @@ export function shouldRetryOwnedFeedLoad(args: {
   currentGeneration: number;
   mounted: boolean;
   visible: boolean;
+  error?: unknown;
 }): boolean {
   const max = args.maxAttempts ?? HOME_FEED_ATTEMPTS_PER_GENERATION;
   if (args.attempt >= max) return false;
   if (!args.mounted || !args.visible) return false;
-  return args.requestGeneration === args.currentGeneration;
+  if (args.requestGeneration !== args.currentGeneration) return false;
+  if (args.error !== undefined && !isTransientTransportRetry(args.error)) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * One immediate replacement for a cancelled or superseded load that still
+ * owns the visible surface. Not a backoff retry, and not used for auth,
+ * network, or an unknown failure.
+ */
+export function shouldReplaceCancelledOwnedLoad(args: {
+  error: unknown;
+  replacements: number;
+  maxReplacements?: number;
+  requestGeneration: number;
+  currentGeneration: number;
+  mounted: boolean;
+  visible: boolean;
+}): boolean {
+  const max = args.maxReplacements ?? 1;
+  if (args.replacements >= max) return false;
+  if (!args.mounted || !args.visible) return false;
+  if (args.requestGeneration !== args.currentGeneration) return false;
+  const kind = classifyTransportFailure(args.error);
+  return kind === "cancelled" || kind === "superseded";
 }
 
 /**

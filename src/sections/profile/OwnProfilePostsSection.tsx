@@ -16,6 +16,7 @@ import PostSkeleton from "../../components/skeletons/PostSkeleton";
 import ProgressiveFeed from "../../components/ProgressiveFeed";
 import { type FeedItem } from "../../api/queries/getPublicFeed";
 import { dataCache } from "../../lib/dataCache";
+import { viewerListFromResult } from "../../lib/requestOutcome";
 import { cancelContextRequests } from "../../lib/requestManager";
 import {
   convertSavedToFeedItem,
@@ -639,19 +640,21 @@ export default function OwnProfilePostsSection({
       );
 
       if (result.error) {
+        const drafts = offset === 0 ? getDraftsFromStorage() : [];
+        let bare: FeedItem[] = [];
         if (offset === 0) {
-          const drafts = getDraftsFromStorage();
-          let bare =
+          bare =
             dataCache.get<FeedItem[]>(profileCreatedDataCacheKey) ??
             readPersistedProfilePosts("created", currentUserId)?.items ??
             [];
           bare = bare.filter((item) => !(item as { isDraft?: boolean }).isDraft);
-          const merged = [...drafts, ...bare];
-          if (merged.length > 0) {
-            return { items: merged, consumedOffset: bare.length };
-          }
         }
-        return offset === 0 ? [] : [];
+        const cached = [...drafts, ...bare];
+        const items = viewerListFromResult(
+          { data: result.data, error: result.error },
+          cached,
+        );
+        return { items, consumedOffset: bare.length };
       }
 
       const backendRows = (result.data || []).length;
@@ -726,11 +729,11 @@ export default function OwnProfilePostsSection({
       );
 
       if (result.error) {
-        if (offset === 0) {
-          const cached = getCachedSaved();
-          if (cached?.length) return cached;
-        }
-        return [];
+        const cached = offset === 0 ? getCachedSaved() : null;
+        return viewerListFromResult<FeedItem>(
+          { data: null, error: result.error },
+          cached,
+        );
       }
 
       // [DEBUG] Log response size to identify large fetches (4MB issue)

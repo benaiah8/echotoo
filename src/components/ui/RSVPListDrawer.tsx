@@ -3,6 +3,8 @@ import React, { useEffect, useState } from "react";
 import { supabase } from "../../lib/supabaseClient";
 import { useNavigate } from "react-router-dom";
 import { getRSVPListOptimized } from "../../api/services/rsvp";
+import { classifyTransportFailure } from "../../lib/requestOutcome";
+import { getSessionGeneration, sessionStillOwns } from "../../lib/sessionOwnership";
 import {
   getViewerId,
   getBatchFollowStatuses,
@@ -142,6 +144,7 @@ export default function RSVPListDrawer({
   }, [open, postId, currentUser]);
 
   const loadRSVPs = async () => {
+    const capturedGeneration = getSessionGeneration();
     setLoading(true);
     try {
       // [OPTIMIZATION: Phase 3.5] Get viewer user ID for PostgreSQL function
@@ -154,6 +157,8 @@ export default function RSVPListDrawer({
       const result = await getRSVPListOptimized(postId, viewerUserId);
 
       if (result.error) {
+        const kind = classifyTransportFailure(result.error);
+        if (kind === "cancelled" || kind === "superseded") return;
         console.error(
           `[RSVPListDrawer] Error loading RSVPs for post ${postId}:`,
           result.error
@@ -194,6 +199,7 @@ export default function RSVPListDrawer({
         }
       }
 
+      if (!sessionStillOwns(capturedGeneration)) return;
       setRsvpUsers(allUsers);
 
       // Batch load follow statuses once for all rows (avoid per-row getFollowStatus)

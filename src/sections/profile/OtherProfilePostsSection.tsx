@@ -12,6 +12,7 @@ import ProgressiveFeed from "../../components/ProgressiveFeed";
 import Post from "../../components/Post";
 import { type FeedItem } from "../../api/queries/getPublicFeed";
 import { dataCache } from "../../lib/dataCache";
+import { viewerListFromResult } from "../../lib/requestOutcome";
 import { cancelContextRequests } from "../../lib/requestManager";
 import {
   readPersistedProfilePosts,
@@ -359,11 +360,11 @@ export default function OtherProfilePostsSection({
       );
 
       if (result.error) {
-        if (offset === 0) {
-          const cached = getCachedCreated();
-          if (cached?.length) return cached;
-        }
-        return [];
+        const cached = offset === 0 ? getCachedCreated() : null;
+        return viewerListFromResult(
+          { data: result.data, error: result.error },
+          cached,
+        );
       }
 
       if (DEBUG_OTHER_PROFILE) {

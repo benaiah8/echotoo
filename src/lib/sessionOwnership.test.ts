@@ -267,7 +267,17 @@ describe("sessionOwnership", () => {
     await dataCache.clearFeedCache();
     expect(dataCache.get(before)).toBeNull();
     expect(dataCache.get(currentKey)).toEqual([{ id: "current" }]);
-    dataCache.delete(currentKey);
+    applySessionAuthEvent("SIGNED_IN", "user-a");
+    const returnedKey = dataCache.generateFeedKey({
+      type: "all",
+      viewerProfileId: "profile-a",
+    });
+    const clearing = dataCache.clearFeedCache();
+    dataCache.set(returnedKey, [{ id: "returned" }], 60_000);
+    await clearing;
+    expect(dataCache.get(currentKey)).toBeNull();
+    expect(dataCache.get(returnedKey)).toEqual([{ id: "returned" }]);
+    dataCache.delete(returnedKey);
   });
 
   it("drops a debounced engagement flush from the previous generation", () => {

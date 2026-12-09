@@ -5,6 +5,8 @@ import { isDraftPostId } from "../../lib/drafts";
 import { getViewerAuthUserId } from "./follows";
 import { invalidateOnSave } from "../../lib/cacheInvalidation";
 import { emitPostChanged } from "../../lib/postEvents";
+import { viewerMutationWasSuperseded } from "../../lib/requestOutcome";
+import { getSessionGeneration } from "../../lib/sessionOwnership";
 import type { LatestCommentPreview } from "../../lib/latestCommentPreview";
 import { normalizeLatestCommentPreview } from "../../lib/latestCommentPreview";
 
@@ -125,6 +127,7 @@ export async function savePost(
   postId: string
 ): Promise<{ data: SavedPost | null; error: any }> {
   try {
+    const capturedGeneration = getSessionGeneration();
     const userId = await getViewerAuthUserId();
     if (!userId) throw new Error("Not authenticated");
 
@@ -146,6 +149,8 @@ export async function savePost(
 
     // Invalidate cache when saving
     if (!error) {
+      const stale = viewerMutationWasSuperseded(capturedGeneration);
+      if (stale) return { data: null, error: stale };
       invalidateSavedPostsCache();
       invalidateOnSave(postId, userId);
       emitPostChanged(postId, { viewerSaved: true });
@@ -170,6 +175,7 @@ export async function unsavePost(
   postId: string
 ): Promise<{ data: any; error: any }> {
   try {
+    const capturedGeneration = getSessionGeneration();
     const userId = await getViewerAuthUserId();
     if (!userId) throw new Error("Not authenticated");
 
@@ -181,6 +187,8 @@ export async function unsavePost(
 
     // Invalidate cache when unsaving
     if (!error) {
+      const stale = viewerMutationWasSuperseded(capturedGeneration);
+      if (stale) return { data: null, error: stale };
       invalidateSavedPostsCache();
       invalidateOnSave(postId, userId);
       emitPostChanged(postId, { viewerSaved: false });
@@ -281,7 +289,7 @@ export async function getSavedPostsOptimized(
 
     if (!data || !data.posts) {
       console.warn("[getSavedPostsOptimized] Invalid response structure");
-      return { data: [], error: null };
+      return { data: null, error: new Error("Missing request result") };
     }
 
     // Transform PostgreSQL result to SavedPostWithDetails format

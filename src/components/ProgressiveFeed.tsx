@@ -45,6 +45,7 @@ import {
   filteredEmptyScanNeedsUserResume,
   shouldContinueFilteredEmptyScan,
   shouldPauseFeedLookahead,
+  shouldReplaceCancelledOwnedLoad,
   shouldReplaceTimedOutFeedLoad,
   shouldRetryOwnedFeedLoad,
 } from "../lib/homeFeedDelivery";
@@ -506,6 +507,7 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
   const initialLoadCompleteRef = useRef(false); // Track if initial load has completed
   const initialLoadRunCountRef = useRef(0);
   const initialLoadGuardRef = useRef(false);
+  const initialCancellationReplacementsRef = useRef(0);
 
   // [FIX] Track current items via ref for cache updates
   // This avoids calling setCachedItems inside setItems callback (causes infinite loops)
@@ -2338,10 +2340,23 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
           // [PHASE 2.3] Use connection-aware pageSize
           return await loadItems(offsetRef.current, actualPageSize);
         } catch (error) {
+          if (
+            shouldReplaceCancelledOwnedLoad({
+              error,
+              replacements: attempt,
+              requestGeneration: loadGeneration,
+              currentGeneration: loadGenerationRef.current,
+              mounted: mountedRef.current,
+              visible: isVisibleRef.current,
+            })
+          ) {
+            return loadWithRetry(attempt + 1);
+          }
           // Retry only while this generation still owns the attempt.
           if (attempt < 3) {
             if (shouldRetryOwnedFeedLoad({
               attempt,
+              error,
               requestGeneration: loadGeneration,
               currentGeneration: loadGenerationRef.current,
               mounted: mountedRef.current,
@@ -3170,6 +3185,7 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
         const initialLoadSize = calculateInitialLoadSize();
         const loadGeneration = ++loadGenerationRef.current;
         beginLoadingLease(loadGeneration);
+        let replaceInitial = false;
 
         logFetchStart("ProgressiveFeed", tabId, isVisible, undefined);
         loadItems(0, initialLoadSize)
@@ -3184,6 +3200,7 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
               releaseLoadingLease(loadGeneration);
               return;
             }
+            initialCancellationReplacementsRef.current = 0;
             const {
               items: fetchedItems,
               consumedOffset,
@@ -3414,6 +3431,33 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
             }
 
             if (
+              itemsRef.current.length === 0 &&
+              shouldReplaceCancelledOwnedLoad({
+                error: err,
+                replacements: initialCancellationReplacementsRef.current,
+                requestGeneration: loadGeneration,
+                currentGeneration: loadGenerationRef.current,
+                mounted: mountedRef.current,
+                visible: isVisibleRef.current,
+              })
+            ) {
+              replaceInitial = true;
+              initialCancellationReplacementsRef.current += 1;
+              setError(null);
+              setEmptySurfaceAwaitingInitialResponse(true);
+              initialLoadCompleteRef.current = false;
+              initialLoadGuardRef.current = false;
+              releaseLoadingLease(loadGeneration);
+              setExpectingPageLatch(false);
+              scheduleTimeout(() => {
+                if (!mountedRef.current || !isVisibleRef.current) return;
+                initialLoadGuardRef.current = true;
+                performInitialLoad();
+              }, 0);
+              return;
+            }
+
+            if (
               shouldSurfaceFeedLoadError(err, {
                 superseded: loadGeneration !== loadGenerationRef.current,
                 cancelled: !mountedRef.current,
@@ -3439,6 +3483,7 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
             captureSoftBaselineEpoch();
             // Do not clear emptySurfaceAwaitingInitialResponse here — a zero-display
             // first page with hasMore still pending chain must keep the skeleton.
+            if (replaceInitial) return;
             if (itemsRef.current.length === 0) {
               initialLoadCompleteRef.current = true;
             }

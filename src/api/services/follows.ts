@@ -1,6 +1,8 @@
 // src/api/services/follows.ts
 import { supabase } from "../../lib/supabaseClient";
 import { retry } from "../../lib/retry";
+import { confirmedValueFromResult } from "../../lib/requestOutcome";
+import { getSessionGeneration, sessionStillOwns, SESSION_SUPERSEDED_ERROR } from "../../lib/sessionOwnership";
 import { dataCache } from "../../lib/dataCache";
 import { clearAllMutualFriendsCache } from "../../lib/mutualFriendsCache";
 import {
@@ -720,9 +722,10 @@ async function fetchProfileByUserIdFromNetwork(
     const result = await requestManager.execute(
       dedupeKey,
       async (signal) => {
+        const capturedGeneration = getSessionGeneration();
         if (signal.aborted) {
           pfDbg(`[getProfileByUserId] Request aborted for userId: ${userId}`);
-          return null;
+          throw new Error("Aborted");
         }
 
         pfDbg(
@@ -743,7 +746,7 @@ async function fetchProfileByUserIdFromNetwork(
           pfDbg(
             `[getProfileByUserId] Request aborted after DB call for userId: ${userId}`,
           );
-          return null;
+          throw new Error("Aborted");
         }
 
         if (profileError) {
@@ -751,7 +754,7 @@ async function fetchProfileByUserIdFromNetwork(
             "[getProfileByUserId] Error fetching profile:",
             profileError,
           );
-          return null;
+          throw profileError;
         }
 
         if (!profile) {
@@ -772,6 +775,9 @@ async function fetchProfileByUserIdFromNetwork(
             : undefined,
         });
 
+        if (!sessionStillOwns(capturedGeneration)) {
+          throw new Error(SESSION_SUPERSEDED_ERROR);
+        }
         setCachedProfile(mapped);
         pfDbg(`[getProfileByUserId] ✅ Profile cached for userId: ${userId}`);
 
@@ -780,7 +786,7 @@ async function fetchProfileByUserIdFromNetwork(
       "medium",
     );
 
-    if (result.error && result.error.message !== "Aborted") {
+    if (result.error) {
       throw result.error;
     }
 
@@ -1222,6 +1228,7 @@ export async function getFollowStatus(
   const { requestManager } = await import("../../lib/requestManager");
   const dedupeKey = `follow_status_${viewerProfileId}_${targetProfileId}`;
 
+  const capturedGeneration = getSessionGeneration();
   const result = await requestManager.execute(
     dedupeKey,
     async (signal) => {
@@ -1235,80 +1242,56 @@ export async function getFollowStatus(
         return cachedStatusAgain;
       }
 
-      try {
-        if (!viewerProfileId || !targetProfileId) {
-          return "none";
-        }
-
-        // [OPTIMIZATION: Phase 2] Use Promise.all() for parallel queries
-        // Why: OR query with nested and() not supported by Supabase PostgREST
-        // Strategy: Execute 2 queries in parallel (acceptable performance)
-        // Note: Cache + RequestManager deduplication already prevent redundant calls
-        const [followingRes, followedByRes] = await Promise.all([
-          supabase
-            .from("follows")
-            .select("status")
-            .eq("follower_id", viewerProfileId)
-            .eq("following_id", targetProfileId)
-            .maybeSingle(),
-          supabase
-            .from("follows")
-            .select("status")
-            .eq("follower_id", targetProfileId)
-            .eq("following_id", viewerProfileId)
-            .maybeSingle(),
-        ]);
-
-        if (followingRes.error) {
-          console.error(
-            "Error fetching follow status (following):",
-            followingRes.error
-          );
-        }
-        if (followedByRes.error) {
-          console.error(
-            "Error fetching follow status (followed by):",
-            followedByRes.error
-          );
-        }
-
-        const userFollowing = followingRes.data;
-        const targetFollowing = followedByRes.data;
-
-        let finalStatus: "none" | "pending" | "following" | "friends" = "none";
-
-        // Check if user is following target
-        if (userFollowing) {
-          // If status is 'pending', return 'pending'
-          if (userFollowing.status === "pending") {
-            finalStatus = "pending";
-          }
-          // If status is 'approved', check if mutual
-          else if (userFollowing.status === "approved") {
-            // Check if target is also following (mutual follow)
-            if (targetFollowing && targetFollowing.status === "approved") {
-              finalStatus = "friends";
-            } else {
-              finalStatus = "following";
-            }
-          }
-          // If status is 'declined', treat as not following
-          // finalStatus remains "none"
-        }
-
-        // [CACHE UPDATE] Cache the result
-        setCachedFollowStatus(viewerProfileId, targetProfileId, finalStatus);
-
-        return finalStatus;
-      } catch (error) {
-        console.error("Error getting follow status:", error);
-        return "none";
+      if (!viewerProfileId || !targetProfileId) {
+        return "none" as const;
       }
+      if (signal.aborted) throw new Error("Aborted");
+
+      const [followingRes, followedByRes] = await Promise.all([
+        supabase
+          .from("follows")
+          .select("status")
+          .eq("follower_id", viewerProfileId)
+          .eq("following_id", targetProfileId)
+          .maybeSingle(),
+        supabase
+          .from("follows")
+          .select("status")
+          .eq("follower_id", targetProfileId)
+          .eq("following_id", viewerProfileId)
+          .maybeSingle(),
+      ]);
+
+      if (followingRes.error) throw followingRes.error;
+      if (followedByRes.error) throw followedByRes.error;
+
+      const userFollowing = followingRes.data;
+      const targetFollowing = followedByRes.data;
+
+      let finalStatus: "none" | "pending" | "following" | "friends" = "none";
+
+      if (userFollowing) {
+        if (userFollowing.status === "pending") {
+          finalStatus = "pending";
+        } else if (userFollowing.status === "approved") {
+          if (targetFollowing && targetFollowing.status === "approved") {
+            finalStatus = "friends";
+          } else {
+            finalStatus = "following";
+          }
+        }
+      }
+
+      if (!sessionStillOwns(capturedGeneration)) {
+        throw new Error(SESSION_SUPERSEDED_ERROR);
+      }
+      setCachedFollowStatus(viewerProfileId, targetProfileId, finalStatus);
+      return finalStatus;
     },
-    "high" // High priority for follow status checks
+    "high"
   );
 
-  return result.data ?? "none";
+  return confirmedValueFromResult(result, capturedGeneration);
 }
 
 /**

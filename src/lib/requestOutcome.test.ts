@@ -5,7 +5,14 @@ import {
   classifyTransportFailure,
   feedPresentation,
   unwrapOwnedRequest,
+  viewerListFromResult,
+  viewerMutationWasSuperseded,
 } from "./requestOutcome";
+import {
+  applyBootstrapSession,
+  applySessionAuthEvent,
+  __resetSessionOwnershipForTests,
+} from "./sessionOwnership";
 
 describe("request outcome contract", () => {
   it("keeps a populated page and a confirmed empty page distinct from cancellation", () => {
@@ -104,6 +111,24 @@ describe("request outcome contract", () => {
     ).toBe("confirmed-empty");
   });
 
+  it("keeps a network failure on cached rows and throws cancellation", () => {
+    expect(
+      viewerListFromResult(
+        { data: null, error: new TypeError("Failed to fetch") },
+        [{ id: "cached" }],
+      ),
+    ).toEqual([{ id: "cached" }]);
+    expect(() =>
+      viewerListFromResult({ data: null, error: new Error("Aborted") }, []),
+    ).toThrow("Aborted");
+    expect(() =>
+      viewerListFromResult(
+        { data: null, error: Object.assign(new Error("no"), { status: 403 }) },
+        [{ id: "cached" }],
+      ),
+    ).toThrow("no");
+  });
+
   it("does not build an empty Home page from an aborted feed request", () => {
     const source = readFileSync(
       join(__dirname, "../api/queries/getPublicFeed.ts"),
@@ -111,5 +136,17 @@ describe("request outcome contract", () => {
     );
     expect(source).toContain("unwrapOwnedRequest(result)");
     expect(source).not.toContain('responseSource: "abort-fallback"');
+  });
+
+  it("does not publish a like or save reconciliation after the session moves", () => {
+    __resetSessionOwnershipForTests();
+    applyBootstrapSession("user-a");
+    const captured = applySessionAuthEvent("TOKEN_REFRESHED", "user-a").generation;
+    expect(viewerMutationWasSuperseded(captured)).toBeNull();
+    applySessionAuthEvent("SIGNED_IN", "user-b");
+    const stale = viewerMutationWasSuperseded(captured);
+    expect(stale).toBeInstanceOf(Error);
+    expect(stale?.message).toBe("SessionSuperseded");
+    __resetSessionOwnershipForTests();
   });
 });

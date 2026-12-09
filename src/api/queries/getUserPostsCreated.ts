@@ -67,7 +67,7 @@ export async function getUserPostsCreatedOptimized(
 
     if (!data || !data.posts) {
       console.warn("[getUserPostsCreatedOptimized] Invalid response structure");
-      return { data: [], error: null };
+      return { data: [], error: new Error("Missing request result") };
     }
 
     const feedItems: FeedItem[] = data.posts.map((post: any) => ({

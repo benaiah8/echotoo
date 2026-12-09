@@ -481,7 +481,12 @@ function BottomTab() {
       // Why: Centralizes profile fetching, reduces duplicate profiles?select=id requests
       // getProfileByUserId() already returns avatar_url and display_name
       const { getProfileByUserId } = await import("../api/services/follows");
-      const profile = await getProfileByUserId(authedId);
+      let profile;
+      try {
+        profile = await getProfileByUserId(authedId);
+      } catch {
+        return;
+      }
 
       if (!on) return;
 
@@ -527,7 +532,12 @@ function BottomTab() {
       // [PHASE 2.3 - OPTIMIZATION] Use getProfileByUserId() for caching and deduplication
       // Why: Centralizes profile fetching, reduces duplicate profiles?select=id requests
       const { getProfileByUserId } = await import("../api/services/follows");
-      const profile = await getProfileByUserId(authedId);
+      let profile;
+      try {
+        profile = await getProfileByUserId(authedId);
+      } catch {
+        return;
+      }
 
       if (!profile) return;
       const url = profile.avatar_url ?? null;

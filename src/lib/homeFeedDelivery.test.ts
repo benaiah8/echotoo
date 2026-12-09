@@ -6,6 +6,7 @@ import {
   HOME_FEED_TIMEOUT_REPLACEMENTS,
   shouldContinueFilteredEmptyScan,
   shouldPauseFeedLookahead,
+  shouldReplaceCancelledOwnedLoad,
   shouldReplaceTimedOutFeedLoad,
   shouldRetryOwnedFeedLoad,
 } from "./homeFeedDelivery";
@@ -241,6 +242,79 @@ describe("visibility transitions", () => {
         currentGeneration: 2,
         mounted: false,
         visible: true,
+      }),
+    ).toBe(false);
+  });
+
+  it("does not back off a cancellation, supersession, or authorization failure", () => {
+    const owned = {
+      attempt: 1,
+      requestGeneration: 2,
+      currentGeneration: 2,
+      mounted: true,
+      visible: true,
+    };
+    expect(
+      shouldRetryOwnedFeedLoad({ ...owned, error: new Error("Aborted") }),
+    ).toBe(false);
+    expect(
+      shouldRetryOwnedFeedLoad({
+        ...owned,
+        error: new Error("SessionSuperseded"),
+      }),
+    ).toBe(false);
+    expect(
+      shouldRetryOwnedFeedLoad({
+        ...owned,
+        error: Object.assign(new Error("denied"), { status: 401 }),
+      }),
+    ).toBe(false);
+    expect(
+      shouldRetryOwnedFeedLoad({
+        ...owned,
+        error: new TypeError("Failed to fetch"),
+      }),
+    ).toBe(true);
+  });
+
+  it("replaces one cancelled or superseded load that still owns the surface", () => {
+    const owned = {
+      replacements: 0,
+      requestGeneration: 3,
+      currentGeneration: 3,
+      mounted: true,
+      visible: true,
+    };
+    expect(
+      shouldReplaceCancelledOwnedLoad({
+        ...owned,
+        error: new Error("Aborted"),
+      }),
+    ).toBe(true);
+    expect(
+      shouldReplaceCancelledOwnedLoad({
+        ...owned,
+        error: new Error("SessionSuperseded"),
+      }),
+    ).toBe(true);
+    expect(
+      shouldReplaceCancelledOwnedLoad({
+        ...owned,
+        replacements: 1,
+        error: new Error("Aborted"),
+      }),
+    ).toBe(false);
+    expect(
+      shouldReplaceCancelledOwnedLoad({
+        ...owned,
+        visible: false,
+        error: new Error("Aborted"),
+      }),
+    ).toBe(false);
+    expect(
+      shouldReplaceCancelledOwnedLoad({
+        ...owned,
+        error: Object.assign(new Error("denied"), { status: 403 }),
       }),
     ).toBe(false);
   });

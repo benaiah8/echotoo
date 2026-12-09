@@ -194,7 +194,7 @@ export default function FollowButton({
       } catch (error) {
         console.error("Error loading follow status:", error);
         if (!cancelled) {
-          setFollowStatus("none");
+          setHasError(true);
         }
       } finally {
         if (!cancelled) {
