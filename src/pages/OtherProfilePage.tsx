@@ -812,6 +812,7 @@ export default function OtherProfilePage({
 
   // Hero section: Load cached follow status immediately, then fetch fresh
   useEffect(() => {
+    let cancelled = false;
     (async () => {
       if (!profile?.id || hideProfileContent) {
         setFollowStatus(null);
@@ -878,19 +879,43 @@ export default function OtherProfilePage({
 
       // Fetch fresh status in background
       try {
-        const freshStatus = await getFollowStatus(finalViewerId, profile.id);
-        // Cache the fresh status
-        setCachedFollowStatus(finalViewerId, profile.id, freshStatus);
-        setFollowStatus(freshStatus);
+        const freshStatus = await getFollowStatus(finalViewerId, profile.id, {
+          revalidate: true,
+        });
+        if (!cancelled) setFollowStatus(freshStatus);
       } catch (error) {
         console.error("Error fetching follow status:", error);
         if (!cachedStatus) {
           setFollowStatus(null);
         }
       } finally {
-        setFollowStatusLoading(false);
+        if (!cancelled) setFollowStatusLoading(false);
       }
     })();
+    return () => {
+      cancelled = true;
+    };
+  }, [profile?.id, hideProfileContent]);
+
+  useEffect(() => {
+    if (!profile?.id || hideProfileContent) return;
+    const profileId = profile.id;
+    const refresh = () => {
+      if (document.visibilityState === "hidden") return;
+      void getViewerId().then(async (viewerId) => {
+        if (!viewerId || viewerId === profileId) return;
+        const fresh = await getFollowStatus(viewerId, profileId, {
+          revalidate: true,
+        });
+        setFollowStatus(fresh);
+      });
+    };
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", refresh);
+    };
   }, [profile?.id, hideProfileContent]);
 
   // Check if viewer has access to private account content
@@ -943,6 +968,24 @@ export default function OtherProfilePage({
           filter: `following_id=eq.${pid}`,
         },
         () => setCounts((c) => ({ ...c, followers: c.followers + 1 }))
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "follows",
+          filter: `following_id=eq.${pid}`,
+        },
+        () => {
+          void getViewerId().then(async (viewerId) => {
+            if (!viewerId || viewerId === pid) return;
+            const fresh = await getFollowStatus(viewerId, pid, {
+              revalidate: true,
+            });
+            setFollowStatus(fresh);
+          });
+        }
       )
       .on(
         "postgres_changes",

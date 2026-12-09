@@ -147,6 +147,8 @@ export function setCachedFollowStatus(
     } else if (observedRevision !== current) {
       noteStaleFollowRead(viewerId, targetProfileId, status);
       return false;
+    } else {
+      storedRevision = current + 1;
     }
     revisions.set(key, storedRevision);
     publishEpoch += 1;

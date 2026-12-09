@@ -13,6 +13,7 @@ import {
   latestActivityAttentionMs,
   mergeIncomingFollowRequests,
   outcomeForExistingFollow,
+  persistedFollowUpdate,
   projectViewerRelationship,
 } from "./relationshipStatus";
 
@@ -48,6 +49,30 @@ describe("relationship status", () => {
     expect(declined.error?.code).toBe("relationship_declined");
     expect(outcomeForExistingFollow(null).error?.code).toBe(
       "relationship_unconfirmed"
+    );
+  });
+
+  it("accepts a newer approved read that matches the pending revision", () => {
+    expect(setCachedFollowStatus("viewer", "later", "pending")).toBe(true);
+    const seen = followStatusRevision("viewer", "later");
+    expect(setCachedFollowStatus("viewer", "later", "following", seen)).toBe(
+      true
+    );
+    expect(getCachedFollowStatus("viewer", "later")).toBe("following");
+    expect(setCachedFollowStatus("viewer", "later", "pending", seen)).toBe(
+      false
+    );
+    expect(getCachedFollowStatus("viewer", "later")).toBe("following");
+  });
+
+  it("does not treat a zero-row follow update as persisted", () => {
+    expect(persistedFollowUpdate(null, "approved")).toBe(false);
+    expect(persistedFollowUpdate([], "declined")).toBe(false);
+    expect(persistedFollowUpdate([{ status: "pending" }], "approved")).toBe(
+      false
+    );
+    expect(persistedFollowUpdate([{ status: "approved" }], "approved")).toBe(
+      true
     );
   });
 
@@ -162,5 +187,22 @@ describe("relationship status", () => {
     );
     expect(duplicate).toContain("outcomeForExistingFollow");
     expect(duplicate).not.toContain("treating as success");
+    const notice = follows.slice(
+      follows.indexOf("async function finishFollowResolutionNotice"),
+      follows.indexOf("export async function approveFollowRequest")
+    );
+    expect(notice).not.toContain("notification_settings");
+    expect(follows).toContain("persistedFollowUpdate(updated, \"approved\")");
+    const profile = readFileSync(
+      join(process.cwd(), "src/pages/OtherProfilePage.tsx"),
+      "utf8"
+    );
+    expect(profile).toContain("revalidate: true");
+    const row = readFileSync(
+      join(process.cwd(), "src/components/messages/IncomingFollowRequestRow.tsx"),
+      "utf8"
+    );
+    expect(row).toContain('aria-label={pendingAction === "accept"');
+    expect(row).not.toContain("min-w-[6.5rem]");
   });
 });

@@ -1722,13 +1722,6 @@ async function finishFollowResolutionNotice(
         console.error("Error creating follow resolution notification:", notificationError);
       }
     }
-    if (status === "approved") {
-      await supabase.from("notification_settings").upsert({
-        user_id: followerProfileId,
-        target_user_id: me,
-        enabled: true,
-      });
-    }
   } catch (notificationError) {
     console.error("Follow resolution notice failed:", notificationError);
   }
@@ -1770,16 +1763,26 @@ export async function approveFollowRequest(
       };
     }
 
-    const { error: updateError } = await supabase
+    const { data: updated, error: updateError } = await supabase
       .from("follows")
       .update({ status: "approved" })
       .eq("follower_id", followerProfileId)
       .eq("following_id", me)
-      .eq("status", "pending");
+      .eq("status", "pending")
+      .select("status");
 
     if (updateError) {
       console.error("Error approving follow request:", updateError);
       return { error: updateError };
+    }
+    const { persistedFollowUpdate } = await import("../../lib/relationshipStatus");
+    if (!persistedFollowUpdate(updated, "approved")) {
+      return {
+        error: {
+          message: "Follow request was not updated",
+          code: "not_updated",
+        },
+      };
     }
 
     // [OPTIMIZATION: Phase 2 - Cache] Update cache immediately when status changes
@@ -1873,16 +1876,26 @@ export async function declineFollowRequest(
     }
 
     // Update follow status from 'pending' to 'declined'
-    const { error: updateError } = await supabase
+    const { data: updated, error: updateError } = await supabase
       .from("follows")
       .update({ status: "declined" })
       .eq("follower_id", followerProfileId)
       .eq("following_id", me)
-      .eq("status", "pending");
+      .eq("status", "pending")
+      .select("status");
 
     if (updateError) {
       console.error("Error declining follow request:", updateError);
       return { error: updateError };
+    }
+    const { persistedFollowUpdate } = await import("../../lib/relationshipStatus");
+    if (!persistedFollowUpdate(updated, "declined")) {
+      return {
+        error: {
+          message: "Follow request was not updated",
+          code: "not_updated",
+        },
+      };
     }
 
     console.log("Follow request declined successfully");

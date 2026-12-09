@@ -330,7 +330,10 @@ function MessagesInboxPage() {
     readIncomingFollowRequests,
     readIncomingFollowRequests
   );
-  const [followActionId, setFollowActionId] = useState<string | null>(null);
+  const [followAction, setFollowAction] = useState<{
+    id: string;
+    action: "accept" | "decline";
+  } | null>(null);
 
   useEffect(() => {
     if (!messagesListsOpened) return;
@@ -1265,13 +1268,13 @@ function MessagesInboxPage() {
 
   const resolveIncomingFollow = useCallback(
     async (followerId: string, action: "accept" | "decline") => {
-      if (followActionId) return;
-      setFollowActionId(followerId);
+      if (followAction) return;
+      setFollowAction({ id: followerId, action });
       const result =
         action === "accept"
           ? await approveFollowRequest(followerId)
           : await declineFollowRequest(followerId);
-      setFollowActionId(null);
+      setFollowAction(null);
       const code = (result.error as { code?: string } | null)?.code;
       if (code === "already_resolved") return;
       if (result.error) {
@@ -1284,7 +1287,7 @@ function MessagesInboxPage() {
       }
       toast.success(action === "accept" ? "Request accepted" : "Request declined");
     },
-    [followActionId]
+    [followAction]
   );
 
   const handleOpenGroupUpRequestGroup = useCallback(
@@ -1837,7 +1840,9 @@ function MessagesInboxPage() {
                       (row) => row.followerId === item.followerId
                     )!
                   }
-                  busy={followActionId === item.followerId}
+                  pendingAction={
+                    followAction?.id === item.followerId ? followAction.action : null
+                  }
                   onAccept={(followerId) => void resolveIncomingFollow(followerId, "accept")}
                   onDecline={(followerId) => void resolveIncomingFollow(followerId, "decline")}
                 />

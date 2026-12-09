@@ -13,6 +13,13 @@ export type ViewerRelationship =
   | "friends"
   | "declined";
 
+export function persistedFollowUpdate(
+  rows: readonly { status?: string | null }[] | null | undefined,
+  expected: "approved" | "declined"
+): boolean {
+  return !!rows?.some((row) => row.status === expected);
+}
+
 export function projectViewerRelationship(
   outgoing: FollowRowStatus | null | undefined,
   incomingApproved: boolean

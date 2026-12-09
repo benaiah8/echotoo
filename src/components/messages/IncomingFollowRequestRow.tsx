@@ -1,8 +1,8 @@
 /**
- * Incoming follow request row for Messages → Requests.
- * Actions are enabled from the pending follows row. No extra status read.
+ * Compact incoming follow request row for Messages → Requests.
  */
 
+import { PiCheck, PiX } from "react-icons/pi";
 import { avatarDisplayUrl } from "../../lib/avatarDisplayUrl";
 import { isAvatarPresetValue } from "../../lib/avatarPresets";
 import type { IncomingFollowRow } from "../../lib/incomingFollowRequests";
@@ -26,14 +26,17 @@ function formatRequestedAt(iso: string): string {
 
 type Props = {
   request: IncomingFollowRow;
-  busy: boolean;
+  pendingAction: "accept" | "decline" | null;
   onAccept: (followerId: string) => void;
   onDecline: (followerId: string) => void;
 };
 
+const iconButton =
+  "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40";
+
 export default function IncomingFollowRequestRow({
   request,
-  busy,
+  pendingAction,
   onAccept,
   onDecline,
 }: Props) {
@@ -43,12 +46,13 @@ export default function IncomingFollowRequestRow({
     request.displayName?.trim() || request.username?.trim() || "Someone";
   const requestedLabel = formatRequestedAt(request.createdAt);
   const initial = name.slice(0, 1).toUpperCase() || "?";
+  const busy = pendingAction !== null;
 
   return (
-    <li className="border-b border-[var(--border)]/50 px-1 py-3">
-      <div className="flex w-full max-w-full items-start gap-3">
+    <li className="border-b border-[var(--border)]/50 px-1 py-2">
+      <div className="flex w-full max-w-full items-center gap-3">
         <div
-          className="relative h-12 w-12 shrink-0 overflow-hidden rounded-full bg-[var(--surface-2)] ring-1 ring-[var(--border)]/40"
+          className="relative h-11 w-11 shrink-0 overflow-hidden rounded-full bg-[var(--surface-2)] ring-1 ring-[var(--border)]/40"
           aria-hidden
         >
           {src && !isPreset ? (
@@ -65,46 +69,41 @@ export default function IncomingFollowRequestRow({
           )}
         </div>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[15px] font-semibold text-[var(--text)]">
+          <p className="truncate text-[15px] font-semibold leading-tight text-[var(--text)]">
             {name}
           </p>
-          <p className="mt-0.5 text-[13px] text-[var(--text)]/70">
+          <p className="truncate text-[13px] leading-snug text-[var(--text)]/70">
             Requested to follow you
+            {requestedLabel ? ` · ${requestedLabel}` : ""}
           </p>
-          {requestedLabel ? (
-            <p className="mt-0.5 text-[12px] text-[var(--text)]/45">
-              {requestedLabel}
-            </p>
-          ) : null}
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={busy}
-              aria-busy={busy}
-              onClick={() => onAccept(request.followerId)}
-              className={[
-                "inline-flex min-h-11 min-w-[6.5rem] items-center justify-center rounded-full px-4",
-                "border border-[var(--brand-glass-border)] bg-[var(--brand)] text-[13px] font-semibold text-[var(--brand-ink)]",
-                "transition active:scale-[0.96]",
-                "disabled:pointer-events-none disabled:opacity-40",
-              ].join(" ")}
-            >
-              {busy ? "Accepting" : "Accept"}
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => onDecline(request.followerId)}
-              className={[
-                "inline-flex min-h-11 min-w-[6.5rem] items-center justify-center rounded-full px-4",
-                "border border-[var(--text)]/18 bg-[color-mix(in_oklab,var(--surface)_86%,transparent)] text-[13px] font-semibold text-[var(--text)]",
-                "transition active:scale-[0.96]",
-                "disabled:pointer-events-none disabled:opacity-40",
-              ].join(" ")}
-            >
-              Decline
-            </button>
-          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            disabled={busy}
+            aria-busy={pendingAction === "accept"}
+            aria-label={pendingAction === "accept" ? "Accepting request" : "Accept"}
+            onClick={() => onAccept(request.followerId)}
+            className={`${iconButton} border border-[var(--brand-glass-border)] bg-[var(--brand)] text-[var(--brand-ink)]`}
+          >
+            <PiCheck
+              className={`h-5 w-5 ${pendingAction === "accept" ? "animate-pulse" : ""}`}
+              aria-hidden
+            />
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            aria-busy={pendingAction === "decline"}
+            aria-label={pendingAction === "decline" ? "Declining request" : "Decline"}
+            onClick={() => onDecline(request.followerId)}
+            className={`${iconButton} border border-[var(--text)]/18 bg-[color-mix(in_oklab,var(--surface)_86%,transparent)] text-[var(--text)]`}
+          >
+            <PiX
+              className={`h-5 w-5 ${pendingAction === "decline" ? "animate-pulse" : ""}`}
+              aria-hidden
+            />
+          </button>
         </div>
       </div>
     </li>
