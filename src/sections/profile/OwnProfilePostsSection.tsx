@@ -5,6 +5,7 @@ import {
   useTransition,
   useCallback,
   useRef,
+  useSyncExternalStore,
 } from "react";
 import { useProfile } from "../../contexts/ProfileContext";
 import { getUserPostsCreatedOptimized } from "../../api/queries/getUserPostsCreated";
@@ -31,6 +32,15 @@ import {
   readPersistedProfilePosts,
   writePersistedProfilePosts,
 } from "../../lib/profilePostListCache";
+import {
+  commitCollectionReconcile,
+  getCollectionMembership,
+  noteCollectionReconcileFailed,
+  readSavedCollectionCache,
+  subscribeCollectionMembership,
+  writeSavedDisplayCache,
+} from "../../lib/collectionMembership";
+import { getSessionGeneration } from "../../lib/sessionOwnership";
 import {
   PUBLISHED_LIST_VIDEO_HOST,
   seedPublishedMediaFromFeedItems,
@@ -122,6 +132,16 @@ export default function OwnProfilePostsSection({
   // Use profile.user_id consistently (not profile.id)
   // Must be declared before useEffects that use it
   const userId = profile?.user_id || "";
+  const savedMembership = useSyncExternalStore(
+    subscribeCollectionMembership,
+    () => getCollectionMembership("saved", userId),
+    () => getCollectionMembership("saved", userId),
+  );
+  const savedCollectionCache = userId ? readSavedCollectionCache(userId) : null;
+  const settledSavedEmpty = Boolean(
+    savedCollectionCache?.confirmedEmpty &&
+      savedMembership.revision === savedMembership.reconciledRevision,
+  );
 
   // [FIX] Extract only the profile properties we actually use - prevents infinite loops
   // profile object changes reference on every render, but these primitives are stable
@@ -552,31 +572,46 @@ export default function OwnProfilePostsSection({
 
   // Saved tab cache
   const getCachedSaved = useCallback(() => {
-    const cacheKey = `profile_saved_${userId}`;
-    const cached = dataCache.get<FeedItem[]>(cacheKey);
-    if (cached?.length) return cached;
-    const persisted = readPersistedProfilePosts("saved", userId);
-    return persisted?.items?.length ? persisted.items : null;
+    if (!userId) return null;
+    return readSavedCollectionCache(userId).items;
   }, [userId]);
 
   const setCachedSaved = useCallback(
     (items: FeedItem[]) => {
-      const cacheKey = `profile_saved_${userId}`;
-      const persisted = items.slice(0, 20);
-      dataCache.set(cacheKey, persisted, 30 * 60 * 1000); // 30min TTL, cache 20 items
-      writePersistedProfilePosts("saved", userId, persisted);
+      if (!userId) return;
+      writeSavedDisplayCache(userId, items, "display");
+    },
+    [userId]
+  );
+
+  const onSavedReconciled = useCallback(
+    (revision: number, items: FeedItem[]) => {
+      if (!userId) return;
+      commitCollectionReconcile({
+        collection: "saved",
+        userId,
+        revision,
+        generation: getSessionGeneration(),
+        items,
+      });
+    },
+    [userId]
+  );
+
+  const onSavedReconcileFailed = useCallback(
+    (revision: number) => {
+      if (!userId) return;
+      noteCollectionReconcileFailed("saved", userId, revision);
     },
     [userId]
   );
 
   const profileSavedWarmInitialItems = useMemo((): FeedItem[] | undefined => {
     if (!userId) return undefined;
-    const cacheKey = `profile_saved_${userId}`;
-    const cached = dataCache.get<FeedItem[]>(cacheKey);
-    if (Array.isArray(cached) && cached.length > 0) return cached;
-    const persisted = readPersistedProfilePosts("saved", userId);
-    return persisted?.items?.length ? persisted.items : undefined;
-  }, [userId]);
+    const cached = readSavedCollectionCache(userId);
+    if (cached.confirmedEmpty) return undefined;
+    return cached.items?.length ? cached.items : undefined;
+  }, [userId, savedMembership.revision, savedMembership.reconciledRevision]);
 
   // [PHASE 4.1.3] All tabs now use ProgressiveFeed - no manual loading needed
   // ProgressiveFeed handles caching, loading, pagination automatically
@@ -959,6 +994,10 @@ export default function OwnProfilePostsSection({
               getCachedItems={getCachedSaved}
               setCachedItems={setCachedSaved}
               initialItems={profileSavedWarmInitialItems}
+              collectionMembership={savedMembership}
+              onCollectionReconciled={onSavedReconciled}
+              onCollectionReconcileFailed={onSavedReconcileFailed}
+              settledEmptyCollection={settledSavedEmpty}
               pageSize={15} // Batch size for egress reduction (connection-aware clamp applies)
               enableScrollStopDetection={true}
               enableLazyLoading={true}

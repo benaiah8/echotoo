@@ -4,80 +4,12 @@ import { requestManager } from "../../lib/requestManager";
 import { isDraftPostId } from "../../lib/drafts";
 import { getViewerAuthUserId } from "./follows";
 import { invalidateOnSave } from "../../lib/cacheInvalidation";
+import { recordCollectionMembershipChange } from "../../lib/collectionMembership";
 import { emitPostChanged } from "../../lib/postEvents";
 import { viewerMutationWasSuperseded } from "../../lib/requestOutcome";
 import { getSessionGeneration } from "../../lib/sessionOwnership";
 import type { LatestCommentPreview } from "../../lib/latestCommentPreview";
 import { normalizeLatestCommentPreview } from "../../lib/latestCommentPreview";
-
-// Cache for saved posts to reduce egress
-const SAVED_POSTS_CACHE_KEY = "saved_posts_cache";
-const CACHE_DURATION = 5 * 60 * 1000; // 5 minutes
-
-interface CachedSavedPosts {
-  data: SavedPostWithDetails[];
-  timestamp: number;
-  userId: string;
-}
-
-// Helper functions for caching
-export function getCachedSavedPosts(
-  userId: string
-): SavedPostWithDetails[] | null {
-  try {
-    const cached = localStorage.getItem(SAVED_POSTS_CACHE_KEY);
-    if (!cached) return null;
-
-    const parsed: CachedSavedPosts = JSON.parse(cached);
-    const now = Date.now();
-
-    // Check if cache is valid (not expired and for correct user)
-    if (parsed.userId === userId && now - parsed.timestamp < CACHE_DURATION) {
-      console.log("Using cached saved posts");
-      return parsed.data;
-    }
-
-    return null;
-  } catch (error) {
-    console.error("Error reading cached saved posts:", error);
-    return null;
-  }
-}
-
-function setCachedSavedPosts(
-  userId: string,
-  data: SavedPostWithDetails[]
-): void {
-  try {
-    const cache: CachedSavedPosts = {
-      data,
-      timestamp: Date.now(),
-      userId,
-    };
-    localStorage.setItem(SAVED_POSTS_CACHE_KEY, JSON.stringify(cache));
-    console.log("Cached saved posts");
-  } catch (error) {
-    console.error("Error caching saved posts:", error);
-    // If quota exceeded, try to clear old cache and retry
-    if (error instanceof Error && error.name === "QuotaExceededError") {
-      try {
-        localStorage.removeItem(SAVED_POSTS_CACHE_KEY);
-        console.log("Cleared old cache due to quota exceeded");
-      } catch (clearError) {
-        console.error("Error clearing cache:", clearError);
-      }
-    }
-  }
-}
-
-function invalidateSavedPostsCache(): void {
-  try {
-    localStorage.removeItem(SAVED_POSTS_CACHE_KEY);
-    console.log("Invalidated saved posts cache");
-  } catch (error) {
-    console.error("Error invalidating cache:", error);
-  }
-}
 
 export interface SavedPost {
   id: string;
@@ -151,7 +83,13 @@ export async function savePost(
     if (!error) {
       const stale = viewerMutationWasSuperseded(capturedGeneration);
       if (stale) return { data: null, error: stale };
-      invalidateSavedPostsCache();
+      recordCollectionMembershipChange({
+        collection: "saved",
+        userId,
+        postId,
+        member: true,
+        generation: capturedGeneration,
+      });
       invalidateOnSave(postId, userId);
       emitPostChanged(postId, { viewerSaved: true });
       try {
@@ -189,7 +127,13 @@ export async function unsavePost(
     if (!error) {
       const stale = viewerMutationWasSuperseded(capturedGeneration);
       if (stale) return { data: null, error: stale };
-      invalidateSavedPostsCache();
+      recordCollectionMembershipChange({
+        collection: "saved",
+        userId,
+        postId,
+        member: false,
+        generation: capturedGeneration,
+      });
       invalidateOnSave(postId, userId);
       emitPostChanged(postId, { viewerSaved: false });
       try {
@@ -342,121 +286,6 @@ export async function getSavedPostsOptimized(
     return { data: result, error: null };
   } catch (error: any) {
     console.error("[getSavedPostsOptimized] Error:", error);
-    return { data: null, error };
-  }
-}
-
-/**
- * Get all saved posts for the current user
- * [DEPRECATED] Use getSavedPostsOptimized for better performance
- */
-export async function getSavedPosts(): Promise<{
-  data: SavedPostWithDetails[] | null;
-  error: any;
-}> {
-  try {
-    const userId = await getViewerAuthUserId();
-    if (!userId) throw new Error("Not authenticated");
-
-    console.log("Getting saved posts for user:", userId);
-
-    // Check cache first
-    const cachedData = getCachedSavedPosts(userId);
-    if (cachedData) {
-      return { data: cachedData, error: null };
-    }
-
-    // First, get the saved posts
-    const { data: savedPosts, error: savedError } = await supabase
-      .from("saved_posts")
-      .select("id, post_id, created_at")
-      .eq("user_id", userId)
-      .order("created_at", { ascending: false });
-
-    if (savedError) {
-      console.error("Error fetching saved posts:", savedError);
-      return { data: null, error: savedError };
-    }
-
-    console.log("Found saved posts:", savedPosts);
-
-    if (!savedPosts || savedPosts.length === 0) {
-      const emptyResult: SavedPostWithDetails[] = [];
-      setCachedSavedPosts(userId, emptyResult);
-      return { data: emptyResult, error: null };
-    }
-
-    // Get the post IDs
-    const postIds = savedPosts.map((sp) => sp.post_id);
-
-    // Fetch posts with their details
-    const { data: posts, error: postsError } = await supabase
-      .from("posts")
-      .select(
-        `
-        id,
-        caption,
-        type,
-        visibility,
-        is_anonymous,
-        anonymous_name,
-        anonymous_avatar,
-        created_at,
-        author_id,
-        profiles!author_id (
-          username,
-          display_name,
-          avatar_url
-        ),
-        activities (
-          id,
-          activity_type,
-          images,
-          tags
-        )
-      `
-      )
-      .in("id", postIds);
-
-    if (postsError) {
-      console.error("Error fetching posts:", postsError);
-      return { data: null, error: postsError };
-    }
-
-    console.log("Found posts:", posts);
-
-    // Combine saved posts with post details
-    let result = savedPosts
-      .map((savedPost) => {
-        const post = posts?.find((p) => p.id === savedPost.post_id);
-        return {
-          id: savedPost.id,
-          post_id: savedPost.post_id,
-          created_at: savedPost.created_at,
-          posts: post,
-        };
-      })
-      .filter((item) => item.posts); // Filter out any posts that weren't found
-
-    console.log("Final result:", result);
-
-    // [OPTIMIZATION: Phase 1 - Privacy Filter] Filter saved posts by privacy
-    // Why: Hide saved posts from private accounts that viewer can't access
-    if (result.length > 0) {
-      const { filterPostsByPrivacy } = await import(
-        "../../lib/postPrivacyFilter"
-      );
-      const { getViewerId } = await import("./follows");
-      const viewerProfileId = await getViewerId();
-      result = await filterPostsByPrivacy(result, viewerProfileId);
-    }
-
-    // Cache the result
-    setCachedSavedPosts(userId, result as unknown as SavedPostWithDetails[]);
-
-    return { data: result as unknown as SavedPostWithDetails[], error: null };
-  } catch (error) {
-    console.error("Get saved posts error:", error);
     return { data: null, error };
   }
 }

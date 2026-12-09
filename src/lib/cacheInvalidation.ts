@@ -264,13 +264,12 @@ export function invalidateOnLike(postId: string, userId: string): void {
 }
 
 /**
- * [Step 5] Invalidate caches after save/unsave.
- * Touches: post detail (is_saved), feed (cards), profile saved tab.
+ * Save and unsave already patch mounted bookmarks through post:changed.
+ * Saved collection membership is reconciled separately. Do not drop the Home
+ * feed cache for a bookmark change.
  */
-export function invalidateOnSave(postId: string, userId: string): void {
+export function invalidateOnSave(postId: string, _userId: string): void {
   invalidatePostDetailCache(postId);
-  dataCache.delete(`profile_saved_${userId}`);
-  dataCache.clearFeedCache().catch(() => {});
 }
 
 /**

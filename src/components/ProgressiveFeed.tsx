@@ -33,6 +33,12 @@ import {
   type OffsetAwareLoadResult,
   normalizeLoadResult,
 } from "../lib/offsetAwareLoader";
+import {
+  nextCollectionWindow,
+  shouldRequestCollectionReconcile,
+  type CollectionMembership,
+} from "../lib/collectionMembership";
+import { getSessionGeneration, sessionStillOwns } from "../lib/sessionOwnership";
 import { inferHasMoreAfterPage } from "../lib/homeFeedPagination";
 import {
   getHomeFeedItemPresentationKey,
@@ -302,6 +308,16 @@ export interface ProgressiveFeedProps<T> {
   externalRemovePostId?: string | null;
 
   /**
+   * Saved membership. Hidden feeds do not fetch. A visible feed replaces the
+   * loaded window from one authoritative request.
+   */
+  collectionMembership?: CollectionMembership | null;
+  onCollectionReconciled?: (revision: number, items: T[]) => void;
+  onCollectionReconcileFailed?: (revision: number) => void;
+  /** Confirmed empty collection. Do not refetch until membership changes. */
+  settledEmptyCollection?: boolean;
+
+  /**
    * Phase 2B.2A: replace the entire visible list (Home-tab / pull unseen page).
    * Does not append onto the previous page.
    */
@@ -382,6 +398,10 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
   externalReplaceItem = null,
   externalRemoveRevision = 0,
   externalRemovePostId = null,
+  collectionMembership = null,
+  onCollectionReconciled,
+  onCollectionReconcileFailed,
+  settledEmptyCollection = false,
   listReplaceRevision = 0,
   listReplaceItems,
   listReplaceBackendOffset,
@@ -642,6 +662,15 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
   const hiddenEngagementPendingRef = useRef(createHiddenEngagementPendingMap());
   const hiddenEngagementSeqRef = useRef(0);
   const wasVisibleForEngagementRef = useRef(isVisible ?? true);
+  const wasVisibleForMembershipRef = useRef(isVisible ?? true);
+  const collectionMembershipRef = useRef(collectionMembership);
+  collectionMembershipRef.current = collectionMembership;
+  const settledEmptyCollectionRef = useRef(settledEmptyCollection);
+  settledEmptyCollectionRef.current = settledEmptyCollection;
+  const onCollectionReconciledRef = useRef(onCollectionReconciled);
+  onCollectionReconciledRef.current = onCollectionReconciled;
+  const onCollectionReconcileFailedRef = useRef(onCollectionReconcileFailed);
+  onCollectionReconcileFailedRef.current = onCollectionReconcileFailed;
   // [FIX A] Store observer in ref for proper cleanup
   const observerRef = useRef<IntersectionObserver | null>(null);
 
@@ -3152,6 +3181,20 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
   useEffect(() => {
     if (!isVisible) return;
 
+    if (settledEmptyCollectionRef.current) {
+      initialLoadCompleteRef.current = true;
+      setEmptySurfaceAwaitingInitialResponse(false);
+      if (hasMoreRef.current) commitHasMore(false);
+      return;
+    }
+    const membershipNow = collectionMembershipRef.current;
+    if (
+      membershipNow &&
+      membershipNow.revision > membershipNow.reconciledRevision
+    ) {
+      return;
+    }
+
     if (items.length === 0 && initialLoadCompleteRef.current) {
       initialLoadCompleteRef.current = false;
       setEmptySurfaceAwaitingInitialResponse(true);
@@ -3518,6 +3561,86 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
     // so real failures can retry. On real unmount the ref is discarded.
     return () => {};
   }, [isVisible]);
+
+  const removedMembershipSignature = (collectionMembership?.removedIds ?? []).join(
+    ","
+  );
+  useEffect(() => {
+    if (!removedMembershipSignature) return;
+    const drop = new Set(removedMembershipSignature.split(","));
+    setItems((prev) => {
+      const next = prev.filter((item) => !drop.has(item.id));
+      if (next.length === prev.length) return prev;
+      if (offsetRef.current > next.length) offsetRef.current = next.length;
+      return next;
+    });
+  }, [removedMembershipSignature]);
+
+  // One authoritative window when saved membership is dirty and the list is visible.
+  useEffect(() => {
+    const visible = isVisible ?? true;
+    const becameVisible = visible && !wasVisibleForMembershipRef.current;
+    wasVisibleForMembershipRef.current = visible;
+    const membership = collectionMembership;
+    if (!membership) return;
+    if (
+      !shouldRequestCollectionReconcile({
+        membership,
+        visible,
+        becameVisible,
+      })
+    ) {
+      return;
+    }
+
+    const requestedRevision = membership.revision;
+    const generation = getSessionGeneration();
+    const limit = Math.max(
+      actualPageSize,
+      itemsRef.current.length || actualPageSize
+    );
+    let cancelled = false;
+    const loadGeneration = ++loadGenerationRef.current;
+
+    void (async () => {
+      try {
+        const loadResult = await loadItems(0, limit);
+        if (
+          cancelled ||
+          !loadGenerationStillOwns(
+            loadGeneration,
+            loadGenerationRef.current,
+            mountedRef.current
+          ) ||
+          !sessionStillOwns(generation)
+        ) {
+          return;
+        }
+        const normalized = normalizeLoadResult(loadResult);
+        const loadedWindow = nextCollectionWindow(normalized.items, limit);
+        offsetRef.current = loadedWindow.nextOffset;
+        commitHasMore(loadedWindow.hasMore);
+        clearHiddenEngagementPending(hiddenEngagementPendingRef.current);
+        setItems(loadedWindow.items);
+        initialLoadCompleteRef.current = true;
+        setEmptySurfaceAwaitingInitialResponse(false);
+        onCollectionReconciledRef.current?.(requestedRevision, loadedWindow.items);
+      } catch {
+        if (cancelled || !mountedRef.current) return;
+        onCollectionReconcileFailedRef.current?.(requestedRevision);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    collectionMembership,
+    isVisible,
+    actualPageSize,
+    loadItems,
+    commitHasMore,
+  ]);
 
   // Refetch offset 0 in place when soft-refresh epoch bumps — keeps existing rows until fresh first page merges
   useEffect(() => {
