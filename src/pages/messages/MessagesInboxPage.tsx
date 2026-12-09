@@ -21,6 +21,7 @@ import InboxRequestsSwitch, {
 } from "../../components/messages/InboxRequestsSwitch";
 import OpenPlanRequestGroupCard from "../../components/messages/OpenPlanRequestGroupCard";
 import GroupUpRequestGroupCard from "../../components/messages/GroupUpRequestGroupCard";
+import IncomingFollowRequestRow from "../../components/messages/IncomingFollowRequestRow";
 import MessagesTopBar from "../../components/messages/MessagesTopBar";
 import MessagesNotificationPermissionNudge from "../../components/messages/MessagesNotificationPermissionNudge";
 import NewMessageOverlay from "../../components/messages/NewMessageOverlay";
@@ -70,7 +71,13 @@ import {
   openPlanUnseenCount,
   useOpenPlanSeenRevision,
 } from "../../lib/openPlanRequestSeen";
+import { approveFollowRequest, declineFollowRequest } from "../../api/services/follows";
 import { deriveRequestsAttention } from "../../lib/requestsAttention";
+import {
+  loadIncomingFollowRequests,
+  readIncomingFollowRequests,
+  subscribeIncomingFollowRequests,
+} from "../../lib/incomingFollowRequests";
 import { refreshRequestsAttentionBadge } from "../../lib/refreshRequestsAttentionBadge";
 import {
   clearRequestsAttention,
@@ -184,6 +191,11 @@ type MessagesRequestItem =
   | {
       type: "group_up_request_group";
       group: GroupUpRequestGroup;
+      sortAt: number;
+    }
+  | {
+      type: "follow_request";
+      followerId: string;
       sortAt: number;
     };
 
@@ -313,6 +325,18 @@ function MessagesInboxPage() {
     refresh: refreshGroupUpRequestGroups,
   } = groupUpGroups;
 
+  const incomingFollows = useSyncExternalStore(
+    subscribeIncomingFollowRequests,
+    readIncomingFollowRequests,
+    readIncomingFollowRequests
+  );
+  const [followActionId, setFollowActionId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!messagesListsOpened) return;
+    void loadIncomingFollowRequests({ hydrate: true });
+  }, [messagesListsOpened, viewerUserId]);
+
   const openPlanRequestersDrawerOpen = useSyncExternalStore(
     subscribeOpenPlanRequestersOverlay,
     () => isOpenPlanRequestersOverlayOpen(),
@@ -399,12 +423,15 @@ function MessagesInboxPage() {
       ? sumGroupUpRequestNewCount(groupUpRequestGroups)
       : 0;
     void openPlanSeenRevision;
+    const followPending =
+      incomingFollows.phase === "cold" ? 0 : incomingFollows.rows.length;
     return deriveRequestsAttention({
       unreadRequestConversations: unreadDm,
       openPlanPending: openPending,
       openPlanUnseen: openUnseen,
       groupUpPending: groupPending,
       groupUpNew: groupNew,
+      incomingFollowPending: followPending,
     });
   }, [
     requestEligible,
@@ -415,6 +442,8 @@ function MessagesInboxPage() {
     groupUpHasLoaded,
     groupUpRequestGroups,
     openPlanSeenRevision,
+    incomingFollows.phase,
+    incomingFollows.rows.length,
   ]);
   const requestsBadge = requestsAttention.count;
 
@@ -445,6 +474,7 @@ function MessagesInboxPage() {
     // so a hidden page-0 badge refresh is not cleared by a stale render.
     if (!messagesListsOpened || !isMessagesVisible) return;
     if (openPlanFetchStatus !== "success" || !groupUpHasLoaded) return;
+    if (incomingFollows.phase === "cold") return;
     setRequestsAttention(viewerUserId, requestsAttention.attention);
   }, [
     viewerUserId,
@@ -453,6 +483,7 @@ function MessagesInboxPage() {
     isMessagesVisible,
     openPlanFetchStatus,
     groupUpHasLoaded,
+    incomingFollows.phase,
   ]);
 
   const composeRecentPeople = useMemo(
@@ -469,6 +500,12 @@ function MessagesInboxPage() {
     const guFiltered = groupUpRequestGroups.filter((row) =>
       groupUpGroupMatchesQuery(row, searchQuery)
     );
+    const query = searchQuery.trim().toLowerCase();
+    const followFiltered = incomingFollows.rows.filter((row) => {
+      if (!query) return true;
+      const name = `${row.displayName ?? ""} ${row.username ?? ""}`.toLowerCase();
+      return name.includes(query);
+    });
     const merged: MessagesRequestItem[] = [
       ...dmFiltered.map((conversation) => ({
         type: "dm_request" as const,
@@ -485,6 +522,13 @@ function MessagesInboxPage() {
         group,
         sortAt: groupUpRequestGroupSortAt(group),
       })),
+      ...followFiltered.map((row) => ({
+        type: "follow_request" as const,
+        followerId: row.followerId,
+        sortAt: Number.isFinite(Date.parse(row.createdAt))
+          ? Date.parse(row.createdAt)
+          : 0,
+      })),
     ];
     merged.sort((a, b) => b.sortAt - a.sortAt);
     return merged;
@@ -494,6 +538,7 @@ function MessagesInboxPage() {
     searchQuery,
     openPlanRequestGroups,
     groupUpRequestGroups,
+    incomingFollows.rows,
   ]);
 
   const visible = useMemo(() => {
@@ -512,7 +557,8 @@ function MessagesInboxPage() {
     (inboxTab === "requests"
       ? requestEligible.length > 0 ||
         openPlanRequestGroups.length > 0 ||
-        groupUpRequestGroups.length > 0
+        groupUpRequestGroups.length > 0 ||
+        incomingFollows.rows.length > 0
       : inboxEligible.length > 0) &&
     (inboxTab === "requests"
       ? requestItems.length === 0
@@ -532,10 +578,20 @@ function MessagesInboxPage() {
     !error &&
     inboxEligible.length === 0;
 
+  const followSettled =
+    incomingFollows.phase === "ready" ||
+    (incomingFollows.phase === "error" && incomingFollows.rows.length > 0);
+  const followFailedEmpty =
+    incomingFollows.phase === "error" &&
+    incomingFollows.rows.length === 0 &&
+    !incomingFollows.confirmedEmpty;
+
   const requestsEmpty =
     inboxTab === "requests" &&
     openPlanHasLoaded &&
     groupUpHasLoaded &&
+    followSettled &&
+    incomingFollows.rows.length === 0 &&
     !error &&
     requestEligible.length === 0 &&
     openPlanRequestGroups.length === 0 &&
@@ -550,7 +606,9 @@ function MessagesInboxPage() {
   const showRequestsInitialLoader =
     inboxTab === "requests" &&
     requestItems.length === 0 &&
-    (!openPlanHasLoaded || !groupUpHasLoaded);
+    (!openPlanHasLoaded ||
+      !groupUpHasLoaded ||
+      incomingFollows.phase === "cold");
 
   const showInboxInitialLoader =
     inboxTab === "inbox" && loading && rows.length === 0;
@@ -1205,6 +1263,30 @@ function MessagesInboxPage() {
     [navigate]
   );
 
+  const resolveIncomingFollow = useCallback(
+    async (followerId: string, action: "accept" | "decline") => {
+      if (followActionId) return;
+      setFollowActionId(followerId);
+      const result =
+        action === "accept"
+          ? await approveFollowRequest(followerId)
+          : await declineFollowRequest(followerId);
+      setFollowActionId(null);
+      const code = (result.error as { code?: string } | null)?.code;
+      if (code === "already_resolved") return;
+      if (result.error) {
+        toast.error(
+          action === "accept"
+            ? "Couldn't accept this request."
+            : "Couldn't decline this request."
+        );
+        return;
+      }
+      toast.success(action === "accept" ? "Request accepted" : "Request declined");
+    },
+    [followActionId]
+  );
+
   const handleOpenGroupUpRequestGroup = useCallback(
     (group: GroupUpRequestGroup) => {
       openGroupUpRequestersOverlay(group);
@@ -1545,6 +1627,7 @@ function MessagesInboxPage() {
             loadInbox(uid, { silent: true }),
             refreshOpenPlanRequestGroups(),
             refreshGroupUpRequestGroups(),
+            loadIncomingFollowRequests({ hydrate: true, force: true }),
           ]);
           if (!inboxOk && rowsRef.current.length > 0) {
             toast.error("Couldn't refresh. Try again.");
@@ -1684,6 +1767,10 @@ function MessagesInboxPage() {
           <p className="py-10 text-center text-sm text-red-500/90" role="alert">
             {error}
           </p>
+        ) : followFailedEmpty && inboxTab === "requests" && requestItems.length === 0 ? (
+          <p className="py-10 text-center text-sm text-[var(--text)]/60" role="alert">
+            Couldn't load follow requests.
+          </p>
         ) : requestsEmpty ? (
           <div className="flex flex-col items-center justify-center px-4 py-16 text-center">
             <p className="text-base font-semibold text-[var(--text)]">
@@ -1741,6 +1828,18 @@ function MessagesInboxPage() {
                   group={item.group}
                   onOpen={handleOpenOpenPlanRequestGroup}
                   onViewPost={handleViewOpenPlanSourcePost}
+                />
+              ) : item.type === "follow_request" ? (
+                <IncomingFollowRequestRow
+                  key={`follow:${item.followerId}`}
+                  request={
+                    incomingFollows.rows.find(
+                      (row) => row.followerId === item.followerId
+                    )!
+                  }
+                  busy={followActionId === item.followerId}
+                  onAccept={(followerId) => void resolveIncomingFollow(followerId, "accept")}
+                  onDecline={(followerId) => void resolveIncomingFollow(followerId, "decline")}
                 />
               ) : (
                 <GroupUpRequestGroupCard

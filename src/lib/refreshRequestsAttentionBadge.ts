@@ -12,6 +12,7 @@ import {
 } from "./openPlanRequestSeen";
 import { deriveRequestsAttention } from "./requestsAttention";
 import { setRequestsAttention } from "./requestsAttentionStore";
+import { incomingFollowPendingCount, loadIncomingFollowRequests } from "./incomingFollowRequests";
 
 export async function refreshRequestsAttentionBadge(
   userId: string,
@@ -24,6 +25,22 @@ export async function refreshRequestsAttentionBadge(
     listMyGroupUpRequestGroups({ limit: 20 }).catch(() => null),
   ]);
   if (!isCurrent() || !openPlan || !groupUp) return;
+  const followPending = incomingFollowPendingCount();
+  let resolvedFollowPending = followPending ?? 0;
+  try {
+    const follow = await loadIncomingFollowRequests({
+      hydrate: false,
+      force: true,
+    });
+    if (!isCurrent()) return;
+    if (follow.phase === "ready" || follow.rows.length > 0) {
+      resolvedFollowPending = follow.rows.length;
+    } else if (followPending != null) {
+      resolvedFollowPending = followPending;
+    }
+  } catch {
+    if (followPending == null) resolvedFollowPending = 0;
+  }
   let groupPending = 0;
   for (const group of groupUp.groups) {
     groupPending += Math.max(0, Math.floor(group.pending_count || 0));
@@ -40,6 +57,7 @@ export async function refreshRequestsAttentionBadge(
     openPlanUnseen: openPlanUnseenCount(id, openPlan.groups),
     groupUpPending: groupPending,
     groupUpNew: sumGroupUpRequestNewCount(groupUp.groups),
+    incomingFollowPending: resolvedFollowPending,
   });
   if (!isCurrent()) return;
   setRequestsAttention(id, attention);

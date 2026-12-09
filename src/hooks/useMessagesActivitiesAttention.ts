@@ -16,6 +16,7 @@ import {
   getLatestEligibleActivityMs,
   refreshMessagesActivitiesAttention,
 } from "../lib/messagesActivitiesAttentionStore";
+import { refreshRequestsAttentionBadge } from "../lib/refreshRequestsAttentionBadge";
 import { supabase } from "../lib/supabaseClient";
 
 type NotificationPayload = {
@@ -85,6 +86,7 @@ export function useMessagesActivitiesAttention(
             if (cancelled) return;
             if ((viewerRef.current ?? "").trim() !== me) return;
             void refreshMessagesActivitiesAttention(me);
+            void refreshRequestsAttentionBadge(me);
           }
         )
         .subscribe();

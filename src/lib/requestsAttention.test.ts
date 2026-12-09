@@ -99,6 +99,17 @@ describe("requests attention", () => {
         openPlanUnseen: 0,
         groupUpPending: 0,
         groupUpNew: 0,
+        incomingFollowPending: 1,
+      })
+    ).toEqual({ count: 0, attention: true });
+
+    expect(
+      deriveRequestsAttention({
+        unreadRequestConversations: 0,
+        openPlanPending: 0,
+        openPlanUnseen: 0,
+        groupUpPending: 0,
+        groupUpNew: 0,
       })
     ).toEqual({ count: 0, attention: false });
   });

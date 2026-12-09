@@ -28,36 +28,23 @@ async function attachIncomingFollowRequests(
   recipientUserId: string
 ): Promise<NotificationWithActor[]> {
   try {
-    const { getViewerId } = await import("./follows");
-    const profileId = await getViewerId();
-    if (!profileId) return notifications;
-    const { data, error } = await supabase
-      .from("follows")
-      .select("follower_id, following_id, created_at")
-      .eq("following_id", profileId)
-      .eq("status", "pending");
-    if (error || !data || data.length === 0) return notifications;
-    const followerIds = data.map((row) => row.follower_id);
-    const { data: profiles, error: profileError } = await supabase
-      .from("profiles")
-      .select("id, user_id, username, display_name, avatar_url")
-      .in("id", followerIds);
-    if (profileError) return notifications;
-    const byId = new Map((profiles ?? []).map((profile) => [profile.id, profile]));
+    const { loadIncomingFollowRequests } = await import(
+      "../../lib/incomingFollowRequests"
+    );
+    const snap = await loadIncomingFollowRequests({ hydrate: true });
+    if (snap.phase === "error" && snap.rows.length === 0) return notifications;
+    if (snap.rows.length === 0) return notifications;
     return mergeIncomingFollowRequests(
       notifications,
-      data.map((row) => {
-        const profile = byId.get(row.follower_id);
-        return {
-          follower_id: row.follower_id,
-          following_id: row.following_id,
-          created_at: row.created_at,
-          follower_user_id: profile?.user_id ?? null,
-          username: profile?.username ?? null,
-          display_name: profile?.display_name ?? null,
-          avatar_url: profile?.avatar_url ?? null,
-        };
-      }),
+      snap.rows.map((row) => ({
+        follower_id: row.followerId,
+        following_id: row.followingId,
+        created_at: row.createdAt,
+        follower_user_id: row.userId,
+        username: row.username,
+        display_name: row.displayName,
+        avatar_url: row.avatarUrl,
+      })),
       recipientUserId
     );
   } catch (error) {
@@ -202,28 +189,37 @@ export async function getLatestEligibleActivityCreatedAt(): Promise<number | nul
       const { latestActivityAttentionMs } = await import(
         "../../lib/relationshipStatus"
       );
-      const { getViewerId } = await import("./follows");
+      const { readIncomingFollowRequests, newestCachedIncomingFollowMs } =
+        await import("../../lib/incomingFollowRequests");
+      const cached = readIncomingFollowRequests();
       let pendingFollowMs: number | null = null;
       let pendingReadFailed = false;
-      try {
-        const profileId = await getViewerId();
-        if (profileId && !signal.aborted) {
-          const pending = await supabase
-            .from("follows")
-            .select("created_at")
-            .eq("following_id", profileId)
-            .eq("status", "pending")
-            .order("created_at", { ascending: false })
-            .limit(1)
-            .maybeSingle();
-          if (pending.error) pendingReadFailed = true;
-          else if (pending.data?.created_at) {
-            const parsed = Date.parse(pending.data.created_at);
-            if (Number.isFinite(parsed)) pendingFollowMs = parsed;
-          }
-        }
-      } catch {
+      if (cached.phase === "ready" || cached.rows.length > 0) {
+        pendingFollowMs = newestCachedIncomingFollowMs();
+      } else if (cached.phase === "error") {
         pendingReadFailed = true;
+      } else {
+        try {
+          const { getViewerId } = await import("./follows");
+          const profileId = await getViewerId();
+          if (profileId && !signal.aborted) {
+            const pending = await supabase
+              .from("follows")
+              .select("created_at")
+              .eq("following_id", profileId)
+              .eq("status", "pending")
+              .order("created_at", { ascending: false })
+              .limit(1)
+              .maybeSingle();
+            if (pending.error) pendingReadFailed = true;
+            else if (pending.data?.created_at) {
+              const parsed = Date.parse(pending.data.created_at);
+              if (Number.isFinite(parsed)) pendingFollowMs = parsed;
+            }
+          }
+        } catch {
+          pendingReadFailed = true;
+        }
       }
       const attention = latestActivityAttentionMs(
         notificationAt,

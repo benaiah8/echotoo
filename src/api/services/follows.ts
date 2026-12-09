@@ -1693,6 +1693,47 @@ export async function follow(targetProfileId: string) {
   }
 }
 
+async function finishFollowResolutionNotice(
+  followerProfileId: string,
+  me: string,
+  status: "approved" | "declined"
+): Promise<void> {
+  try {
+    const [followerProfileRes, ownerProfileRes] = await Promise.all([
+      supabase.from("profiles").select("user_id").eq("id", followerProfileId).single(),
+      supabase.from("profiles").select("user_id").eq("id", me).single(),
+    ]);
+    const followerProfile = followerProfileRes.data;
+    const ownerProfile = ownerProfileRes.data;
+    if (followerProfile?.user_id && ownerProfile?.user_id) {
+      const { error: notificationError } = await supabase.rpc("create_notification", {
+        p_user_id: followerProfile.user_id,
+        p_actor_id: ownerProfile.user_id,
+        p_type: "follow",
+        p_entity_type: "post",
+        p_entity_id: me,
+        p_additional_data: {
+          follow_request_status: status,
+          follower_profile_id: followerProfileId,
+          following_profile_id: me,
+        },
+      });
+      if (notificationError) {
+        console.error("Error creating follow resolution notification:", notificationError);
+      }
+    }
+    if (status === "approved") {
+      await supabase.from("notification_settings").upsert({
+        user_id: followerProfileId,
+        target_user_id: me,
+        enabled: true,
+      });
+    }
+  } catch (notificationError) {
+    console.error("Follow resolution notice failed:", notificationError);
+  }
+}
+
 /**
  * Approve a pending follow request
  * Only the account owner can approve follow requests
@@ -1701,6 +1742,7 @@ export async function approveFollowRequest(
   followerProfileId: string
 ): Promise<{ error: any }> {
   console.log("=== APPROVE FOLLOW REQUEST START ===");
+  const capturedGeneration = getSessionGeneration();
 
   try {
     const me = await getViewerId();
@@ -1719,11 +1761,15 @@ export async function approveFollowRequest(
       .single();
 
     if (fetchError || !followRequest) {
-      console.error("Follow request not found or not pending:", fetchError);
-      return { error: { message: "Follow request not found" } };
+      const { noteIncomingFollowResolved } = await import(
+        "../../lib/incomingFollowRequests"
+      );
+      noteIncomingFollowResolved(followerProfileId);
+      return {
+        error: { message: "Follow request not found", code: "already_resolved" },
+      };
     }
 
-    // Update follow status from 'pending' to 'approved'
     const { error: updateError } = await supabase
       .from("follows")
       .update({ status: "approved" })
@@ -1735,8 +1781,6 @@ export async function approveFollowRequest(
       console.error("Error approving follow request:", updateError);
       return { error: updateError };
     }
-
-    console.log("Follow request approved successfully");
 
     // [OPTIMIZATION: Phase 2 - Cache] Update cache immediately when status changes
     // Why: Instant UI updates, prevents flickering, cache both sent and received statuses
@@ -1773,74 +1817,16 @@ export async function approveFollowRequest(
       setCachedFollowStatus(me, followerProfileId, cacheStatus);
     } catch (cacheError) {
       console.warn("Failed to update follow status cache:", cacheError);
-      // Don't fail the approval if cache update fails
     }
 
-    // [OPTIMIZATION: Phase 2 - Batch] Parallelize independent operations
-    // Why: Fetch both profiles simultaneously instead of sequentially
-    const [followerProfileRes, ownerProfileRes] = await Promise.all([
-      supabase
-        .from("profiles")
-        .select("user_id")
-        .eq("id", followerProfileId)
-        .single(),
-      supabase.from("profiles").select("user_id").eq("id", me).single(),
-    ]);
-
-    const followerProfile = followerProfileRes.data;
-    const ownerProfile = ownerProfileRes.data;
-
-    // Create approval notification for requester
-    if (followerProfile?.user_id && ownerProfile?.user_id) {
-      try {
-        // Use database function to bypass RLS (SECURITY DEFINER)
-        // Use entity_type: 'post' to match database constraint and existing trigger pattern
-        const { error: notificationError } = await supabase.rpc(
-          "create_notification",
-          {
-            p_user_id: followerProfile.user_id, // Requester (receives notification)
-            p_actor_id: ownerProfile.user_id, // Account owner (person who approved)
-            p_type: "follow",
-            p_entity_type: "post", // Use 'post' to match database constraint (matches existing trigger pattern)
-            p_entity_id: me, // Account owner's profile ID
-            p_additional_data: {
-              follow_request_status: "approved",
-              follower_profile_id: followerProfileId,
-              following_profile_id: me,
-            },
-          }
-        );
-
-        if (notificationError) {
-          console.error(
-            "Error creating approval notification:",
-            notificationError
-          );
-        } else {
-          console.log("Approval notification created");
-        }
-      } catch (notificationError) {
-        console.error(
-          "Exception creating approval notification:",
-          notificationError
-        );
-        // Don't fail the approval if notification creation fails
-      }
+    if (!sessionStillOwns(capturedGeneration)) {
+      return { error: { message: "SessionSuperseded" } };
     }
-
-    // Enable notifications for this user by default
-    try {
-      await supabase.from("notification_settings").upsert({
-        user_id: followerProfileId,
-        target_user_id: me,
-        enabled: true,
-      });
-      console.log("Notifications enabled for approved follower");
-    } catch (notificationError) {
-      console.error("Failed to enable notifications:", notificationError);
-      // Don't fail the approval if notification setup fails
-    }
-
+    const { noteIncomingFollowResolved } = await import(
+      "../../lib/incomingFollowRequests"
+    );
+    noteIncomingFollowResolved(followerProfileId);
+    void finishFollowResolutionNotice(followerProfileId, me, "approved");
     return { error: null };
   } catch (error) {
     console.error("Approve follow request exception:", error);
@@ -1858,6 +1844,7 @@ export async function declineFollowRequest(
   followerProfileId: string
 ): Promise<{ error: any }> {
   console.log("=== DECLINE FOLLOW REQUEST START ===");
+  const capturedGeneration = getSessionGeneration();
 
   try {
     const me = await getViewerId();
@@ -1876,8 +1863,13 @@ export async function declineFollowRequest(
       .single();
 
     if (fetchError || !followRequest) {
-      console.error("Follow request not found or not pending:", fetchError);
-      return { error: { message: "Follow request not found" } };
+      const { noteIncomingFollowResolved } = await import(
+        "../../lib/incomingFollowRequests"
+      );
+      noteIncomingFollowResolved(followerProfileId);
+      return {
+        error: { message: "Follow request not found", code: "already_resolved" },
+      };
     }
 
     // Update follow status from 'pending' to 'declined'
@@ -1917,65 +1909,16 @@ export async function declineFollowRequest(
       setCachedFollowStatus(me, followerProfileId, "none");
     } catch (cacheError) {
       console.warn("Failed to update follow status cache:", cacheError);
-      // Don't fail the decline if cache update fails
     }
 
-    // [OPTIMIZATION: Phase 2 - Batch] Parallelize independent operations
-    // Why: Fetch both profiles simultaneously instead of sequentially
-    const [followerProfileRes, ownerProfileRes] = await Promise.all([
-      supabase
-        .from("profiles")
-        .select("user_id")
-        .eq("id", followerProfileId)
-        .single(),
-      supabase.from("profiles").select("user_id").eq("id", me).single(),
-    ]);
-
-    const followerProfile = followerProfileRes.data;
-    const ownerProfile = ownerProfileRes.data;
-
-    if (followerProfile?.user_id && ownerProfile?.user_id) {
-      try {
-        // Use database function to bypass RLS (SECURITY DEFINER)
-        // Use entity_type: 'post' to match database constraint and existing trigger pattern
-        // Note: We can't set is_read via create_notification function, so we'll create it and then mark as read
-        const { error: notificationError } = await supabase.rpc(
-          "create_notification",
-          {
-            p_user_id: followerProfile.user_id, // Requester (receives notification)
-            p_actor_id: ownerProfile.user_id, // Account owner (person who declined)
-            p_type: "follow",
-            p_entity_type: "post", // Use 'post' to match database constraint (matches existing trigger pattern)
-            p_entity_id: me, // Account owner's profile ID
-            p_additional_data: {
-              follow_request_status: "declined",
-              follower_profile_id: followerProfileId,
-              following_profile_id: me,
-            },
-          }
-        );
-
-        if (notificationError) {
-          console.error(
-            "Error creating decline notification:",
-            notificationError
-          );
-        } else {
-          console.log("Decline notification created");
-          // Mark declined notifications as read (don't count as unread)
-          // We'll need to find the notification and mark it as read after creation
-          // Since we can't get the notification ID from create_notification return value easily,
-          // we'll mark it as read via a separate query (optional, non-critical)
-        }
-      } catch (notificationError) {
-        console.error(
-          "Exception creating decline notification:",
-          notificationError
-        );
-        // Don't fail the decline if notification creation fails
-      }
+    if (!sessionStillOwns(capturedGeneration)) {
+      return { error: { message: "SessionSuperseded" } };
     }
-
+    const { noteIncomingFollowResolved } = await import(
+      "../../lib/incomingFollowRequests"
+    );
+    noteIncomingFollowResolved(followerProfileId);
+    void finishFollowResolutionNotice(followerProfileId, me, "declined");
     return { error: null };
   } catch (error) {
     console.error("Decline follow request exception:", error);

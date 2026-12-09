@@ -36,11 +36,7 @@ import {
   PiUsers,
 } from "react-icons/pi";
 import { toast } from "react-hot-toast";
-import {
-  getBatchFollowStatuses,
-  getViewerId,
-  getViewerAuthUserId,
-} from "../../api/services/follows";
+import { getViewerAuthUserId } from "../../api/services/follows";
 import { getBatchInvitesByIds } from "../../api/services/invites";
 import { setCachedInviteData } from "../../lib/inviteDataCache";
 import { setCachedInviteStatus } from "../../lib/inviteStatusCache";
@@ -492,81 +488,12 @@ const NotificationList = forwardRef<NotificationListHandle, Props>(
       data = sortInviteNotificationsByLatestActivity(data);
       }
 
-      // [OPTIMIZATION] Batch load follow statuses BEFORE setting notifications
-      // so rows get initialFollowStatus on first render, avoiding per-row getFollowStatus
-      const followRequestNotifications = data.filter(
-        (n) =>
-          n.type === "follow" &&
-          n.additional_data?.follow_request_status &&
-          n.additional_data?.follower_profile_id &&
-          n.additional_data?.following_profile_id
-      );
-
-      let statusMap: Record<
+      // Incoming follow actions live on Messages → Requests.
+      // Activity history uses the notification payload and does not wait on follow status.
+      const statusMap: Record<
         string,
         "none" | "pending" | "following" | "friends"
       > = {};
-
-      if (followRequestNotifications.length > 0) {
-        try {
-          const viewerProfileId = await getViewerId();
-          if (viewerProfileId) {
-            const profileIdsToCheck = new Set<string>();
-            followRequestNotifications.forEach((notification) => {
-              const followerProfileId =
-                notification.additional_data?.follower_profile_id;
-              const followingProfileId =
-                notification.additional_data?.following_profile_id;
-
-              if (followerProfileId && followingProfileId) {
-                if (viewerProfileId === followingProfileId) {
-                  profileIdsToCheck.add(followerProfileId);
-                } else if (viewerProfileId === followerProfileId) {
-                  profileIdsToCheck.add(followingProfileId);
-                }
-              }
-            });
-
-            if (profileIdsToCheck.size > 0) {
-              const followStatuses = await getBatchFollowStatuses(
-                viewerProfileId,
-                Array.from(profileIdsToCheck)
-              );
-
-              followRequestNotifications.forEach((notification) => {
-                const followerProfileId =
-                  notification.additional_data?.follower_profile_id;
-                const followingProfileId =
-                  notification.additional_data?.following_profile_id;
-
-                if (followerProfileId && followingProfileId) {
-                  let status:
-                    | "none"
-                    | "pending"
-                    | "following"
-                    | "friends"
-                    | undefined;
-
-                  if (viewerProfileId === followingProfileId) {
-                    status = followStatuses[followerProfileId];
-                  } else if (viewerProfileId === followerProfileId) {
-                    status = followStatuses[followingProfileId];
-                  }
-
-                  if (status) {
-                    statusMap[notification.id] = status;
-                  }
-                }
-              });
-            }
-          }
-        } catch (error) {
-          console.warn(
-            "[NotificationList] Failed to batch load follow statuses:",
-            error
-          );
-        }
-      }
 
       const pageHasMore = activityPageHasMore(data, NOTIFICATION_PAGE_SIZE);
 
