@@ -159,7 +159,17 @@ export async function filterPostsByPrivacy<T extends PostWithAuthor>(
   const followStatuses = await getBatchFollowStatuses(
     viewerProfileId,
     Array.from(privateAuthorIds)
-  );
+  ).catch((error) => {
+    console.error("Follow status batch failed; hiding private posts", error);
+    return null;
+  });
+
+  if (!followStatuses) {
+    return posts.filter((post) => {
+      const authorId = getAuthorId(post);
+      return !authorId || !privateAuthorIds.has(authorId);
+    });
+  }
 
   // Filter posts
   return posts.filter((post) => {

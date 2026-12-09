@@ -1211,16 +1211,19 @@ export async function isFollowing(
 
 export async function getFollowStatus(
   viewerProfileId: string,
-  targetProfileId: string
+  targetProfileId: string,
+  options?: { revalidate?: boolean }
 ): Promise<"none" | "pending" | "following" | "friends"> {
-  // [OPTIMIZATION] Check cache first (fast, synchronous path)
-  // This prevents duplicate sequential requests (e.g., multiple components checking same status)
-  const { getCachedFollowStatus, setCachedFollowStatus } = await import(
-    "../../lib/followStatusCache"
+  const { getCachedFollowStatus, setCachedFollowStatus, followStatusRevision } =
+    await import("../../lib/followStatusCache");
+  const { projectViewerRelationship } = await import(
+    "../../lib/relationshipStatus"
   );
-  const cachedStatus = getCachedFollowStatus(viewerProfileId, targetProfileId);
-  if (cachedStatus !== null) {
-    return cachedStatus;
+  if (!options?.revalidate) {
+    const cachedStatus = getCachedFollowStatus(viewerProfileId, targetProfileId);
+    if (cachedStatus !== null) {
+      return cachedStatus;
+    }
   }
 
   // [OPTIMIZATION: Phase 3 - Dedupe] Prevent duplicate follow status checks for same user
@@ -1229,6 +1232,10 @@ export async function getFollowStatus(
   const dedupeKey = `follow_status_${viewerProfileId}_${targetProfileId}`;
 
   const capturedGeneration = getSessionGeneration();
+  const observedRevision = followStatusRevision(
+    viewerProfileId,
+    targetProfileId
+  );
   const result = await requestManager.execute(
     dedupeKey,
     async (signal) => {
@@ -1238,7 +1245,10 @@ export async function getFollowStatus(
         viewerProfileId,
         targetProfileId
       );
-      if (cachedStatusAgain !== null) {
+      if (
+        !options?.revalidate &&
+        cachedStatusAgain !== null
+      ) {
         return cachedStatusAgain;
       }
 
@@ -1267,26 +1277,28 @@ export async function getFollowStatus(
 
       const userFollowing = followingRes.data;
       const targetFollowing = followedByRes.data;
-
-      let finalStatus: "none" | "pending" | "following" | "friends" = "none";
-
-      if (userFollowing) {
-        if (userFollowing.status === "pending") {
-          finalStatus = "pending";
-        } else if (userFollowing.status === "approved") {
-          if (targetFollowing && targetFollowing.status === "approved") {
-            finalStatus = "friends";
-          } else {
-            finalStatus = "following";
-          }
-        }
-      }
+      const finalStatus = projectViewerRelationship(
+        userFollowing?.status,
+        targetFollowing?.status === "approved"
+      );
+      const displayStatus = finalStatus === "declined" ? "none" : finalStatus;
 
       if (!sessionStillOwns(capturedGeneration)) {
         throw new Error(SESSION_SUPERSEDED_ERROR);
       }
-      setCachedFollowStatus(viewerProfileId, targetProfileId, finalStatus);
-      return finalStatus;
+      const wrote = setCachedFollowStatus(
+        viewerProfileId,
+        targetProfileId,
+        displayStatus,
+        observedRevision
+      );
+      if (!wrote) {
+        return (
+          getCachedFollowStatus(viewerProfileId, targetProfileId) ??
+          displayStatus
+        );
+      }
+      return displayStatus;
     },
     "high"
   );
@@ -1384,12 +1396,13 @@ export async function getBatchFollowStatuses(
     return statusMap;
   } catch (error) {
     console.error("Error getting batch follow statuses:", error);
-    return {};
+    throw error;
   }
 }
 
 export async function follow(targetProfileId: string) {
   console.log("=== FOLLOW API CALL START ===");
+  const capturedGeneration = getSessionGeneration();
 
   try {
     // Step 1: Get the current user's profile ID
@@ -1491,8 +1504,28 @@ export async function follow(targetProfileId: string) {
         followError.code === "23505" ||
         followError.message.includes("duplicate key")
       ) {
-        console.log("User is already following - treating as success");
-        return { error: null };
+        const { data: existing, error: existingError } = await supabase
+          .from("follows")
+          .select("status")
+          .eq("follower_id", me)
+          .eq("following_id", targetProfileId)
+          .maybeSingle();
+        if (existingError) return { error: existingError };
+        const { outcomeForExistingFollow } = await import(
+          "../../lib/relationshipStatus"
+        );
+        const outcome = outcomeForExistingFollow(existing?.status ?? null);
+        if (!outcome.error && outcome.status && sessionStillOwns(capturedGeneration)) {
+          const { setCachedFollowStatus } = await import(
+            "../../lib/followStatusCache"
+          );
+          const cacheStatus =
+            outcome.status === "approved" ? "following" : "pending";
+          if (outcome.status !== "declined") {
+            setCachedFollowStatus(me, targetProfileId, cacheStatus);
+          }
+        }
+        return outcome;
       }
 
       return { error: followError };
@@ -1609,7 +1642,9 @@ export async function follow(targetProfileId: string) {
       const { setCachedFollowStatus } = await import(
         "../../lib/followStatusCache"
       );
-      // Map followStatus to cache status
+      if (!sessionStillOwns(capturedGeneration)) {
+        return { error: { message: "SessionSuperseded" } };
+      }
       const cacheStatus: "pending" | "following" =
         followStatus === "pending" ? "pending" : "following";
       setCachedFollowStatus(me, targetProfileId, cacheStatus);

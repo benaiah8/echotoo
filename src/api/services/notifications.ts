@@ -12,6 +12,7 @@ import {
   clearCachedNotificationCount,
 } from "../../lib/notificationCountCache";
 import { ACTIVITIES_EXCLUDE_OBSOLETE_GOING_RSVP_OR } from "../../lib/activitiesNotificationEligibility";
+import { mergeIncomingFollowRequests } from "../../lib/relationshipStatus";
 
 // [OPTIMIZATION: StrictMode] Short TTL response cache to prevent duplicate requests
 // when React 18 StrictMode remounts (mount→unmount→mount). RequestManager only
@@ -21,6 +22,49 @@ const notificationsResponseCache = new Map<
   { ts: number; data: NotificationWithActor[] }
 >();
 const NOTIFICATIONS_TTL_MS = 4000;
+
+async function attachIncomingFollowRequests(
+  notifications: NotificationWithActor[],
+  recipientUserId: string
+): Promise<NotificationWithActor[]> {
+  try {
+    const { getViewerId } = await import("./follows");
+    const profileId = await getViewerId();
+    if (!profileId) return notifications;
+    const { data, error } = await supabase
+      .from("follows")
+      .select("follower_id, following_id, created_at")
+      .eq("following_id", profileId)
+      .eq("status", "pending");
+    if (error || !data || data.length === 0) return notifications;
+    const followerIds = data.map((row) => row.follower_id);
+    const { data: profiles, error: profileError } = await supabase
+      .from("profiles")
+      .select("id, user_id, username, display_name, avatar_url")
+      .in("id", followerIds);
+    if (profileError) return notifications;
+    const byId = new Map((profiles ?? []).map((profile) => [profile.id, profile]));
+    return mergeIncomingFollowRequests(
+      notifications,
+      data.map((row) => {
+        const profile = byId.get(row.follower_id);
+        return {
+          follower_id: row.follower_id,
+          following_id: row.following_id,
+          created_at: row.created_at,
+          follower_user_id: profile?.user_id ?? null,
+          username: profile?.username ?? null,
+          display_name: profile?.display_name ?? null,
+          avatar_url: profile?.avatar_url ?? null,
+        };
+      }),
+      recipientUserId
+    );
+  } catch (error) {
+    console.warn("[notifications] incoming follow requests unavailable:", error);
+    return notifications;
+  }
+}
 
 export type NotificationBadgeData = {
   total: number;
@@ -284,6 +328,9 @@ export async function getNotifications(
           : null,
       }));
 
+      if (offset === 0 && tg !== "invite") {
+        return await attachIncomingFollowRequests(finalResult, userId);
+      }
       return finalResult;
     },
     "high" // High priority - needed by NotificationList on mount

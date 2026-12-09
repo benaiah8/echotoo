@@ -38,6 +38,7 @@ export type FollowStatus = "none" | "pending" | "following" | "friends";
 
 interface FollowStatusCacheEntry {
   status: FollowStatus;
+  revision?: number;
 }
 
 interface FollowStatusCache {
@@ -47,6 +48,25 @@ interface FollowStatusCache {
 // Generate cache key from viewer and target profile IDs
 function getCacheKey(viewerId: string, targetProfileId: string): string {
   return `${viewerId}-${targetProfileId}`;
+}
+
+const revisions = new Map<string, number>();
+
+export function followStatusRevision(
+  viewerId: string,
+  targetProfileId: string
+): number {
+  if (!viewerId || !targetProfileId) return 0;
+  return revisions.get(getCacheKey(viewerId, targetProfileId)) ?? 0;
+}
+
+export function __resetFollowStatusCacheForTests(): void {
+  revisions.clear();
+  try {
+    localStorage.removeItem(FOLLOW_STATUS_CACHE_KEY);
+  } catch {
+    /* ignore */
+  }
 }
 
 // Get cached follow status
@@ -69,6 +89,10 @@ export function getCachedFollowStatus(
     const entry = cache[key];
 
     if (!entry) return null;
+    if (typeof entry.revision === "number") {
+      const known = revisions.get(key) ?? 0;
+      if (entry.revision >= known) revisions.set(key, entry.revision);
+    }
 
     return entry.status;
   } catch (error) {
@@ -83,16 +107,27 @@ export function getCachedFollowStatus(
 export function setCachedFollowStatus(
   viewerId: string,
   targetProfileId: string,
-  status: FollowStatus
-): void {
+  status: FollowStatus,
+  observedRevision?: number
+): boolean {
   try {
-    if (!viewerId || !targetProfileId) return;
+    if (!viewerId || !targetProfileId) return false;
+
+    const key = getCacheKey(viewerId, targetProfileId);
+    const current = revisions.get(key) ?? 0;
+    let storedRevision = current;
+    if (observedRevision === undefined) {
+      storedRevision = current + 1;
+    } else if (observedRevision !== current) {
+      return false;
+    }
+    revisions.set(key, storedRevision);
 
     const storage = getStorage();
-    const key = getCacheKey(viewerId, targetProfileId);
     const storageKey = `${STORAGE_PREFIX}${key}`;
     const entry: FollowStatusCacheEntry = {
       status,
+      revision: storedRevision,
     };
     // No expiration - cache is cleared only when follow relationship changes
     // Use a very long TTL (1 year) since cache is manually invalidated
@@ -109,8 +144,10 @@ export function setCachedFollowStatus(
     const cache = getFromLocalStorageLegacy<FollowStatusCache>(FOLLOW_STATUS_CACHE_KEY) || {};
     cache[key] = entry;
     setToLocalStorageLegacy(FOLLOW_STATUS_CACHE_KEY, cache);
+    return true;
   } catch (error) {
     console.error("Error setting follow status cache:", error);
+    return false;
   }
 }
 
@@ -146,7 +183,10 @@ export function clearCachedFollowStatus(profileId: string): void {
     }
 
     // [PHASE 1.2] Clear from legacy localStorage
-    keysToDelete.forEach((key) => delete cache[key]);
+    keysToDelete.forEach((key) => {
+      delete cache[key];
+      revisions.delete(key);
+    });
     if (keysToDelete.length > 0) {
       setToLocalStorageLegacy(FOLLOW_STATUS_CACHE_KEY, cache);
     }

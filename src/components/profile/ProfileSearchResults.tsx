@@ -13,6 +13,7 @@ import {
 } from "../../api/services/follows";
 import {
   setCachedFollowStatus,
+  followStatusRevision,
 } from "../../lib/followStatusCache";
 
 type ResultRowVariant = "card" | "plain";
@@ -187,6 +188,12 @@ export default function ProfileSearchResults({
         const currentViewerId = await getViewerId();
         if (!currentViewerId || !mounted()) return;
         const profileIds = r.map((profile) => profile.id);
+        const seen = new Map(
+          profileIds.map((profileId) => [
+            profileId,
+            followStatusRevision(currentViewerId, profileId),
+          ])
+        );
         const followStatuses = await getBatchFollowStatuses(
           currentViewerId,
           profileIds
@@ -195,7 +202,12 @@ export default function ProfileSearchResults({
           setBatchedFollowStatuses((prev) => ({ ...prev, ...followStatuses }));
         }
         Object.entries(followStatuses).forEach(([profileId, status]) => {
-          setCachedFollowStatus(currentViewerId, profileId, status);
+          setCachedFollowStatus(
+            currentViewerId,
+            profileId,
+            status,
+            seen.get(profileId) ?? 0
+          );
         });
       } catch (error) {
         console.warn("Failed to batch load follow statuses:", error);

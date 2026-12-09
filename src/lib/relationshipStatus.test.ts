@@ -1,0 +1,137 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  __resetFollowStatusCacheForTests,
+  followStatusRevision,
+  getCachedFollowStatus,
+  setCachedFollowStatus,
+} from "./followStatusCache";
+import {
+  mergeIncomingFollowRequests,
+  outcomeForExistingFollow,
+  projectViewerRelationship,
+} from "./relationshipStatus";
+
+describe("relationship status", () => {
+  const memory = new Map<string, string>();
+
+  beforeEach(() => {
+    memory.clear();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => memory.get(key) ?? null,
+      setItem: (key: string, value: string) => memory.set(key, value),
+      removeItem: (key: string) => memory.delete(key),
+    });
+    __resetFollowStatusCacheForTests();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("projects the follows row, including pending and declined", () => {
+    expect(projectViewerRelationship("pending", false)).toBe("pending");
+    expect(projectViewerRelationship("approved", false)).toBe("following");
+    expect(projectViewerRelationship("approved", true)).toBe("friends");
+    expect(projectViewerRelationship("declined", false)).toBe("declined");
+    expect(projectViewerRelationship(null, false)).toBe("none");
+  });
+
+  it("does not treat a duplicate insert as a new pending or approved request", () => {
+    expect(outcomeForExistingFollow("pending").status).toBe("pending");
+    expect(outcomeForExistingFollow("approved").error).toBeNull();
+    const declined = outcomeForExistingFollow("declined");
+    expect(declined.error?.code).toBe("relationship_declined");
+    expect(outcomeForExistingFollow(null).error?.code).toBe(
+      "relationship_unconfirmed"
+    );
+  });
+
+  it("does not let an older none replace a newer pending status", () => {
+    expect(setCachedFollowStatus("viewer", "target", "none")).toBe(true);
+    const seen = followStatusRevision("viewer", "target");
+    expect(setCachedFollowStatus("viewer", "target", "pending")).toBe(true);
+    expect(
+      setCachedFollowStatus("viewer", "target", "none", seen)
+    ).toBe(false);
+    expect(getCachedFollowStatus("viewer", "target")).toBe("pending");
+  });
+
+  it("keeps an incoming request when notification creation did not", () => {
+    const merged = mergeIncomingFollowRequests(
+      [
+        {
+          id: "note-1",
+          user_id: "recipient-user",
+          actor_id: "other",
+          type: "like",
+          entity_type: "post",
+          entity_id: "post-1",
+          additional_data: {},
+          is_read: false,
+          created_at: "2026-01-01T00:00:00.000Z",
+          actor: null,
+        },
+      ],
+      [
+        {
+          follower_id: "follower-profile",
+          following_id: "recipient-profile",
+          created_at: "2026-01-02T00:00:00.000Z",
+          follower_user_id: "follower-user",
+          username: "ada",
+          display_name: "Ada",
+          avatar_url: null,
+        },
+      ],
+      "recipient-user"
+    );
+    expect(
+      (merged[0].additional_data as { relationship_backed?: boolean })
+        .relationship_backed
+    ).toBe(true);
+    expect(
+      (merged[0].additional_data as { follow_request_status?: string })
+        .follow_request_status
+    ).toBe("pending");
+    expect(merged).toHaveLength(2);
+    const again = mergeIncomingFollowRequests(merged, [
+      {
+        follower_id: "follower-profile",
+        following_id: "recipient-profile",
+        created_at: "2026-01-02T00:00:00.000Z",
+        follower_user_id: "follower-user",
+        username: "ada",
+        display_name: "Ada",
+        avatar_url: null,
+      },
+    ], "recipient-user");
+    expect(
+      again.filter(
+        (row) =>
+          (row.additional_data as { follower_profile_id?: string })
+            .follower_profile_id === "follower-profile"
+      )
+    ).toHaveLength(1);
+  });
+
+  it("records the source boundaries for batch failure and duplicate follows", () => {
+    const follows = readFileSync(
+      join(process.cwd(), "src/api/services/follows.ts"),
+      "utf8"
+    );
+    const batch = follows.slice(
+      follows.indexOf("export async function getBatchFollowStatuses"),
+      follows.indexOf("export async function follow")
+    );
+    expect(batch).toContain("throw error");
+    expect(batch).not.toContain("return {};\n  }");
+    const duplicate = follows.slice(
+      follows.indexOf('followError.code === "23505"'),
+      follows.indexOf("return { error: followError }")
+    );
+    expect(duplicate).toContain("outcomeForExistingFollow");
+    expect(duplicate).not.toContain("treating as success");
+  });
+});

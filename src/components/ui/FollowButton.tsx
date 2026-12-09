@@ -9,8 +9,7 @@ import { supabase } from "../../lib/supabaseClient";
 import {
   getCachedFollowStatus,
   setCachedFollowStatus,
-  clearCachedFollowStatus,
-} from "../../lib/followCache";
+} from "../../lib/followStatusCache";
 import toast from "react-hot-toast";
 import { PiLock } from "react-icons/pi";
 import { recordSignal } from "../../lib/feedPersonalization";
@@ -158,17 +157,12 @@ export default function FollowButton({
           setFollowStatus(cachedStatus);
           setInitializing(false);
           // Still verify in background, but show cached status immediately
-          getFollowStatus(me, targetProfileId)
+          getFollowStatus(me, targetProfileId, { revalidate: true })
             .then((actualStatus) => {
               if (!cancelled && actualStatus !== cachedStatus) {
                 setFollowStatus(actualStatus);
-                // Only cache non-pending statuses
-                if (actualStatus !== "pending" && me) {
-                  setCachedFollowStatus(
-                    me,
-                    targetProfileId,
-                    actualStatus as "none" | "following" | "friends" | "self"
-                  );
+                if (me) {
+                  setCachedFollowStatus(me, targetProfileId, actualStatus);
                 }
               }
             })
@@ -180,12 +174,8 @@ export default function FollowButton({
 
         // No cache - fetch actual status
         const status = await getFollowStatus(me, targetProfileId);
-        if (me && status !== "pending") {
-          setCachedFollowStatus(
-            me,
-            targetProfileId,
-            status as "none" | "following" | "friends" | "self"
-          );
+        if (me) {
+          setCachedFollowStatus(me, targetProfileId, status);
         }
 
         if (!cancelled) {
@@ -223,23 +213,13 @@ export default function FollowButton({
         detailStatus !== "self"
       ) {
         setFollowStatus(detailStatus);
-        if (detailStatus !== "pending" && viewerId) {
-          setCachedFollowStatus(
-            viewerId,
-            targetId,
-            detailStatus as "none" | "following" | "friends" | "self"
-          );
+        if (viewerId && detailStatus !== "self") {
+          setCachedFollowStatus(viewerId, targetId, detailStatus);
         }
       } else if (viewerId) {
-        getFollowStatus(viewerId, targetId).then((status) => {
+        getFollowStatus(viewerId, targetId, { revalidate: true }).then((status) => {
           setFollowStatus(status);
-          if (status !== "pending") {
-            setCachedFollowStatus(
-              viewerId,
-              targetId,
-              status as "none" | "following" | "friends" | "self"
-            );
-          }
+          setCachedFollowStatus(viewerId, targetId, status);
         });
       }
     };
@@ -443,19 +423,18 @@ export default function FollowButton({
             } else if (apiStatus === "self") {
               actualStatus = "self";
             } else {
-              // Fallback: default to "following" if status not provided
-              actualStatus = "following";
+              actualStatus = null;
             }
           }
 
           // Update cache and UI immediately with actual status
           if (actualStatus) {
             // Only cache non-pending and non-self statuses
-            if (actualStatus !== "pending" && actualStatus !== "self") {
+            if (actualStatus && actualStatus !== "self") {
               setCachedFollowStatus(
                 currentViewerId,
                 targetProfileId,
-                actualStatus as "none" | "following" | "friends" | "self"
+                actualStatus
               );
             }
             setFollowStatus(actualStatus);
@@ -474,20 +453,17 @@ export default function FollowButton({
 
           // Verify actual status in background (non-blocking) to check for mutual follows
           if (actualStatus) {
-            getFollowStatus(currentViewerId, targetProfileId)
+            getFollowStatus(currentViewerId, targetProfileId, {
+              revalidate: true,
+            })
               .then((verifiedStatus) => {
-                // Only update if different (e.g., if it's mutual and should be "friends")
                 if (verifiedStatus !== actualStatus) {
                   setFollowStatus(verifiedStatus);
-                  if (verifiedStatus !== "pending" && viewerId) {
+                  if (viewerId) {
                     setCachedFollowStatus(
                       viewerId,
                       targetProfileId,
-                      verifiedStatus as
-                        | "none"
-                        | "following"
-                        | "friends"
-                        | "self"
+                      verifiedStatus
                     );
                   }
                   const verifiedIsFollowing =
