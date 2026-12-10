@@ -20,14 +20,11 @@ export async function enrichFeedItemsWithCounts(
   if (postIds.length === 0) return items;
 
   const [likeCounts, commentCounts] = await Promise.all([
-    fetchLikeCounts(postIds),
+    fetchCanonicalLikeCounts(postIds),
     getCommentCounts(postIds),
   ]);
 
-  const likeMap = new Map(postIds.map((id) => [id, 0]));
-  likeCounts.forEach((row) => {
-    likeMap.set(row.post_id, (likeMap.get(row.post_id) ?? 0) + 1);
-  });
+  const likeMap = new Map(likeCounts.map((row) => [row.id, row.like_count]));
 
   const commentMap = new Map(commentCounts.map((c) => [c.post_id, c.count]));
 
@@ -43,17 +40,20 @@ export async function enrichFeedItemsWithCounts(
   });
 }
 
-async function fetchLikeCounts(
+async function fetchCanonicalLikeCounts(
   postIds: string[]
-): Promise<{ post_id: string }[]> {
+): Promise<{ id: string; like_count: number }[]> {
   const { data, error } = await supabase
-    .from("post_likes")
-    .select("post_id")
-    .in("post_id", postIds);
+    .from("posts")
+    .select("id, like_count")
+    .in("id", postIds);
 
   if (error) {
     console.error("[postCountsEnrichment] Like counts error:", error);
     return [];
   }
-  return data ?? [];
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    like_count: typeof row.like_count === "number" ? row.like_count : 0,
+  }));
 }

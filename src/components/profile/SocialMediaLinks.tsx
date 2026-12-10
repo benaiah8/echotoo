@@ -1,8 +1,12 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Profile } from "../../contexts/ProfileContext";
 import { openExternalUrl } from "../../lib/openExternalUrl";
 import { resolveSocialProfileUrl, type SocialPlatform } from "../../lib/socialLinks";
 import { PROFILE_OVERVIEW_SOCIAL_LINKS_CLASS } from "../../lib/profileOverviewPresentation";
+import {
+  readProfileSocialLinks,
+  type ProfileSocialLinks,
+} from "../../api/services/follows";
 
 interface SocialMediaLinksProps {
   profile: Profile | null;
@@ -18,43 +22,59 @@ const SocialMediaLinks: React.FC<SocialMediaLinksProps> = ({
   showSocialMedia = true, // Default to true for backward compatibility
   showDividers = true,
 }) => {
-  // Determine if social media should be shown
-  // Show if: explicitly set to false (don't show), OR
-  //         account is public OR (private AND social_media_public is true)
-  const shouldShow = showSocialMedia && profile && (
-    !profile.is_private || profile.social_media_public
-  );
+  const [resolved, setResolved] = useState<ProfileSocialLinks | null>(null);
 
-  // If explicitly hidden or no profile, don't render
-  if (!showSocialMedia || !profile || !shouldShow) {
+  useEffect(() => {
+    if (!profile?.id || !showSocialMedia) {
+      setResolved(null);
+      return;
+    }
+    let cancel = false;
+    void readProfileSocialLinks(profile).then((links) => {
+      if (!cancel) setResolved(links);
+    });
+    return () => {
+      cancel = true;
+    };
+  }, [
+    profile?.id,
+    profile?.is_private,
+    profile?.social_media_public,
+    profile?.instagram_url,
+    profile?.tiktok_url,
+    profile?.telegram_url,
+    showSocialMedia,
+  ]);
+
+  if (!showSocialMedia || !profile) {
     return null;
   }
   const socialLinks = [
     {
       platform: "Instagram" as const,
       key: "instagram" as SocialPlatform,
-      url: profile?.instagram_url,
+      url: resolved?.instagram_url,
       icon: "/instagram-icon.svg",
       color: "border border-[var(--text)]",
     },
     {
       platform: "TikTok" as const,
       key: "tiktok" as SocialPlatform,
-      url: profile?.tiktok_url,
+      url: resolved?.tiktok_url,
       icon: "/Tiktok-icon.svg",
       color: "border border-[var(--text)]",
     },
     {
       platform: "Telegram" as const,
       key: "telegram" as SocialPlatform,
-      url: profile?.telegram_url,
+      url: resolved?.telegram_url,
       icon: "/Telegram-icon.svg",
       color: "border border-[var(--text)]",
     },
   ].filter((link) => link.url); // Only show links that have URLs
 
   // Show skeleton loading
-  if (loading) {
+  if (loading || (showSocialMedia && profile && resolved === null)) {
     return (
       <div className={PROFILE_OVERVIEW_SOCIAL_LINKS_CLASS}>
         {showDividers ? (

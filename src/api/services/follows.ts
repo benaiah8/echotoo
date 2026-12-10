@@ -90,7 +90,51 @@ type ProfileResult = {
   user_number?: number | null;
   onboarding_completed?: boolean | null;
   onboarding_step?: number | null;
+  profile_place_id?: number | null;
+  profile_city?: string | null;
+  profile_country_code?: string | null;
 } | null;
+
+const PROFILE_CITY_COLUMNS = "profile_place_id, profile_city, profile_country_code";
+let profileCityColumnsAvailable: boolean | null = null;
+
+function profileSelect(base: string): string {
+  return profileCityColumnsAvailable === false
+    ? base
+    : `${base}, ${PROFILE_CITY_COLUMNS}`;
+}
+
+function profileCityColumnMissing(error: { message?: string } | null | undefined): boolean {
+  return Boolean(
+    error &&
+      /profile_city|profile_place_id|profile_country_code/.test(error.message ?? "")
+  );
+}
+
+type ProfileRow = {
+  id: string;
+  user_id: string;
+  username: string | null;
+  display_name: string | null;
+  avatar_url: string | null;
+  profile_photos?: string[] | null;
+  echo_preset?: string | null;
+  bio: string | null;
+  xp: number | null;
+  member_no: number | null;
+  instagram_url: string | null;
+  tiktok_url: string | null;
+  telegram_url: string | null;
+  is_private?: boolean | null;
+  social_media_public?: boolean | null;
+  p2p_discover_enabled?: boolean | null;
+  user_number?: number | null;
+  onboarding_completed?: boolean | null;
+  onboarding_step?: number | null;
+  profile_place_id?: number | null;
+  profile_city?: string | null;
+  profile_country_code?: string | null;
+};
 
 function mapProfileRow(row: {
   id: string;
@@ -112,6 +156,9 @@ function mapProfileRow(row: {
   user_number?: number | null;
   onboarding_completed?: boolean | null;
   onboarding_step?: number | null;
+  profile_place_id?: number | null;
+  profile_city?: string | null;
+  profile_country_code?: string | null;
 }): NonNullable<ProfileResult> {
   return {
     id: row.id,
@@ -133,39 +180,129 @@ function mapProfileRow(row: {
     user_number: row.user_number,
     onboarding_completed: row.onboarding_completed,
     onboarding_step: row.onboarding_step,
+    profile_place_id: row.profile_place_id ?? null,
+    profile_city: row.profile_city ?? null,
+    profile_country_code: row.profile_country_code ?? null,
   };
 }
 
+/** Thrown when a block check did not succeed. Callers must not treat this as not blocked. */
+export const BLOCK_STATUS_UNRESOLVED = "BlockStatusUnresolved";
+
+function missingRpc(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  return error.code === "PGRST202" || /could not find the function/i.test(error.message ?? "");
+}
+
+function unresolvedBlockStatus(): Error {
+  return new Error(BLOCK_STATUS_UNRESOLVED);
+}
+
 /**
- * Hide other user's profile when a block exists and the viewer did NOT initiate it.
- * If the viewer is the blocker, profile still loads so they can unblock from the UI.
+ * True only when the other person has blocked the signed-in viewer.
+ * A failed check throws. It does not mean the profile is visible.
+ * The viewer who created the block can still open the profile.
  */
 export async function profileHiddenByUserBlocksForSession(
   targetAuthUserId: string
 ): Promise<boolean> {
   if (!targetAuthUserId) return false;
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-  const vid = session?.user?.id;
+  const captured = getSessionGeneration();
+  const vid = await getViewerAuthUserId();
+  if (!sessionStillOwns(captured)) {
+    throw new Error(SESSION_SUPERSEDED_ERROR);
+  }
   if (!vid || vid === targetAuthUserId) return false;
-  const { data: pair, error } = await supabase.rpc("users_are_blocked_pair", {
+
+  const bound = await supabase.rpc("viewer_block_status", {
+    p_target: targetAuthUserId,
+  });
+  if (!sessionStillOwns(captured)) {
+    throw new Error(SESSION_SUPERSEDED_ERROR);
+  }
+  if (!bound.error) {
+    if (bound.data === "hidden") return true;
+    if (bound.data === "visible") return false;
+    throw unresolvedBlockStatus();
+  }
+  if (!missingRpc(bound.error)) {
+    throw unresolvedBlockStatus();
+  }
+
+  const pair = await supabase.rpc("users_are_blocked_pair", {
     p_a: vid,
     p_b: targetAuthUserId,
   });
-  if (error) {
-    console.warn("[follows] users_are_blocked_pair:", error.message);
-    return false;
+  if (pair.error) {
+    throw unresolvedBlockStatus();
   }
-  if (!pair) return false;
-  const { data: myBlockRow } = await supabase
+  if (!sessionStillOwns(captured)) {
+    throw new Error(SESSION_SUPERSEDED_ERROR);
+  }
+  if (!pair.data) return false;
+  const { data: myBlockRow, error: blockError } = await supabase
     .from("user_blocks")
     .select("id")
     .eq("blocker_user_id", vid)
     .eq("blocked_user_id", targetAuthUserId)
     .maybeSingle();
+  if (blockError) {
+    throw unresolvedBlockStatus();
+  }
   if (myBlockRow?.id) return false;
   return true;
+}
+
+export type ProfileSocialLinkFields = {
+  id: string;
+  is_private?: boolean | null;
+  social_media_public?: boolean | null;
+  instagram_url?: string | null;
+  tiktok_url?: string | null;
+  telegram_url?: string | null;
+};
+
+export type ProfileSocialLinks = {
+  instagram_url: string | null;
+  tiktok_url: string | null;
+  telegram_url: string | null;
+};
+
+/** Matches SocialMediaLinks: public profiles show links; private profiles only when the flag is set. */
+export function clientVisibleSocialLinks(
+  profile: ProfileSocialLinkFields
+): ProfileSocialLinks {
+  const allowed = !profile.is_private || profile.social_media_public === true;
+  if (!allowed) {
+    return { instagram_url: null, tiktok_url: null, telegram_url: null };
+  }
+  return {
+    instagram_url: profile.instagram_url ?? null,
+    tiktok_url: profile.tiktok_url ?? null,
+    telegram_url: profile.telegram_url ?? null,
+  };
+}
+
+/**
+ * Prefer the viewer-bound projection. A missing function keeps the current
+ * client rule. Any other failure hides the links instead of using raw columns.
+ */
+export async function readProfileSocialLinks(
+  profile: ProfileSocialLinkFields
+): Promise<ProfileSocialLinks> {
+  const { data, error } = await supabase.rpc("profile_social_links", {
+    p_profile_id: profile.id,
+  });
+  if (!error && data && typeof data === "object") {
+    const row = data as ProfileSocialLinks;
+    return {
+      instagram_url: row.instagram_url ?? null,
+      tiktok_url: row.tiktok_url ?? null,
+      telegram_url: row.telegram_url ?? null,
+    };
+  }
+  if (missingRpc(error)) return clientVisibleSocialLinks(profile);
+  return { instagram_url: null, tiktok_url: null, telegram_url: null };
 }
 
 const profileByUserIdDedupe = new Map<
@@ -765,12 +902,27 @@ async function fetchProfileByUserIdFromNetwork(
           data: { session },
         } = await supabase.auth.getSession();
         const isSelf = session?.user?.id === userId;
-        const { data: profile, error: profileError } = await supabase
+        const firstProfile = await supabase
           .from("profiles")
-          .select(PROFILE_BY_USER_ID_SELECT)
+          .select(profileSelect(PROFILE_BY_USER_ID_SELECT))
           .eq("user_id", userId)
           .is("deleted_at", null)
-          .maybeSingle();
+          .maybeSingle() as unknown as { data: ProfileRow | null; error: { message?: string } | null };
+        let profile = firstProfile.data;
+        let profileError = firstProfile.error;
+        if (profileCityColumnMissing(profileError)) {
+          profileCityColumnsAvailable = false;
+          const retry = await supabase
+            .from("profiles")
+            .select(PROFILE_BY_USER_ID_SELECT)
+            .eq("user_id", userId)
+            .is("deleted_at", null)
+            .maybeSingle();
+          profile = retry.data;
+          profileError = retry.error;
+        } else if (!profileError) {
+          profileCityColumnsAvailable = true;
+        }
 
         if (signal.aborted) {
           pfDbg(
@@ -890,6 +1042,9 @@ export async function getProfileByUserId(
   user_number?: number | null;
   onboarding_completed?: boolean | null;
   onboarding_step?: number | null;
+  profile_place_id?: number | null;
+  profile_city?: string | null;
+  profile_country_code?: string | null;
 } | null> {
   if (!userId) return null;
   // profiles.user_id is uuid — avoid invalid REST calls (e.g. sentinel "me", typos)
@@ -956,6 +1111,13 @@ export async function getProfileByUserId(
       throw error;
     }
   } catch (error) {
+    if (
+      error instanceof Error &&
+      (error.message === BLOCK_STATUS_UNRESOLVED ||
+        error.message === SESSION_SUPERSEDED_ERROR)
+    ) {
+      throw error;
+    }
     console.error("[getProfileByUserId] Unexpected error:", error);
     return null;
   }
@@ -1101,7 +1263,7 @@ export async function getProfileByIdOrUsername(
 
     let query = supabase
       .from("profiles")
-      .select(PROFILE_PUBLIC_LOOKUP_SELECT)
+      .select(profileSelect(PROFILE_PUBLIC_LOOKUP_SELECT))
       .is("deleted_at", null);
 
     if (isUuid) {
@@ -1110,7 +1272,24 @@ export async function getProfileByIdOrUsername(
       query = query.ilike("username", identifier);
     }
 
-    const { data, error } = await query.maybeSingle();
+    const firstLookup = await query.maybeSingle() as unknown as { data: ProfileRow | null; error: { message?: string } | null };
+    let data = firstLookup.data;
+    let error = firstLookup.error;
+    if (profileCityColumnMissing(error)) {
+      profileCityColumnsAvailable = false;
+      let retry = supabase
+        .from("profiles")
+        .select(PROFILE_PUBLIC_LOOKUP_SELECT)
+        .is("deleted_at", null);
+      retry = isUuid
+        ? retry.or(`id.eq.${identifier},username.ilike.${identifier}`)
+        : retry.ilike("username", identifier);
+      const second = await retry.maybeSingle();
+      data = second.data;
+      error = second.error;
+    } else if (!error) {
+      profileCityColumnsAvailable = true;
+    }
 
     if (error) {
       console.error(
@@ -1164,11 +1343,25 @@ export async function getProfilesByUserIds(
   if (uniqueIds.length === 0) return [];
 
   try {
-    const { data, error } = await supabase
+    const firstBatch = await supabase
       .from("profiles")
-      .select(PROFILE_PUBLIC_LOOKUP_SELECT)
+      .select(profileSelect(PROFILE_PUBLIC_LOOKUP_SELECT))
       .in("user_id", uniqueIds)
-      .is("deleted_at", null);
+      .is("deleted_at", null) as unknown as { data: ProfileRow[] | null; error: { message?: string } | null };
+    let data = firstBatch.data;
+    let error = firstBatch.error;
+    if (profileCityColumnMissing(error)) {
+      profileCityColumnsAvailable = false;
+      const retry = await supabase
+        .from("profiles")
+        .select(PROFILE_PUBLIC_LOOKUP_SELECT)
+        .in("user_id", uniqueIds)
+        .is("deleted_at", null);
+      data = retry.data;
+      error = retry.error;
+    } else if (!error) {
+      profileCityColumnsAvailable = true;
+    }
 
     if (error) {
       console.error("[getProfilesByUserIds] Error:", error);

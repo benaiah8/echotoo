@@ -111,10 +111,7 @@ export async function likePost(
         emitPostChanged(postId, { viewerLiked: true });
       } else {
         // Conflict: reconcile server count so stale local count (e.g. 0) gets fixed
-        const { count: likeCount } = await supabase
-          .from("post_likes")
-          .select("*", { count: "exact", head: true })
-          .eq("post_id", postId);
+        const likeCount = await canonicalLikeCount(postId);
         if (typeof likeCount === "number") {
           emitPostChanged(postId, { viewerLiked: true, likeCount });
         } else {
@@ -162,10 +159,7 @@ export async function unlikePost(
         emitPostChanged(postId, { viewerLiked: false });
       } else {
         // Already unliked: reconcile server count to fix stale local count
-        const { count: likeCount } = await supabase
-          .from("post_likes")
-          .select("*", { count: "exact", head: true })
-          .eq("post_id", postId);
+        const likeCount = await canonicalLikeCount(postId);
         if (typeof likeCount === "number") {
           emitPostChanged(postId, { viewerLiked: false, likeCount });
         } else {
@@ -452,12 +446,25 @@ export async function getLikedPostsWithDetailsForUserOptimized(
  * Get all liked posts with full details for the current user (with caching)
  * [DEPRECATED] Use getLikedPostsWithDetailsForUserOptimized for better performance
  */
+async function canonicalLikeCount(postId: string): Promise<number | null> {
+  const { data, error } = await supabase
+    .from("posts")
+    .select("like_count")
+    .eq("id", postId)
+    .maybeSingle();
+  if (error || !data || typeof data.like_count !== "number") return null;
+  return data.like_count;
+}
+
 export async function getLikedPostsWithDetailsForUser(userId: string): Promise<{
   data: LikedPostWithDetails[] | null;
   error: any;
 }> {
   try {
-    console.log("Getting liked posts with details for user:", userId);
+    const viewer = await getViewerAuthUserId();
+    if (!viewer || viewer !== userId) {
+      return { data: null, error: new Error("Liked collection is owner-only") };
+    }
 
     // First, get the liked posts for the specified user
     const { data: likedPosts, error: likedError } = await supabase
