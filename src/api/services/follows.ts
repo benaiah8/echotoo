@@ -186,6 +186,22 @@ function mapProfileRow(row: {
   };
 }
 
+/** Other viewers receive social links from profile_social_links, not from the cached profile row. */
+function redactSocialLinksForOtherViewer<T extends {
+  user_id: string;
+  instagram_url: string | null;
+  tiktok_url: string | null;
+  telegram_url: string | null;
+}>(profile: T, viewerAuthUserId: string | null): T {
+  if (viewerAuthUserId && profile.user_id === viewerAuthUserId) return profile;
+  return {
+    ...profile,
+    instagram_url: null,
+    tiktok_url: null,
+    telegram_url: null,
+  };
+}
+
 /** Thrown when a block check did not succeed. Callers must not treat this as not blocked. */
 export const BLOCK_STATUS_UNRESOLVED = "BlockStatusUnresolved";
 
@@ -977,12 +993,15 @@ async function fetchProfileByUserIdFromNetwork(
           return null;
         }
 
-        const mapped = mapProfileRow({
-          ...profile,
-          p2p_discover_enabled: isSelf
-            ? profile.p2p_discover_enabled
-            : undefined,
-        });
+        const mapped = redactSocialLinksForOtherViewer(
+          mapProfileRow({
+            ...profile,
+            p2p_discover_enabled: isSelf
+              ? profile.p2p_discover_enabled
+              : undefined,
+          }),
+          isSelf ? profile.user_id : null,
+        );
 
         if (!sessionStillOwns(capturedGeneration)) {
           throw new Error(SESSION_SUPERSEDED_ERROR);
@@ -1334,7 +1353,8 @@ export async function getProfileByIdOrUsername(
       return null;
     }
 
-    const mapped = mapProfileRow(data);
+    const viewer = await getViewerAuthUserId();
+    const mapped = redactSocialLinksForOtherViewer(mapProfileRow(data), viewer);
     setCachedProfile(mapped);
     return mapped;
   })();
@@ -1395,7 +1415,10 @@ export async function getProfilesByUserIds(
       return [];
     }
 
-    const validProfiles = (data || []).map((row) => mapProfileRow(row));
+    const viewer = await getViewerAuthUserId();
+    const validProfiles = (data || []).map((row) =>
+      redactSocialLinksForOtherViewer(mapProfileRow(row), viewer),
+    );
 
     // Write each to profile cache for reuse by getProfileByUserId / other components
     validProfiles.forEach((p) => {

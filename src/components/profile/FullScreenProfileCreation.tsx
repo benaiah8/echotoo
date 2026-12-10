@@ -5,7 +5,7 @@ import { supabase } from "../../lib/supabaseClient";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import { deleteAccount } from "../../api/services/account";
 import { deleteMyPushDevices } from "../../api/services/pushDevices";
-import { clearAuthCache } from "../../api/services/follows";
+import { clearAuthCache, readProfileSocialLinks } from "../../api/services/follows";
 import { clearViewerIdentityBinding } from "../../lib/viewerIdentity";
 import { setP2pDiscoverEnabled } from "../../api/services/pairUp";
 import { clearCachedProfile } from "../../lib/profileCache";
@@ -1255,6 +1255,19 @@ export default function FullScreenProfileCreation({
             generationAtFetchStart,
             photoMutationGenerationRef.current,
           );
+          const links = await readProfileSocialLinks({
+            id: profileId,
+            user_id: user?.id ?? null,
+            is_private: data.is_private,
+            social_media_public: data.social_media_public,
+            instagram_url: data.instagram_url,
+            tiktok_url: data.tiktok_url,
+            telegram_url: data.telegram_url,
+          });
+          if (cancelled) return;
+          data.instagram_url = links.instagram_url;
+          data.tiktok_url = links.tiktok_url;
+          data.telegram_url = links.telegram_url;
           applyProfileRow(data, { applyPhotos });
         }
 
