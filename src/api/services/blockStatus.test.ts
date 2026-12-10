@@ -127,4 +127,46 @@ describe("block status does not fail open", () => {
       clientVisibleSocialLinks(profile)
     );
   });
+
+  it("returns the owner's links when the projection is missing and sharing is off", async () => {
+    rpc.mockResolvedValue({
+      data: null,
+      error: { code: "PGRST202", message: "Could not find the function" },
+    });
+    const profile = {
+      id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      user_id: VIEWER,
+      is_private: true,
+      social_media_public: false,
+      instagram_url: "https://instagram.com/owner",
+      tiktok_url: null,
+      telegram_url: null,
+    };
+    await expect(readProfileSocialLinks(profile)).resolves.toEqual({
+      instagram_url: "https://instagram.com/owner",
+      tiktok_url: null,
+      telegram_url: null,
+    });
+  });
+
+  it("hides another private profile's links when the projection is missing", async () => {
+    rpc.mockResolvedValue({
+      data: null,
+      error: { code: "PGRST202", message: "Could not find the function" },
+    });
+    const profile = {
+      id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      user_id: TARGET,
+      is_private: true,
+      social_media_public: false,
+      instagram_url: "https://instagram.com/hidden",
+      tiktok_url: null,
+      telegram_url: null,
+    };
+    await expect(readProfileSocialLinks(profile)).resolves.toEqual({
+      instagram_url: null,
+      tiktok_url: null,
+      telegram_url: null,
+    });
+  });
 });

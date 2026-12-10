@@ -38,6 +38,7 @@ const SocialMediaLinks: React.FC<SocialMediaLinksProps> = ({
     };
   }, [
     profile?.id,
+    profile?.user_id,
     profile?.is_private,
     profile?.social_media_public,
     profile?.instagram_url,

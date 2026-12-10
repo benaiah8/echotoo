@@ -181,6 +181,86 @@ BEGIN
 END $$;
 ROLLBACK;
 
+-- Owner of a private profile with sharing off still receives their own links.
+-- An unrelated viewer does not. Profile id and auth user id are different.
+BEGIN;
+UPDATE public.profiles
+SET instagram_url = 'https://instagram.com/fixture-owner',
+    tiktok_url = 'https://tiktok.com/@fixture-owner',
+    telegram_url = 'https://t.me/fixture-owner',
+    is_private = true,
+    social_media_public = false
+WHERE id = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+SELECT set_config('request.jwt.claims', '{"sub":"44444444-4444-4444-8444-444444444444","role":"authenticated"}', true);
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE
+  links jsonb;
+BEGIN
+  links := public.profile_social_links('dddddddd-dddd-4ddd-8ddd-dddddddddddd');
+  IF links->>'instagram_url' IS DISTINCT FROM 'https://instagram.com/fixture-owner'
+     OR links->>'tiktok_url' IS DISTINCT FROM 'https://tiktok.com/@fixture-owner'
+     OR links->>'telegram_url' IS DISTINCT FROM 'https://t.me/fixture-owner' THEN
+    RAISE EXCEPTION 'private owner with sharing off did not receive own links: %', links;
+  END IF;
+END $$;
+RESET ROLE;
+SELECT set_config('request.jwt.claims', '{"sub":"22222222-2222-4222-8222-222222222222","role":"authenticated"}', true);
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE
+  links jsonb;
+BEGIN
+  links := public.profile_social_links('dddddddd-dddd-4ddd-8ddd-dddddddddddd');
+  IF links->>'instagram_url' IS NOT NULL
+     OR links->>'tiktok_url' IS NOT NULL
+     OR links->>'telegram_url' IS NOT NULL THEN
+    RAISE EXCEPTION 'unrelated viewer received private links: %', links;
+  END IF;
+END $$;
+ROLLBACK;
+
+-- Owner-created block hides links. Viewer-created block does not.
+BEGIN;
+UPDATE public.profiles
+SET instagram_url = 'https://instagram.com/fixture-public',
+    is_private = false
+WHERE id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+INSERT INTO public.user_blocks (blocker_user_id, blocked_user_id)
+VALUES ('11111111-1111-4111-8111-111111111111', '33333333-3333-4333-8333-333333333333')
+ON CONFLICT (blocker_user_id, blocked_user_id) DO NOTHING;
+SELECT set_config('request.jwt.claims', '{"sub":"33333333-3333-4333-8333-333333333333","role":"authenticated"}', true);
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE
+  links jsonb;
+BEGIN
+  links := public.profile_social_links('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+  IF links->>'instagram_url' IS NOT NULL THEN
+    RAISE EXCEPTION 'profile owner block still exposed links: %', links;
+  END IF;
+END $$;
+RESET ROLE;
+UPDATE public.profiles
+SET instagram_url = 'https://instagram.com/fixture-bbbb',
+    is_private = false
+WHERE id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+INSERT INTO public.user_blocks (blocker_user_id, blocked_user_id)
+VALUES ('11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222')
+ON CONFLICT (blocker_user_id, blocked_user_id) DO NOTHING;
+SELECT set_config('request.jwt.claims', '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated"}', true);
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE
+  links jsonb;
+BEGIN
+  links := public.profile_social_links('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+  IF links->>'instagram_url' IS DISTINCT FROM 'https://instagram.com/fixture-bbbb' THEN
+    RAISE EXCEPTION 'viewer-created block hid the other profile links: %', links;
+  END IF;
+END $$;
+ROLLBACK;
+
 -- Current exposure, before the enforcement candidate.
 BEGIN;
 SELECT set_config('request.jwt.claims', '{"sub":"33333333-3333-4333-8333-333333333333","role":"authenticated"}', true);

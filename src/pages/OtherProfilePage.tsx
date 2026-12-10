@@ -45,8 +45,10 @@ import {
   unfollow as doUnfollow,
   getViewerId,
   getViewerAuthUserId,
+  BLOCK_STATUS_UNRESOLVED,
+  profileHiddenByUserBlocksForSession,
 } from "../api/services/follows";
-import { getSessionSnapshot } from "../lib/sessionOwnership";
+import { getSessionSnapshot, SESSION_SUPERSEDED_ERROR } from "../lib/sessionOwnership";
 import { readBoundViewerProfileId } from "../lib/viewerIdentity";
 import {
   getCachedFollowStatus,
@@ -178,6 +180,7 @@ export default function OtherProfilePage({
 
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(false);
+  const [profileAccessUnresolved, setProfileAccessUnresolved] = useState(false);
   const [profileIdentitySettled, setProfileIdentitySettled] = useState(false);
   const peopleProfileNav = readPeopleProfileNavState(location.state);
   const contextualProfileOpen =
@@ -532,24 +535,15 @@ export default function OtherProfilePage({
     (async () => {
       if (!username) return;
       setProfileIdentitySettled(false);
+      setProfileAccessUnresolved(false);
 
       const peopleNav = readPeopleProfileNavState(location.state);
       const requireMatch =
         peopleNav != null &&
         peopleNav.openKey.trim().toLowerCase() === username.trim().toLowerCase();
 
-      // Show cached instantly when it is the requested identity.
-      const cached = getProfileCached(username);
-      if (cached && (!requireMatch || profileRowMatchesOpenKey(cached, username))) {
-        setProfile({
-          ...cached,
-          is_private: cached.is_private ?? undefined,
-          social_media_public: cached.social_media_public ?? undefined,
-        } as Profile);
-        setLoading(false);
-      } else {
-        setLoading(true);
-      }
+      // Wait for the profile read, which checks the block before returning a cached row.
+      setLoading(true);
 
       try {
         const setSafe = (fn: () => void) => {
@@ -612,26 +606,32 @@ export default function OtherProfilePage({
         // Do not re-prime here — that refreshed timestamps on thin/null hits and
         // extended the incomplete-cache window.
       } catch (e) {
-        // [OPTIMIZATION: Phase 7.1.3] Use user-friendly error handling
-        // Why: Shows clear error messages, graceful degradation to cached data
-        handleError(e, "OtherProfilePage", false); // Don't show toast - graceful degradation
-
-        if (!cancelled) {
-          // [OPTIMIZATION: Phase 7.1.5] Graceful degradation - keep cached profile on error
-          // Why: User still sees profile even if network request fails
-          const cached = getProfileCached(username);
-          if (
-            cached &&
-            (!requireMatch || profileRowMatchesOpenKey(cached, username))
-          ) {
-            setProfile({
-              ...cached,
-              is_private: cached.is_private ?? undefined,
-              social_media_public: cached.social_media_public ?? undefined,
-            } as Profile);
-            setLoading(false);
-          } else {
+        const unresolved =
+          e instanceof Error &&
+          (e.message === BLOCK_STATUS_UNRESOLVED ||
+            e.message === SESSION_SUPERSEDED_ERROR);
+        if (unresolved) {
+          if (!cancelled) {
             setProfile(null);
+            setProfileAccessUnresolved(e.message === BLOCK_STATUS_UNRESOLVED);
+          }
+        } else {
+          handleError(e, "OtherProfilePage", false);
+          if (!cancelled) {
+            const cached = getProfileCached(username);
+            if (
+              cached &&
+              (!requireMatch || profileRowMatchesOpenKey(cached, username))
+            ) {
+              setProfile({
+                ...cached,
+                is_private: cached.is_private ?? undefined,
+                social_media_public: cached.social_media_public ?? undefined,
+              } as Profile);
+              setLoading(false);
+            } else {
+              setProfile(null);
+            }
           }
         }
       } finally {
@@ -901,9 +901,26 @@ export default function OtherProfilePage({
     const profileId = profile.id;
     const refresh = () => {
       if (document.visibilityState === "hidden") return;
-      void getViewerId().then(async (viewerId) => {
-        if (!viewerId || viewerId === profileId) return;
-        const fresh = await getFollowStatus(viewerId, profileId, {
+      if (profile.user_id && profile.user_id !== viewerId) {
+        void profileHiddenByUserBlocksForSession(profile.user_id)
+          .then((hidden) => {
+            if (!hidden) return;
+            setProfile(null);
+            setProfileAccessUnresolved(false);
+          })
+          .catch((error: unknown) => {
+            if (
+              error instanceof Error &&
+              error.message === BLOCK_STATUS_UNRESOLVED
+            ) {
+              setProfile(null);
+              setProfileAccessUnresolved(true);
+            }
+          });
+      }
+      void getViewerId().then(async (viewerProfileId) => {
+        if (!viewerProfileId || viewerProfileId === profileId) return;
+        const fresh = await getFollowStatus(viewerProfileId, profileId, {
           revalidate: true,
         });
         setFollowStatus(fresh);
@@ -915,7 +932,7 @@ export default function OtherProfilePage({
       document.removeEventListener("visibilitychange", refresh);
       window.removeEventListener("focus", refresh);
     };
-  }, [profile?.id, hideProfileContent]);
+  }, [profile?.id, profile?.user_id, viewerId, hideProfileContent]);
 
   // Check if viewer has access to private account content
   useEffect(() => {
@@ -1305,7 +1322,9 @@ export default function OtherProfilePage({
 
           {!loading && username && !profile && (
             <div className="px-1.5 py-6 text-sm text-[var(--text)]/70 border-b border-white/14">
-              Profile unavailable.
+              {profileAccessUnresolved
+                ? "Couldn't verify access to this profile."
+                : "Profile unavailable."}
             </div>
           )}
 
@@ -1469,6 +1488,8 @@ export default function OtherProfilePage({
                             ? profile.username.trim()
                             : null
                         }
+                        city={profile.profile_city}
+                        countryCode={profile.profile_country_code}
                         nameMuted={
                           !profile.display_name?.trim() &&
                           !profile.username?.trim()

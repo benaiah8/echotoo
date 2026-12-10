@@ -62,8 +62,18 @@ BEGIN
     RETURN jsonb_build_object('instagram_url', NULL, 'tiktok_url', NULL, 'telegram_url', NULL);
   END IF;
 
+  -- p_profile_id is profiles.id. The owner is profiles.user_id, compared with auth.uid().
+  -- The owner always receives their own links, including a private profile
+  -- whose social_media_public flag is false.
+  IF v_uid IS NOT NULL AND v_uid = v_owner THEN
+    RETURN jsonb_build_object(
+      'instagram_url', v_ig,
+      'tiktok_url', v_tt,
+      'telegram_url', v_tg
+    );
+  END IF;
+
   IF v_uid IS NOT NULL
-     AND v_uid <> v_owner
      AND EXISTS (
        SELECT 1
        FROM public.user_blocks ub
@@ -73,9 +83,8 @@ BEGIN
     RETURN jsonb_build_object('instagram_url', NULL, 'tiktok_url', NULL, 'telegram_url', NULL);
   END IF;
 
-  -- Current profile icon rule: a public profile shows links. A private profile
-  -- shows them only when social_media_public is true. The editor still reads
-  -- the owner's own columns.
+  -- Public profiles show links. A private profile shows them only when
+  -- social_media_public is true.
   IF v_private AND NOT v_flag THEN
     RETURN jsonb_build_object('instagram_url', NULL, 'tiktok_url', NULL, 'telegram_url', NULL);
   END IF;

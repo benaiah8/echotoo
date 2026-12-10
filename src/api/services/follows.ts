@@ -255,6 +255,7 @@ export async function profileHiddenByUserBlocksForSession(
 
 export type ProfileSocialLinkFields = {
   id: string;
+  user_id?: string | null;
   is_private?: boolean | null;
   social_media_public?: boolean | null;
   instagram_url?: string | null;
@@ -268,19 +269,27 @@ export type ProfileSocialLinks = {
   telegram_url: string | null;
 };
 
-/** Matches SocialMediaLinks: public profiles show links; private profiles only when the flag is set. */
-export function clientVisibleSocialLinks(
-  profile: ProfileSocialLinkFields
-): ProfileSocialLinks {
-  const allowed = !profile.is_private || profile.social_media_public === true;
-  if (!allowed) {
-    return { instagram_url: null, tiktok_url: null, telegram_url: null };
-  }
+function socialLinkValues(profile: ProfileSocialLinkFields): ProfileSocialLinks {
   return {
     instagram_url: profile.instagram_url ?? null,
     tiktok_url: profile.tiktok_url ?? null,
     telegram_url: profile.telegram_url ?? null,
   };
+}
+
+/** Public profiles show links. Private profiles show them only when the flag is set. The owner always sees their own links. */
+export function clientVisibleSocialLinks(
+  profile: ProfileSocialLinkFields,
+  viewerAuthUserId?: string | null
+): ProfileSocialLinks {
+  if (viewerAuthUserId && profile.user_id && viewerAuthUserId === profile.user_id) {
+    return socialLinkValues(profile);
+  }
+  const allowed = !profile.is_private || profile.social_media_public === true;
+  if (!allowed) {
+    return { instagram_url: null, tiktok_url: null, telegram_url: null };
+  }
+  return socialLinkValues(profile);
 }
 
 /**
@@ -290,6 +299,9 @@ export function clientVisibleSocialLinks(
 export async function readProfileSocialLinks(
   profile: ProfileSocialLinkFields
 ): Promise<ProfileSocialLinks> {
+  const viewer = await getViewerAuthUserId();
+  const owner =
+    Boolean(viewer && profile.user_id && viewer === profile.user_id);
   const { data, error } = await supabase.rpc("profile_social_links", {
     p_profile_id: profile.id,
   });
@@ -301,7 +313,8 @@ export async function readProfileSocialLinks(
       telegram_url: row.telegram_url ?? null,
     };
   }
-  if (missingRpc(error)) return clientVisibleSocialLinks(profile);
+  if (missingRpc(error)) return clientVisibleSocialLinks(profile, viewer);
+  if (owner) return socialLinkValues(profile);
   return { instagram_url: null, tiktok_url: null, telegram_url: null };
 }
 
@@ -428,6 +441,20 @@ export function clearAuthCache() {
 export function invalidateProfileByUserIdCache(userId: string) {
   profileByUserIdDedupe.delete(userId);
   clearLocalStorageProfileCacheRowsForAuthUserId(userId);
+}
+
+function dropCachedProfile(profileId: string, authUserId: string) {
+  clearCachedProfile(profileId);
+  invalidateProfileByUserIdCache(authUserId);
+}
+
+async function profileHiddenForViewer(
+  authUserId: string,
+  profileId: string
+): Promise<boolean> {
+  const hidden = await profileHiddenByUserBlocksForSession(authUserId);
+  if (hidden) dropCachedProfile(profileId, authUserId);
+  return hidden;
 }
 
 /** Return the viewer's *profile id* (not auth user id). */
@@ -946,7 +973,7 @@ async function fetchProfileByUserIdFromNetwork(
           return null;
         }
 
-        if (await profileHiddenByUserBlocksForSession(profile.user_id)) {
+        if (await profileHiddenForViewer(profile.user_id, profile.id)) {
           return null;
         }
 
@@ -1056,7 +1083,7 @@ export async function getProfileByUserId(
     if (!force) {
       const hit = inspectCachedProfileByUserId(userId);
       if (hit && !hit.expired) {
-        if (await profileHiddenByUserBlocksForSession(hit.data.user_id)) {
+        if (await profileHiddenForViewer(hit.data.user_id, hit.data.id)) {
           return null;
         }
         if (hit.fresh) {
@@ -1087,7 +1114,7 @@ export async function getProfileByUserId(
 
       if (
         expiredFallback &&
-        !(await profileHiddenByUserBlocksForSession(expiredFallback.user_id))
+        !(await profileHiddenForViewer(expiredFallback.user_id, expiredFallback.id))
       ) {
         profileCacheDevLog("expired_fallback", {
           userId,
@@ -1099,7 +1126,7 @@ export async function getProfileByUserId(
     } catch (error) {
       if (
         expiredFallback &&
-        !(await profileHiddenByUserBlocksForSession(expiredFallback.user_id))
+        !(await profileHiddenForViewer(expiredFallback.user_id, expiredFallback.id))
       ) {
         profileCacheDevLog("expired_fallback", {
           userId,
@@ -1168,7 +1195,7 @@ export async function getProfileByIdOrUsername(
   if (isUuid) {
     const hit = inspectCachedProfile(identifier);
     if (hit && !hit.expired && AUTH_USER_ID_UUID_RE.test(hit.data.user_id)) {
-      if (await profileHiddenByUserBlocksForSession(hit.data.user_id)) {
+      if (await profileHiddenForViewer(hit.data.user_id, hit.data.id)) {
         return null;
       }
       // Thin Feed primes lack usable member_no — do not fresh-short-circuit.
@@ -1209,7 +1236,7 @@ export async function getProfileByIdOrUsername(
     if (byUsername && AUTH_USER_ID_UUID_RE.test(byUsername.user_id)) {
       const hit = inspectCachedProfile(byUsername.id);
       if (hit && !hit.expired) {
-        if (await profileHiddenByUserBlocksForSession(hit.data.user_id)) {
+        if (await profileHiddenForViewer(hit.data.user_id, hit.data.id)) {
           return null;
         }
         if (profileCacheHasUsableMemberNo(hit.data)) {
@@ -1303,7 +1330,7 @@ export async function getProfileByIdOrUsername(
       return null;
     }
 
-    if (await profileHiddenByUserBlocksForSession(data.user_id)) {
+    if (await profileHiddenForViewer(data.user_id, data.id)) {
       return null;
     }
 

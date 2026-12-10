@@ -32,6 +32,7 @@ vi.mock("../api/queries/fetchPostEngagementSnapshot", () => ({
 }));
 
 import {
+  shouldHandlePostsUpdate,
   startPostEngagementRealtime,
   stopPostEngagementRealtime,
 } from "./postEngagementRealtime";
@@ -186,5 +187,20 @@ describe("post engagement realtime lifecycle", () => {
     expect(channelFactory).toHaveBeenCalledTimes(2);
     stopPostEngagementRealtime();
     expect(removeChannel).toHaveBeenCalledTimes(2);
+  });
+
+  it("treats a posts.like_count change as an engagement refresh", () => {
+    expect(
+      shouldHandlePostsUpdate({
+        new: { id: "post-1", like_count: 2 },
+        old: { id: "post-1", like_count: 1 },
+      } as never)
+    ).toBe(true);
+    expect(
+      shouldHandlePostsUpdate({
+        new: { id: "post-1", like_count: 1, caption: "edited" },
+        old: { id: "post-1", like_count: 1, caption: "before" },
+      } as never)
+    ).toBe(false);
   });
 });

@@ -47,14 +47,18 @@ function resolvePostId(
   return typeof postId === "string" ? postId : null;
 }
 
-function shouldHandlePostsUpdate(
+export function shouldHandlePostsUpdate(
   payload: RealtimePostgresChangesPayload<Record<string, unknown>>
 ): boolean {
   const n = payload.new as Record<string, unknown> | null | undefined;
   const o = payload.old as Record<string, unknown> | null | undefined;
   if (!n) return false;
   if (!o) return true;
+  // like_count is maintained by trg_post_likes_refresh_count. A change wakes the
+  // existing snapshot fetch, so a later post_likes SELECT restriction can drop
+  // the like-row subscription after installed clients ship this listener.
   const keys = [
+    "like_count",
     "rating_average",
     "rating_count",
     "rating_enabled",
