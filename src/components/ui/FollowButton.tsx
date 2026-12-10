@@ -15,6 +15,8 @@ import { PiLock } from "react-icons/pi";
 import { recordSignal } from "../../lib/feedPersonalization";
 import { incrementMyXp } from "../../api/services/xp";
 import useAuthActionGate from "../../hooks/useAuthActionGate";
+import { getSessionSnapshot } from "../../lib/sessionOwnership";
+import { readBoundViewerProfileId } from "../../lib/viewerIdentity";
 
 type Props = {
   targetId: string; // profile id to follow/unfollow
@@ -58,7 +60,9 @@ export default function FollowButton({
           // Load viewerId lazily only when user interacts with the button (for follow/unfollow actions)
           // Try to get from cache first (non-blocking)
           try {
-            const cachedMyProfileId = localStorage.getItem("my_profile_id");
+            const cachedMyProfileId = readBoundViewerProfileId(
+              getSessionSnapshot().userId
+            );
             if (cachedMyProfileId) {
               setViewerId(cachedMyProfileId);
             }
@@ -73,7 +77,9 @@ export default function FollowButton({
 
         // Check localStorage for cached profile ID (set on login)
         try {
-          const cachedMyProfileId = localStorage.getItem("my_profile_id");
+          const cachedMyProfileId = readBoundViewerProfileId(
+            getSessionSnapshot().userId
+          );
           if (cachedMyProfileId) {
             me = cachedMyProfileId;
             setViewerId(me);
@@ -93,15 +99,6 @@ export default function FollowButton({
           me = await getViewerId();
           if (cancelled) return;
           setViewerId(me);
-
-          // Cache the profile ID for future instant checks
-          if (me) {
-            try {
-              localStorage.setItem("my_profile_id", me);
-            } catch (e) {
-              // Silent fail
-            }
-          }
         }
 
         if (!me) {
@@ -297,7 +294,9 @@ export default function FollowButton({
     if (!currentViewerId) {
       // Try cache first
       try {
-        const cachedMyProfileId = localStorage.getItem("my_profile_id");
+        const cachedMyProfileId = readBoundViewerProfileId(
+          getSessionSnapshot().userId
+        );
         if (cachedMyProfileId) {
           currentViewerId = cachedMyProfileId;
           setViewerId(cachedMyProfileId);
@@ -306,11 +305,6 @@ export default function FollowButton({
           currentViewerId = await getViewerId();
           if (currentViewerId) {
             setViewerId(currentViewerId);
-            try {
-              localStorage.setItem("my_profile_id", currentViewerId);
-            } catch (e) {
-              // Silent fail
-            }
           }
         }
       } catch (error) {

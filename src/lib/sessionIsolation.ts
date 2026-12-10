@@ -27,6 +27,7 @@ import { clearDmConversationParticipantsCache } from "./dmConversationParticipan
 import { clearGroupConversationIdentityCache } from "./groupConversationIdentityCache";
 import { clearListMyConversationsInflight } from "../api/services/messaging";
 import { requestManager } from "./requestManager";
+import { clearViewerIdentityBinding } from "./viewerIdentity";
 
 export function runPreviousAccountCleanup(): void {
   requestManager.abandonStaleSessionRequests();
@@ -53,7 +54,7 @@ export function runPreviousAccountCleanup(): void {
   try {
     const profileId = localStorage.getItem("my_profile_id");
     if (profileId) clearCachedProfile(profileId);
-    localStorage.removeItem("my_profile_id");
+    clearViewerIdentityBinding();
     localStorage.removeItem(EDIT_POST_DATA_KEY);
   } catch (error) {
     console.debug("[session] Failed to clear profile id / edit post data:", error);

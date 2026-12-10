@@ -21,6 +21,8 @@ import {
   getViewerId,
   getBatchFollowStatuses,
 } from "../../api/services/follows";
+import { getSessionSnapshot } from "../../lib/sessionOwnership";
+import { readBoundViewerProfileId } from "../../lib/viewerIdentity";
 import Avatar from "./Avatar";
 import BottomDrawer from "./BottomDrawer";
 import ConfirmDialog from "./ConfirmDialog";
@@ -548,10 +550,7 @@ export default function InviteDrawer({
     }
     let cancelled = false;
     (async () => {
-      const vid =
-        typeof localStorage !== "undefined"
-          ? localStorage.getItem("my_profile_id")
-          : null;
+      const vid = readBoundViewerProfileId(getSessionSnapshot().userId);
       const resolvedViewerId = vid || (await getViewerId());
       if (cancelled || !resolvedViewerId) {
         if (!resolvedViewerId) setViewerProfileId(null);

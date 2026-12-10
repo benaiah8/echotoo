@@ -6,6 +6,7 @@ import ConfirmDialog from "../ui/ConfirmDialog";
 import { deleteAccount } from "../../api/services/account";
 import { deleteMyPushDevices } from "../../api/services/pushDevices";
 import { clearAuthCache } from "../../api/services/follows";
+import { clearViewerIdentityBinding } from "../../lib/viewerIdentity";
 import { setP2pDiscoverEnabled } from "../../api/services/pairUp";
 import { clearCachedProfile } from "../../lib/profileCache";
 import { clearCachedFollowCounts } from "../../lib/followCountsCache";
@@ -2922,7 +2923,7 @@ export default function FullScreenProfileCreation({
             clearCachedProfile(profileId);
             clearCachedFollowCounts(profileId);
             try {
-              localStorage.removeItem("my_profile_id");
+              clearViewerIdentityBinding();
             } catch {}
             onClose();
             navigate("/");

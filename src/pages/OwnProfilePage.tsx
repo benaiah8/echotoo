@@ -36,6 +36,8 @@ import {
   getProfileByUserId,
   getViewerAuthUserId,
 } from "../api/services/follows";
+import { getSessionSnapshot } from "../lib/sessionOwnership";
+import { readBoundViewerProfileId, rememberViewerIdentity } from "../lib/viewerIdentity";
 import { deleteMyPushDevices } from "../api/services/pushDevices";
 import {
   getCachedFollowCounts,
@@ -388,7 +390,7 @@ function OwnProfilePage() {
               preloadAvatar(me.avatar_url);
             }
             if (me.username) localStorage.setItem("my_username", me.username);
-            if (me.id) localStorage.setItem("my_profile_id", me.id);
+            if (me.id && me.user_id) rememberViewerIdentity(me.user_id, me.id);
           }
         } catch {
           /* keep current Profile on refresh failure */
@@ -448,7 +450,9 @@ function OwnProfilePage() {
     let cancelled = false;
     (async () => {
       // Try to get cached profile immediately using stored profile ID
-      const storedProfileId = localStorage.getItem("my_profile_id");
+      const storedProfileId = readBoundViewerProfileId(
+        getSessionSnapshot().userId
+      );
       let cachedProfile: Profile | null = null;
 
       if (storedProfileId) {
@@ -586,7 +590,7 @@ function OwnProfilePage() {
 
           // Store profile ID for faster cache lookup next time
           if (me.username) localStorage.setItem("my_username", me.username);
-          if (me.id) localStorage.setItem("my_profile_id", me.id);
+          if (me.id && me.user_id) rememberViewerIdentity(me.user_id, me.id);
         } else if (!cachedProfile) {
           if (DEBUG_PROFILE_LOAD) {
             console.log(
@@ -674,8 +678,8 @@ function OwnProfilePage() {
           if (detailProfile.username) {
             localStorage.setItem("my_username", detailProfile.username);
           }
-          if (detailProfile.id) {
-            localStorage.setItem("my_profile_id", detailProfile.id);
+          if (detailProfile.id && detailProfile.user_id) {
+            rememberViewerIdentity(detailProfile.user_id, detailProfile.id);
           }
           return;
         }
@@ -727,7 +731,7 @@ function OwnProfilePage() {
 
           // Store profile ID for faster cache lookup
           if (me.username) localStorage.setItem("my_username", me.username);
-          if (me.id) localStorage.setItem("my_profile_id", me.id);
+          if (me.id && me.user_id) rememberViewerIdentity(me.user_id, me.id);
         }
       } catch (error) {
         console.error("Error updating profile after save:", error);

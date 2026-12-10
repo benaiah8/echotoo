@@ -46,6 +46,8 @@ import {
   getViewerId,
   getViewerAuthUserId,
 } from "../api/services/follows";
+import { getSessionSnapshot } from "../lib/sessionOwnership";
+import { readBoundViewerProfileId } from "../lib/viewerIdentity";
 import {
   getCachedFollowStatus,
   setCachedFollowStatus,
@@ -820,7 +822,9 @@ export default function OtherProfilePage({
       }
 
       // Try to get viewer profile ID from localStorage first (fast, synchronous)
-      const storedProfileId = localStorage.getItem("my_profile_id");
+      const storedProfileId = readBoundViewerProfileId(
+        getSessionSnapshot().userId
+      );
       let viewerProfileId: string | null = null;
       let cachedStatus: FollowStatus | null = null;
 
@@ -854,11 +858,6 @@ export default function OtherProfilePage({
 
       // Fetch viewer profile ID if not stored (or verify stored one is correct)
       const fetchedViewerId = await getViewerId();
-
-      // Update stored profile ID if we got a new one
-      if (fetchedViewerId && fetchedViewerId !== storedProfileId) {
-        localStorage.setItem("my_profile_id", fetchedViewerId);
-      }
 
       const finalViewerId = fetchedViewerId || viewerProfileId;
 

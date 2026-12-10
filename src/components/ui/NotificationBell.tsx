@@ -3,6 +3,8 @@ import { PiBell, PiBellSlash } from "react-icons/pi";
 import { supabase } from "../../lib/supabaseClient";
 import toast from "react-hot-toast";
 import { getViewerId } from "../../api/services/follows";
+import { getSessionSnapshot } from "../../lib/sessionOwnership";
+import { readBoundViewerProfileId } from "../../lib/viewerIdentity";
 import {
   getCachedNotificationSettings,
   setCachedNotificationSettings,
@@ -33,7 +35,9 @@ export default function NotificationBell({
 
     (async () => {
       // Try to get viewer profile ID from localStorage first (fast, synchronous)
-      const storedProfileId = localStorage.getItem("my_profile_id");
+      const storedProfileId = readBoundViewerProfileId(
+        getSessionSnapshot().userId
+      );
       let viewerProfileId: string | null = null;
       let cachedEnabled: boolean | null = null;
 
@@ -63,11 +67,6 @@ export default function NotificationBell({
 
       // Fetch viewer profile ID if not stored (or verify stored one is correct)
       const fetchedViewerId = await getViewerId();
-
-      // Update stored profile ID if we got a new one
-      if (fetchedViewerId && fetchedViewerId !== storedProfileId) {
-        localStorage.setItem("my_profile_id", fetchedViewerId);
-      }
 
       const finalViewerId = fetchedViewerId || viewerProfileId;
 

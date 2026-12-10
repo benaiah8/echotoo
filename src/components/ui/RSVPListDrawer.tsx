@@ -4,7 +4,8 @@ import { supabase } from "../../lib/supabaseClient";
 import { useNavigate } from "react-router-dom";
 import { getRSVPListOptimized } from "../../api/services/rsvp";
 import { classifyTransportFailure } from "../../lib/requestOutcome";
-import { getSessionGeneration, sessionStillOwns } from "../../lib/sessionOwnership";
+import { getSessionGeneration, getSessionSnapshot, sessionStillOwns } from "../../lib/sessionOwnership";
+import { readBoundViewerProfileId } from "../../lib/viewerIdentity";
 import {
   getViewerId,
   getBatchFollowStatuses,
@@ -204,10 +205,7 @@ export default function RSVPListDrawer({
 
       // Batch load follow statuses once for all rows (avoid per-row getFollowStatus)
       if (allUsers.length > 0) {
-        const vid =
-          typeof localStorage !== "undefined"
-            ? localStorage.getItem("my_profile_id")
-            : null;
+        const vid = readBoundViewerProfileId(getSessionSnapshot().userId);
         const resolvedViewerId = vid || (await getViewerId());
         if (resolvedViewerId) {
           setViewerProfileId(resolvedViewerId);

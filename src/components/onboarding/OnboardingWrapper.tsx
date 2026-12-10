@@ -8,6 +8,7 @@ import {
   invalidateProfileByUserIdCache,
 } from "../../api/services/follows";
 import { clearCachedFollowCounts } from "../../lib/followCountsCache";
+import { clearViewerIdentityBinding } from "../../lib/viewerIdentity";
 import {
   getMyInterestPreferences,
   saveMyInterestPreferences,
@@ -143,7 +144,7 @@ export default function OnboardingWrapper({
           invalidateProfileByUserIdCache(userId);
           clearCachedFollowCounts(profileId);
           try {
-            localStorage.removeItem("my_profile_id");
+            clearViewerIdentityBinding();
           } catch (_) {}
         };
 

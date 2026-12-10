@@ -2,7 +2,13 @@
 import { supabase } from "../../lib/supabaseClient";
 import { retry } from "../../lib/retry";
 import { confirmedValueFromResult } from "../../lib/requestOutcome";
-import { getSessionGeneration, sessionStillOwns, SESSION_SUPERSEDED_ERROR } from "../../lib/sessionOwnership";
+import { getSessionGeneration, getSessionSnapshot, sessionStillOwns, SESSION_SUPERSEDED_ERROR } from "../../lib/sessionOwnership";
+import {
+  clearViewerIdentityBinding,
+  readBoundViewerProfileId,
+  readViewerBinding,
+  rememberViewerIdentity,
+} from "../../lib/viewerIdentity";
 import { dataCache } from "../../lib/dataCache";
 import { clearAllMutualFriendsCache } from "../../lib/mutualFriendsCache";
 import {
@@ -177,6 +183,7 @@ let authCache: {
   userId: string | null;
   profileId: string | null;
   timestamp: number;
+  generation: number;
 } | null = null;
 const AUTH_CACHE_DURATION = 30 * 1000; // 30 seconds
 
@@ -187,6 +194,63 @@ const viewerProfileIdCache = new Map<
   { ts: number; profileId: string }
 >();
 const VIEWER_PROFILE_ID_TTL_MS = 5 * 60 * 1000; // 5 minutes
+
+function viewerIdentityStillCurrent(authUserId: string): boolean {
+  const snap = getSessionSnapshot();
+  if (snap.phase === "guest") return false;
+  if (snap.phase === "authenticated") return snap.userId === authUserId;
+  return true;
+}
+
+function memoryViewerProfileId(): string | null {
+  if (!authCache?.profileId || !authCache.userId) return null;
+  if (Date.now() - authCache.timestamp >= AUTH_CACHE_DURATION) return null;
+  const snap = getSessionSnapshot();
+  if (snap.phase === "guest") return null;
+  if (snap.phase === "authenticated") {
+    if (snap.userId !== authCache.userId) return null;
+    if (authCache.generation !== snap.generation) return null;
+  }
+  return authCache.profileId;
+}
+
+function memoryAuthUserId(): string | null {
+  if (!authCache?.userId) return null;
+  if (Date.now() - authCache.timestamp >= AUTH_CACHE_DURATION) return null;
+  const snap = getSessionSnapshot();
+  if (snap.phase === "guest") return null;
+  if (snap.phase === "authenticated") {
+    if (snap.userId !== authCache.userId) return null;
+    if (authCache.generation !== snap.generation) return null;
+  }
+  return authCache.userId;
+}
+
+function publishViewerIdentity(authUserId: string, profileId: string): boolean {
+  if (!viewerIdentityStillCurrent(authUserId)) return false;
+  if (!rememberViewerIdentity(authUserId, profileId)) return false;
+  const snap = getSessionSnapshot();
+  authCache = {
+    userId: authUserId,
+    profileId,
+    timestamp: Date.now(),
+    generation: snap.generation,
+  };
+  viewerProfileIdCache.set(authUserId, { ts: Date.now(), profileId });
+  return true;
+}
+
+function dropForeignViewerProfileId(authUserId: string): void {
+  const binding = readViewerBinding();
+  if (binding?.authUserId === authUserId) return;
+  try {
+    if (localStorage.getItem("my_profile_id") || binding) {
+      clearViewerIdentityBinding();
+    }
+  } catch {
+    /* ignore */
+  }
+}
 
 // Function to clear auth cache (call when auth state changes)
 // [PHASE 2.3 - FIX] Removed feed cache clearing - cache keys already include viewerProfileId
@@ -233,56 +297,32 @@ export function invalidateProfileByUserIdCache(userId: string) {
 export async function getViewerId(): Promise<string | null> {
   vDbg("[VIEWERDBG] getViewerId enter", { t: Date.now() });
   try {
-    // [PHASE 2.3 - FIX] Check localStorage first (fast, synchronous path)
-    // Why: Eliminates profiles?select=id requests on page reloads
-    // Components already use this pattern (NotificationBell, OtherProfilePage, FollowButton)
-    // This centralizes it in getViewerId() for consistency and performance
-    try {
-      const storedProfileId = localStorage.getItem("my_profile_id");
-      if (storedProfileId) {
-        // [OPTIMIZATION] Fast path: Return stored profile ID immediately
-        // Note: We don't validate it here for speed (validation happens naturally on first use)
-        // If invalid, database queries will fail and components will handle it gracefully
-        // This eliminates redundant profiles?select=id requests on page reloads
+    // A stored profile id is usable only when it is bound to the current auth user.
+    // A bare my_profile_id from another account is not returned.
+    const snap = getSessionSnapshot();
+    if (snap.phase === "guest") return null;
+    if (snap.phase === "authenticated" && snap.userId) {
+      const bound = readBoundViewerProfileId(snap.userId);
+      if (bound) {
         vDbg("[VIEWERDBG] getViewerId exit", {
-          path: "localStorage_my_profile_id",
+          path: "bound_profile_id",
           usedLocalStorageMyProfileId: true,
-          returnedProfileId: storedProfileId,
+          returnedProfileId: bound,
           t: Date.now(),
         });
-        return storedProfileId;
+        return bound;
       }
-    } catch (localStorageError) {
-      // localStorage might be unavailable (private browsing, quota exceeded, etc.)
-      // Fall through to normal flow - in-memory cache and RequestManager still work
-      // Reduced log level - only log if it's a real issue
-      // console.debug("[getViewerId] localStorage unavailable, using normal flow:", localStorageError);
-    }
-
-    // [FIX: Phase 2.3] Check in-memory cache second (after localStorage)
-    // This avoids RequestManager overhead for cached values (most common case)
-    if (authCache && Date.now() - authCache.timestamp < AUTH_CACHE_DURATION) {
-      // [FIX] Return cached profileId directly - eliminates redundant profile queries
-      if (authCache.profileId) {
-        // [PHASE 2.3 - FIX] Also store in localStorage for persistence
-        // This ensures it's available on next page load
-        try {
-          localStorage.setItem("my_profile_id", authCache.profileId);
-        } catch (localStorageError) {
-          // Ignore localStorage errors - in-memory cache still works
-        }
+      const memory = memoryViewerProfileId();
+      if (memory) {
         vDbg("[VIEWERDBG] getViewerId exit", {
           path: "authCache_profileId",
           usedLocalStorageMyProfileId: false,
           cacheHit: "auth_memory_profileId",
-          returnedProfileId: authCache.profileId,
+          returnedProfileId: memory,
           t: Date.now(),
         });
-        return authCache.profileId;
+        return memory;
       }
-      // Do not short-circuit on authCache.userId === null — that was a transient negative
-      // cache from a failed getSession/getUser and would block retries for ~30s (Android OAuth).
-      // If userId exists but profileId missing, fall through to fetch it (use RequestManager)
     }
 
     // [FIX: Phase 2.3] Use RequestManager for deduplication when cache miss
@@ -296,18 +336,13 @@ export async function getViewerId(): Promise<string | null> {
       async (signal) => {
         // Check cache again inside RequestManager (another call might have populated it)
         // This handles race conditions where multiple calls happen before first one completes
-        if (
-          authCache &&
-          Date.now() - authCache.timestamp < AUTH_CACHE_DURATION
-        ) {
-          if (authCache.profileId) {
-            vDbg("[VIEWERDBG] getViewerId RM inner cache_hit profileId", {
-              returnedProfileId: authCache.profileId,
-              t: Date.now(),
-            });
-            return authCache.profileId;
-          }
-          // No short-circuit on userId === null — avoid poisoning (see getViewerAuthUserId).
+        const memory = memoryViewerProfileId();
+        if (memory) {
+          vDbg("[VIEWERDBG] getViewerId RM inner cache_hit profileId", {
+            returnedProfileId: memory,
+            t: Date.now(),
+          });
+          return memory;
         }
 
         // Check if aborted before making requests
@@ -344,8 +379,7 @@ export async function getViewerId(): Promise<string | null> {
             authId = sessionData.session.user.id;
           }
         } catch (error) {
-          // Reduced log - session method failure is expected fallback
-          // console.log("Session method failed, trying getUser");
+          // Session method failed, fall through to getUser.
         }
 
         // Method 2: Fallback to getUser
@@ -386,17 +420,31 @@ export async function getViewerId(): Promise<string | null> {
           return null;
         }
 
+        if (!viewerIdentityStillCurrent(authId)) return null;
+
+        const bound = readBoundViewerProfileId(authId);
+        if (bound) {
+          publishViewerIdentity(authId, bound);
+          if (!viewerIdentityStillCurrent(authId)) return null;
+          vDbg("[VIEWERDBG] getViewerId exit", {
+            path: "bound_profile_id",
+            returnedProfileId: bound,
+            authUserId: authId,
+            usedLocalStorageMyProfileId: true,
+            t: Date.now(),
+          });
+          return bound;
+        }
+
+        dropForeignViewerProfileId(authId);
+
         // [OPTIMIZATION] Check TTL cache keyed by auth user id
         const cachedViewer = viewerProfileIdCache.get(authId);
         if (
           cachedViewer &&
           Date.now() - cachedViewer.ts < VIEWER_PROFILE_ID_TTL_MS
         ) {
-          authCache = {
-            userId: authId,
-            profileId: cachedViewer.profileId,
-            timestamp: Date.now(),
-          };
+          if (!publishViewerIdentity(authId, cachedViewer.profileId)) return null;
           vDbg("[VIEWERDBG] getViewerId exit", {
             path: "viewerProfileId_ttl_cache",
             returnedProfileId: cachedViewer.profileId,
@@ -430,12 +478,14 @@ export async function getViewerId(): Promise<string | null> {
 
         if (!profile?.id) {
           // Profile not found or error occurred (getProfileByUserId already logged the error)
-          // Cache failure to avoid retry spam
-          authCache = {
-            userId: authId,
-            profileId: null,
-            timestamp: Date.now(),
-          };
+          if (viewerIdentityStillCurrent(authId)) {
+            authCache = {
+              userId: authId,
+              profileId: null,
+              timestamp: Date.now(),
+              generation: getSessionSnapshot().generation,
+            };
+          }
           vDbg("[VIEWERDBG] getViewerId RM profile missing after fetch", {
             t: Date.now(),
             authUserId: authId,
@@ -443,24 +493,7 @@ export async function getViewerId(): Promise<string | null> {
           return null;
         }
 
-        // [FIX] Cache BOTH userId AND profileId to avoid redundant profile queries
-        authCache = {
-          userId: authId,
-          profileId: profile.id,
-          timestamp: Date.now(),
-        };
-        viewerProfileIdCache.set(authId, {
-          ts: Date.now(),
-          profileId: profile.id,
-        });
-
-        // [PHASE 2.3 - FIX] Store in localStorage for persistence across page reloads
-        // This eliminates profiles?select=id requests on subsequent page loads
-        try {
-          localStorage.setItem("my_profile_id", profile.id);
-        } catch (localStorageError) {
-          // Ignore localStorage errors - in-memory cache still works
-        }
+        if (!publishViewerIdentity(authId, profile.id)) return null;
 
         vDbg("[VIEWERDBG] getViewerId exit", {
           path: "getProfileByUserId",
@@ -517,20 +550,18 @@ export async function getViewerAuthUserId(): Promise<string | null> {
   try {
     // [OPTIMIZATION] Check in-memory cache first (fastest path)
     // If getViewerId() already ran, userId is already cached - return immediately
-    if (authCache && Date.now() - authCache.timestamp < AUTH_CACHE_DURATION) {
-      if (authCache.userId) {
-        vDbg("[VIEWERDBG] getViewerAuthUserId exit", {
-          path: "cache_hit_auth_userId",
-          cacheHit: true,
-          returnedAuthUserId: authCache.userId,
-          t: Date.now(),
-        });
-        return authCache.userId;
-      }
-      // Do not treat authCache.userId === null as authoritative — never negative-cache;
-      // fall through and re-fetch session so OAuth/Android timing cannot stick "logged out".
-      // If profileId exists but userId missing (rare edge case), fall through to fetch
+    const cachedAuthUserId = memoryAuthUserId();
+    if (cachedAuthUserId) {
+      vDbg("[VIEWERDBG] getViewerAuthUserId exit", {
+        path: "cache_hit_auth_userId",
+        cacheHit: true,
+        returnedAuthUserId: cachedAuthUserId,
+        t: Date.now(),
+      });
+      return cachedAuthUserId;
     }
+    // Do not treat a missing userId as authoritative — never negative-cache.
+    // Fall through and re-fetch the session so OAuth timing cannot stick "logged out".
 
     // [OPTIMIZATION] Use RequestManager for deduplication when cache miss
     // Different key from getViewerId() to avoid conflicts, but both share same cache
@@ -542,21 +573,17 @@ export async function getViewerAuthUserId(): Promise<string | null> {
       async (signal) => {
         // [RACE CONDITION FIX] Check cache again inside RequestManager
         // Another call (getViewerId or getViewerAuthUserId) might have populated it
-        if (
-          authCache &&
-          Date.now() - authCache.timestamp < AUTH_CACHE_DURATION
-        ) {
-          if (authCache.userId) {
-            vDbg("[VIEWERDBG] getViewerAuthUserId exit", {
-              path: "RM_inner_cache_hit_auth_userId",
-              cacheHit: true,
-              returnedAuthUserId: authCache.userId,
-              t: Date.now(),
-            });
-            return authCache.userId;
-          }
-          // No early return on userId === null — retry getSession/getUser below.
+        const cachedAuthUserId = memoryAuthUserId();
+        if (cachedAuthUserId) {
+          vDbg("[VIEWERDBG] getViewerAuthUserId exit", {
+            path: "RM_inner_cache_hit_auth_userId",
+            cacheHit: true,
+            returnedAuthUserId: cachedAuthUserId,
+            t: Date.now(),
+          });
+          return cachedAuthUserId;
         }
+        // No early return when the user id is missing — retry getSession/getUser below.
 
         // [ABORT CHECK] Check if aborted before making requests
         if (signal.aborted) {
@@ -637,11 +664,14 @@ export async function getViewerAuthUserId(): Promise<string | null> {
         // [CACHE UPDATE] Update cache with userId
         // Preserve profileId if it exists (from getViewerId() call)
         // This allows both functions to work together seamlessly
+        if (!viewerIdentityStillCurrent(authId)) return null;
         authCache = {
           userId: authId,
-          profileId: authCache?.profileId || null, // Preserve existing profileId
+          profileId: authCache?.userId === authId ? authCache.profileId : null,
           timestamp: Date.now(),
+          generation: getSessionSnapshot().generation,
         };
+        if (!viewerIdentityStillCurrent(authId)) return null;
 
         vDbg("[VIEWERDBG] getViewerAuthUserId exit", {
           path: "session_or_user_resolved",
