@@ -1485,14 +1485,6 @@ export async function follow(targetProfileId: string) {
       following_id: targetProfileId,
       is_private: isPrivateAccount,
     });
-
-    // Get follower's auth user_id for notifications
-    const { data: followerProfile } = await supabase
-      .from("profiles")
-      .select("user_id")
-      .eq("id", me)
-      .single();
-
     // Try different approaches to avoid the "id" field trigger issue
 
     // Method 1: Simple insert without select
@@ -1563,96 +1555,8 @@ export async function follow(targetProfileId: string) {
 
     console.log("Follow successful");
 
-    // Step 5: Create follow request notifications if account is private
-    if (isPrivateAccount) {
-      // Enhanced logging to debug notification creation issues
-      console.log(
-        "Creating notifications for private account follow request:",
-        {
-          followerProfile_user_id: followerProfile?.user_id,
-          targetProfile_user_id: targetProfile.user_id,
-          follower_id: me,
-          following_id: targetProfileId,
-        }
-      );
-
-      if (!followerProfile?.user_id) {
-        console.error(
-          "Cannot create notifications: followerProfile.user_id is missing",
-          {
-            followerProfile,
-            follower_profile_id: me,
-          }
-        );
-      } else if (!targetProfile.user_id) {
-        console.error(
-          "Cannot create notifications: targetProfile.user_id is missing",
-          {
-            targetProfile,
-            following_profile_id: targetProfileId,
-          }
-        );
-      } else {
-        try {
-          // Use database function to bypass RLS (SECURITY DEFINER)
-          // Use entity_type: 'post' to match database constraint and existing trigger pattern
-          // The actual follow request info is stored in additional_data
-
-          // Notification for account owner (received request)
-          const { error: receivedError } = await supabase.rpc(
-            "create_notification",
-            {
-              p_user_id: targetProfile.user_id, // Account owner (receives notification)
-              p_actor_id: followerProfile.user_id, // Follower (person requesting)
-              p_type: "follow",
-              p_entity_type: "post", // Use 'post' to match database constraint (matches existing trigger pattern)
-              p_entity_id: me, // Follower's profile ID
-              p_additional_data: {
-                follow_request_status: "pending",
-                follower_profile_id: me,
-                following_profile_id: targetProfileId,
-              },
-            }
-          );
-
-          // Notification for requester (sent request)
-          const { error: sentError } = await supabase.rpc(
-            "create_notification",
-            {
-              p_user_id: followerProfile.user_id, // Requester (receives notification)
-              p_actor_id: targetProfile.user_id, // Account owner
-              p_type: "follow",
-              p_entity_type: "post", // Use 'post' to match database constraint (matches existing trigger pattern)
-              p_entity_id: targetProfileId, // Account owner's profile ID
-              p_additional_data: {
-                follow_request_status: "pending",
-                follower_profile_id: me,
-                following_profile_id: targetProfileId,
-              },
-            }
-          );
-
-          if (receivedError || sentError) {
-            console.error("Error creating follow request notifications:", {
-              receivedError,
-              sentError,
-            });
-          } else {
-            console.log(
-              "Follow request notifications created successfully (received and sent)"
-            );
-          }
-        } catch (notificationError) {
-          console.error("Exception creating follow request notifications:", {
-            error: notificationError,
-            stack: (notificationError as Error)?.stack,
-          });
-          // Don't fail the follow if notification creation fails
-        }
-      }
-    }
-
-    // Step 6: Enable notifications for this user by default (only if approved)
+    // Public follows may enable the sender's own notification preference.
+    // A pending request is delivered by the follows row, not by an Activities notice.
     if (followStatus === "approved") {
       try {
         await supabase.from("notification_settings").upsert({
@@ -1776,7 +1680,8 @@ export async function approveFollowRequest(
       return { error: updateError };
     }
     const { persistedFollowUpdate } = await import("../../lib/relationshipStatus");
-    if (!persistedFollowUpdate(updated, "approved")) {
+    const persisted = persistedFollowUpdate(updated, "approved");
+    if (!persisted) {
       return {
         error: {
           message: "Follow request was not updated",

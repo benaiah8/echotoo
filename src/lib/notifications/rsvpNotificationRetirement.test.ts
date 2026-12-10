@@ -80,7 +80,7 @@ describe("Activity list / attention wiring", () => {
     const src = read("src/components/notifications/NotificationList.tsx");
     expect(src).toContain("isActivitiesSurfaceNotification");
     expect(src).not.toContain("isActivitiesSurfaceType(n.type)");
-    expect(src).toContain("pageHasMore = data.length === NOTIFICATION_PAGE_SIZE");
+    expect(src).toContain("activityPageHasMore(data, NOTIFICATION_PAGE_SIZE)");
     expect(src).toContain("markNotificationIdsAsRead(markable)");
   });
 

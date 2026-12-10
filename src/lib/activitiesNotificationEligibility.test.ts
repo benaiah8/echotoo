@@ -10,6 +10,7 @@ import {
   isInviteResponseRsvpNotification,
   isObsoleteGoingRsvpNotification,
   isObsoleteGoingRsvpPushPayload,
+  isPendingFollowRequestNotification,
 } from "./activitiesNotificationEligibility";
 
 function goingRsvp() {
@@ -89,6 +90,33 @@ describe("RSVP vs invitation eligibility", () => {
       isActivitiesSurfaceNotification({
         type: "rsvp",
         additional_data: parsed,
+      }),
+    ).toBe(true);
+  });
+
+  it("keeps an approved follow notice and hides a pending follow request", () => {
+    expect(
+      isPendingFollowRequestNotification({
+        type: "follow",
+        additional_data: { follow_request_status: "pending" },
+      }),
+    ).toBe(true);
+    expect(
+      isActivitiesSurfaceNotification({
+        type: "follow",
+        additional_data: { follow_request_status: "pending" },
+      }),
+    ).toBe(false);
+    expect(
+      isActivitiesSurfaceNotification({
+        type: "follow",
+        additional_data: { follow_request_status: "approved" },
+      }),
+    ).toBe(true);
+    expect(
+      isActivitiesSurfaceNotification({
+        type: "follow",
+        additional_data: {},
       }),
     ).toBe(true);
   });

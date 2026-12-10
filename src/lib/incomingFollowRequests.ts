@@ -4,6 +4,7 @@
  * A resolved id stays out of this snapshot until a current read no longer returns it.
  */
 
+import { getProfileCached } from "./profileCache";
 import { supabase } from "./supabaseClient";
 import {
   getSessionGeneration,
@@ -241,15 +242,17 @@ async function fetchIncoming(
     hydrated: hydrated || snapshot.hydrated,
     rows: settled.rows.map((row) => {
       const profile = profiles.get(row.followerId);
+      const cached = profile ? null : getProfileCached(row.followerId);
       const previous = snapshot.rows.find((item) => item.followerId === row.followerId);
       return {
         followerId: row.followerId,
         followingId: row.followingId,
         createdAt: row.createdAt,
-        userId: profile?.user_id ?? previous?.userId ?? null,
-        username: profile?.username ?? previous?.username ?? null,
-        displayName: profile?.display_name ?? previous?.displayName ?? null,
-        avatarUrl: profile?.avatar_url ?? previous?.avatarUrl ?? null,
+        userId: profile?.user_id ?? cached?.user_id ?? previous?.userId ?? null,
+        username: profile?.username ?? cached?.username ?? previous?.username ?? null,
+        displayName:
+          profile?.display_name ?? cached?.display_name ?? previous?.displayName ?? null,
+        avatarUrl: profile?.avatar_url ?? cached?.avatar_url ?? previous?.avatarUrl ?? null,
       };
     }),
     updatedAt: Date.now(),

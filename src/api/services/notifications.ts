@@ -11,8 +11,10 @@ import {
   setCachedNotificationCount,
   clearCachedNotificationCount,
 } from "../../lib/notificationCountCache";
-import { ACTIVITIES_EXCLUDE_OBSOLETE_GOING_RSVP_OR } from "../../lib/activitiesNotificationEligibility";
-import { mergeIncomingFollowRequests } from "../../lib/relationshipStatus";
+import {
+  ACTIVITIES_EXCLUDE_OBSOLETE_GOING_RSVP_OR,
+  ACTIVITIES_EXCLUDE_PENDING_FOLLOW_REQUEST_OR,
+} from "../../lib/activitiesNotificationEligibility";
 
 // [OPTIMIZATION: StrictMode] Short TTL response cache to prevent duplicate requests
 // when React 18 StrictMode remounts (mount→unmount→mount). RequestManager only
@@ -22,36 +24,6 @@ const notificationsResponseCache = new Map<
   { ts: number; data: NotificationWithActor[] }
 >();
 const NOTIFICATIONS_TTL_MS = 4000;
-
-async function attachIncomingFollowRequests(
-  notifications: NotificationWithActor[],
-  recipientUserId: string
-): Promise<NotificationWithActor[]> {
-  try {
-    const { loadIncomingFollowRequests } = await import(
-      "../../lib/incomingFollowRequests"
-    );
-    const snap = await loadIncomingFollowRequests({ hydrate: true });
-    if (snap.phase === "error" && snap.rows.length === 0) return notifications;
-    if (snap.rows.length === 0) return notifications;
-    return mergeIncomingFollowRequests(
-      notifications,
-      snap.rows.map((row) => ({
-        follower_id: row.followerId,
-        following_id: row.followingId,
-        created_at: row.createdAt,
-        follower_user_id: row.userId,
-        username: row.username,
-        display_name: row.displayName,
-        avatar_url: row.avatarUrl,
-      })),
-      recipientUserId
-    );
-  } catch (error) {
-    console.warn("[notifications] incoming follow requests unavailable:", error);
-    return notifications;
-  }
-}
 
 export type NotificationBadgeData = {
   total: number;
@@ -73,7 +45,8 @@ async function loadNotificationBadgeDataFromNetwork(
       .from("notifications")
       .select("*", { count: "exact", head: true })
       .eq("user_id", userId)
-      .eq("is_read", false);
+      .eq("is_read", false)
+      .or(ACTIVITIES_EXCLUDE_PENDING_FOLLOW_REQUEST_OR);
 
   if (signal?.aborted) {
     return { total: 0, inviteUnread: 0, activityUnread: 0 };
@@ -94,7 +67,8 @@ async function loadNotificationBadgeDataFromNetwork(
       .eq("user_id", userId)
       .eq("is_read", false)
       .not("type", "in", "(invite,saved)")
-      .or(ACTIVITIES_EXCLUDE_OBSOLETE_GOING_RSVP_OR),
+      .or(ACTIVITIES_EXCLUDE_OBSOLETE_GOING_RSVP_OR)
+      .or(ACTIVITIES_EXCLUDE_PENDING_FOLLOW_REQUEST_OR),
   ]);
 
   if (signal?.aborted) {
@@ -176,60 +150,16 @@ export async function getLatestEligibleActivityCreatedAt(): Promise<number | nul
         .eq("user_id", userId)
         .not("type", "in", "(invite,saved)")
         .or(ACTIVITIES_EXCLUDE_OBSOLETE_GOING_RSVP_OR)
+        .or(ACTIVITIES_EXCLUDE_PENDING_FOLLOW_REQUEST_OR)
         .order("created_at", { ascending: false })
         .limit(1)
         .maybeSingle();
       if (signal.aborted) return null;
       if (error) throw error;
       const notificationMs = data?.created_at ? Date.parse(data.created_at) : null;
-      const notificationAt =
-        notificationMs != null && Number.isFinite(notificationMs)
-          ? notificationMs
-          : null;
-      const { latestActivityAttentionMs } = await import(
-        "../../lib/relationshipStatus"
-      );
-      const { readIncomingFollowRequests, newestCachedIncomingFollowMs } =
-        await import("../../lib/incomingFollowRequests");
-      const cached = readIncomingFollowRequests();
-      let pendingFollowMs: number | null = null;
-      let pendingReadFailed = false;
-      if (cached.phase === "ready" || cached.rows.length > 0) {
-        pendingFollowMs = newestCachedIncomingFollowMs();
-      } else if (cached.phase === "error") {
-        pendingReadFailed = true;
-      } else {
-        try {
-          const { getViewerId } = await import("./follows");
-          const profileId = await getViewerId();
-          if (profileId && !signal.aborted) {
-            const pending = await supabase
-              .from("follows")
-              .select("created_at")
-              .eq("following_id", profileId)
-              .eq("status", "pending")
-              .order("created_at", { ascending: false })
-              .limit(1)
-              .maybeSingle();
-            if (pending.error) pendingReadFailed = true;
-            else if (pending.data?.created_at) {
-              const parsed = Date.parse(pending.data.created_at);
-              if (Number.isFinite(parsed)) pendingFollowMs = parsed;
-            }
-          }
-        } catch {
-          pendingReadFailed = true;
-        }
-      }
-      const attention = latestActivityAttentionMs(
-        notificationAt,
-        pendingFollowMs,
-        pendingReadFailed
-      );
-      if (attention === "unchanged") {
-        throw new Error("Pending follow attention unavailable");
-      }
-      return attention;
+      return notificationMs != null && Number.isFinite(notificationMs)
+        ? notificationMs
+        : null;
     },
     "high"
   );
@@ -292,7 +222,8 @@ export async function getNotifications(
       } else if (tg === "activity") {
         q = q
           .neq("type", "invite")
-          .or(ACTIVITIES_EXCLUDE_OBSOLETE_GOING_RSVP_OR);
+          .or(ACTIVITIES_EXCLUDE_OBSOLETE_GOING_RSVP_OR)
+          .or(ACTIVITIES_EXCLUDE_PENDING_FOLLOW_REQUEST_OR);
       }
       const { data, error } = await q.range(offset, offset + limit - 1);
 
@@ -361,15 +292,6 @@ export async function getNotifications(
           : null,
       }));
 
-      if (offset === 0 && tg !== "invite") {
-        const { getSessionGeneration, sessionStillOwns } = await import(
-          "../../lib/sessionOwnership"
-        );
-        const captured = getSessionGeneration();
-        const merged = await attachIncomingFollowRequests(finalResult, userId);
-        if (!sessionStillOwns(captured)) return finalResult;
-        return merged;
-      }
       return finalResult;
     },
     "high" // High priority - needed by NotificationList on mount

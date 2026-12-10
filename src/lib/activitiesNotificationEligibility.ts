@@ -75,13 +75,32 @@ export function isObsoleteGoingRsvpNotification(
   return !isInviteResponseRsvpNotification(notification);
 }
 
-/** Activity list / badge / attention: surface types minus obsolete Going. */
+/** A pending follow request belongs in Messages → Requests, not Activities. */
+export function isPendingFollowRequestNotification(
+  notification: NotificationEligibilityInput,
+): boolean {
+  if (notification.type !== "follow") return false;
+  return (
+    readAdditionalString(notification.additional_data, "follow_request_status") ===
+    "pending"
+  );
+}
+
+/** Activity list / badge / attention: surface types minus obsolete Going and pending follow requests. */
 export function isActivitiesSurfaceNotification(
   notification: NotificationEligibilityInput,
 ): boolean {
   const type =
     typeof notification.type === "string" ? notification.type : "";
   if (!isActivitiesSurfaceType(type)) return false;
+  if (
+    isPendingFollowRequestNotification({
+      type,
+      additional_data: notification.additional_data,
+    })
+  ) {
+    return false;
+  }
   return !isObsoleteGoingRsvpNotification({
     type,
     additional_data: notification.additional_data,
@@ -94,6 +113,13 @@ export function isActivitiesSurfaceNotification(
  */
 export const ACTIVITIES_EXCLUDE_OBSOLETE_GOING_RSVP_OR =
   "type.neq.rsvp,additional_data->>status.in.(accepted,declined),additional_data->>invite_id.not.is.null";
+
+/**
+ * Drop pending follow-request notices. Approved and declined follow notices stay.
+ * A follow row with no request status stays. This is ANDed with the RSVP filter.
+ */
+export const ACTIVITIES_EXCLUDE_PENDING_FOLLOW_REQUEST_OR =
+  "type.neq.follow,additional_data->>follow_request_status.is.null,additional_data->>follow_request_status.neq.pending";
 
 /**
  * Foreground push: inbox `rsvp` or transport `activity_rsvp` without invite-response fields.

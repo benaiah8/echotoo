@@ -42,10 +42,9 @@ export default function IncomingFollowRequestRow({
 }: Props) {
   const src = avatarDisplayUrl(request.avatarUrl) ?? null;
   const isPreset = isAvatarPresetValue(request.avatarUrl);
-  const name =
-    request.displayName?.trim() || request.username?.trim() || "Someone";
+  const name = request.displayName?.trim() || request.username?.trim() || "";
   const requestedLabel = formatRequestedAt(request.createdAt);
-  const initial = name.slice(0, 1).toUpperCase() || "?";
+  const initial = name.slice(0, 1).toUpperCase();
   const busy = pendingAction !== null;
 
   return (
@@ -63,17 +62,25 @@ export default function IncomingFollowRequestRow({
               draggable={false}
             />
           ) : (
-            <div className="flex h-full w-full items-center justify-center text-sm font-semibold text-[var(--text)]/70">
+            <div
+              className={`flex h-full w-full items-center justify-center text-sm font-semibold text-[var(--text)]/70 ${
+                name ? "" : "animate-pulse"
+              }`}
+            >
               {initial}
             </div>
           )}
         </div>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[15px] font-semibold leading-tight text-[var(--text)]">
-            {name}
-          </p>
+          {name ? (
+            <p className="truncate text-[15px] font-semibold leading-tight text-[var(--text)]">
+              {name}
+            </p>
+          ) : (
+            <div className="h-4 w-24 animate-pulse rounded bg-[var(--surface-2)]" aria-hidden />
+          )}
           <p className="truncate text-[13px] leading-snug text-[var(--text)]/70">
-            Requested to follow you
+            Follow request
             {requestedLabel ? ` · ${requestedLabel}` : ""}
           </p>
         </div>

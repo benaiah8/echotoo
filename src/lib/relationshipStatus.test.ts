@@ -203,6 +203,13 @@ describe("relationship status", () => {
       "utf8"
     );
     expect(row).toContain('aria-label={pendingAction === "accept"');
+    expect(row).toContain("Follow request");
+    expect(row).not.toContain("Requested to follow you");
     expect(row).not.toContain("min-w-[6.5rem]");
+    const followFn = follows.slice(
+      follows.indexOf("export async function follow("),
+      follows.indexOf("async function finishFollowResolutionNotice")
+    );
+    expect(followFn).not.toContain("follow_request_status");
   });
 });
