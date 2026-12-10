@@ -1,32 +1,13 @@
 /**
- * Persistent Tab Container - CLEAN VERSION (Pure Computation)
+ * Persistent Tab Container
  *
- * This component keeps all core tab pages mounted simultaneously and toggles
- * their visibility using CSS display property. This enables instant navigation
- * with preserved state and scroll position.
- *
- * KEY DIFFERENCE FROM OLD VERSION:
- * - No Zustand state management
- * - No useEffect sync mechanism
- * - Pure computation from URL (single source of truth)
- * - Simpler, more reliable, Capacitor-compatible
- *
- * Architecture:
- * - All 5 core tabs are always mounted
- * - Only activeTab is visible (display: block)
- * - Others are hidden (display: none)
- * - activeTab is COMPUTED from URL, not stored in state
- * - State, scroll, and data are preserved when hidden
- *
- * Benefits:
- * - 31x faster navigation (16ms vs 500ms)
- * - No re-fetching on return (70% fewer API calls)
- * - Preserved scroll position
- * - Native app-like experience
- * - No sync issues (single source of truth)
- * - Simpler code (150 lines vs 420 lines)
- *
- * @see PHASE0_VERIFICATION.md for architecture details
+ * The URL selects the visible tab. Home, People, Messages, and own Profile
+ * mount on first need, then stay mounted for the current account. Notifications
+ * mount only while visible. Another profile remounts when its username or
+ * account changes. Hidden and Create-covered tabs stay in the tree but are not
+ * active. `lifecycleSuspended` stays false: it is a single global latch, and
+ * turning it on would mark the visible tab inactive. Per-tab `useTabActive`
+ * and `covered` are the lifecycle signal.
  */
 
 import React, {
@@ -37,13 +18,22 @@ import React, {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
 } from "react";
+import { useSelector } from "react-redux";
 import {
   useLocation,
   useNavigate,
   useNavigationType,
 } from "react-router-dom";
 import { logTabActive } from "../lib/tabVisibilityDebug";
+import {
+  EMPTY_RETAINED_MOUNTS,
+  nextRetainedMountState,
+  requiredRetainedMount,
+  retainedOwnerKey,
+  type RetainedMountState,
+} from "../lib/retainedTabMount";
 import {
   tabTransitionNoteActive,
   tabTransitionNoteLayout,
@@ -129,7 +119,10 @@ const TabVisibilityContext = createContext<{
   displayTab: TabId;
   /** Fullscreen Create covers tabs — no tab is "visible" for effects/scroll. */
   covered: boolean;
-  /** Retained for callers. Paint-first suspension was removed; this stays false. */
+  /**
+   * Global paint-first latch. Stays false. Hidden work uses useTabActive;
+   * Create cover uses `covered`. A true value would also suspend the visible tab.
+   */
   lifecycleSuspended: boolean;
 }>({
   activeTab: "home",
@@ -233,7 +226,7 @@ export function useTabShellVisible(tab: TabId): boolean {
  * People leave/cover signal.
  * `activeTab` is `"people"` or a stable sentinel while any other tab is showing,
  * so Messages↔Profile does not re-render the People shell. Create cover updates
- * `covered` on its own. `lifecycleSuspended` stays false.
+ * `covered` on its own. `lifecycleSuspended` stays false so the visible tab stays active.
  * The only caller compares `activeTab === "people"`.
  */
 export function useTabVisibility(): {
@@ -331,6 +324,35 @@ export function PersistentTabContainer({
 
   const displayTab: TabId = activeTab;
   const lifecycleSuspended = false;
+  const authUserId = useSelector(
+    (s: { auth?: { user?: { id?: string } | null } }) =>
+      s.auth?.user?.id ?? null,
+  );
+  const ownerKey = retainedOwnerKey(authUserId);
+  const [retainedMount, setRetainedMount] = useState<{
+    ownerKey: string;
+    mounted: RetainedMountState;
+  }>(() => ({ ownerKey, mounted: EMPTY_RETAINED_MOUNTS }));
+  const requiredMount = requiredRetainedMount({
+    activeTab,
+    mountHome: mountHomeTab,
+    tabsCovered,
+  });
+  const mounted = nextRetainedMountState(
+    retainedMount.mounted,
+    retainedMount.ownerKey,
+    ownerKey,
+    requiredMount,
+  );
+  if (
+    retainedMount.ownerKey !== ownerKey ||
+    mounted.home !== retainedMount.mounted.home ||
+    mounted.people !== retainedMount.mounted.people ||
+    mounted.messages !== retainedMount.mounted.messages ||
+    mounted.profile !== retainedMount.mounted.profile
+  ) {
+    setRetainedMount({ ownerKey, mounted });
+  }
 
   const tabVisible = useCallback(
     (tab: TabId) => !tabsCovered && displayTab === tab,
@@ -493,49 +515,58 @@ export function PersistentTabContainer({
             minHeight: "100vh",
           }}
         >
-          {mountHomeTab ? <HomePage /> : null}
+          {mounted.home ? <HomePage key={ownerKey} /> : null}
         </div>
 
-        {/* People Tab — stay mounted like Home after first authed render */}
+        {/* People — first visit, then retained for this account */}
         <div
           data-tab="people"
+          data-tab-mounted={mounted.people ? "true" : "false"}
           style={{
             display: tabVisible("people") ? "block" : "none",
             width: "100%",
             minHeight: "100vh",
           }}
         >
-          <RequireAuthRoute enforceRedirect={tabVisible("people")}>
-            <PeoplePage />
-          </RequireAuthRoute>
+          {mounted.people ? (
+            <RequireAuthRoute enforceRedirect={tabVisible("people")}>
+              <PeoplePage key={ownerKey} />
+            </RequireAuthRoute>
+          ) : null}
         </div>
 
-        {/* Messages inbox Tab — stay mounted like People after first authed render */}
+        {/* Messages — first visit, then retained for this account */}
         <div
           data-tab="messages"
+          data-tab-mounted={mounted.messages ? "true" : "false"}
           style={{
             display: tabVisible("messages") ? "block" : "none",
             width: "100%",
             minHeight: "100vh",
           }}
         >
-          <RequireAuthRoute enforceRedirect={tabVisible("messages")}>
-            <MessagesInboxPage />
-          </RequireAuthRoute>
+          {mounted.messages ? (
+            <RequireAuthRoute enforceRedirect={tabVisible("messages")}>
+              <MessagesInboxPage key={ownerKey} />
+            </RequireAuthRoute>
+          ) : null}
         </div>
 
-        {/* Own Profile Tab — stay mounted like Home / People / Messages */}
+        {/* Own Profile — first visit, then retained for this account */}
         <div
           data-tab="profile"
+          data-tab-mounted={mounted.profile ? "true" : "false"}
           style={{
             display: tabVisible("profile") ? "block" : "none",
             width: "100%",
             minHeight: "100vh",
           }}
         >
-          <RequireAuthRoute enforceRedirect={tabVisible("profile")}>
-            <OwnProfilePage />
-          </RequireAuthRoute>
+          {mounted.profile ? (
+            <RequireAuthRoute enforceRedirect={tabVisible("profile")}>
+              <OwnProfilePage key={ownerKey} />
+            </RequireAuthRoute>
+          ) : null}
         </div>
 
         {/* Notifications Tab */}
@@ -549,7 +580,7 @@ export function PersistentTabContainer({
         >
           {tabVisible("notifications") ? (
             <RequireAuthRoute>
-              <NotificationPage />
+              <NotificationPage key={ownerKey} />
             </RequireAuthRoute>
           ) : null}
         </div>
@@ -571,7 +602,7 @@ export function PersistentTabContainer({
           {profileUsername && (
             <OtherProfilePage
               username={profileUsername}
-              key={profileUsername}
+              key={`${ownerKey}:${profileUsername}`}
             />
           )}
         </div>

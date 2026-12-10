@@ -94,15 +94,17 @@ describe("tabTransitionDebug wiring (N1c)", () => {
     expect(container).not.toContain("content-visibility");
   });
 
-  it("4. does not alter visibility/mount/cache/media surfaces in this phase", () => {
+  it("4. keeps tab navigation and lazy-retains major screens", () => {
     expect(tab).not.toContain("content-visibility");
     expect(tab).toContain("navigate(homePath)");
     expect(tab).toContain("navigate(Paths.profileMe)");
     expect(tab).toContain("navigate(Paths.people)");
     expect(tab).toContain("navigate(Paths.messages)");
-    expect(container).toContain("<HomePage />");
-    expect(container).toContain("<PeoplePage />");
-    expect(container).toContain("<MessagesInboxPage />");
+    expect(container).toContain("nextRetainedMountState");
+    expect(container).toContain("<HomePage key={ownerKey} />");
+    expect(container).toContain("<PeoplePage key={ownerKey} />");
+    expect(container).toContain("<MessagesInboxPage key={ownerKey} />");
+    expect(container).toContain("mounted.people ?");
   });
 
   it("5. inactive tabs do not subscribe to every location change", () => {
