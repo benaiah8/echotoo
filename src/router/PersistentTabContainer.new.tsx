@@ -34,6 +34,7 @@ import {
   retainedOwnerKey,
   type RetainedMountState,
 } from "../lib/retainedTabMount";
+import { presentedTabs, settledTabSlide } from "../lib/tabSlide";
 import {
   tabTransitionNoteActive,
   tabTransitionNoteLayout,
@@ -283,6 +284,11 @@ interface PersistentTabContainerProps {
   /** When false, home feed is not mounted (e.g. startup splash). Default true. */
   mountHomeTab?: boolean;
   /**
+   * False until the session is a confirmed guest or account.
+   * Unresolved startup must not mount retained trees as a guest.
+   */
+  accountSurfacesReady?: boolean;
+  /**
    * Create (and similar) fullscreen flows: keep tabs mounted under the shell but
    * treat none as visible — prevents Home refresh/scroll while covered.
    */
@@ -308,6 +314,7 @@ interface PersistentTabContainerProps {
 export function PersistentTabContainer({
   backgroundPath,
   mountHomeTab = true,
+  accountSurfacesReady = true,
   tabsCovered = false,
 }: PersistentTabContainerProps = {}) {
   const location = useLocation();
@@ -337,12 +344,14 @@ export function PersistentTabContainer({
     activeTab,
     mountHome: mountHomeTab,
     tabsCovered,
+    accountSurfacesReady,
   });
   const mounted = nextRetainedMountState(
     retainedMount.mounted,
     retainedMount.ownerKey,
     ownerKey,
     requiredMount,
+    !accountSurfacesReady,
   );
   if (
     retainedMount.ownerKey !== ownerKey ||
@@ -355,8 +364,10 @@ export function PersistentTabContainer({
   }
 
   const tabVisible = useCallback(
-    (tab: TabId) => !tabsCovered && displayTab === tab,
-    [tabsCovered, displayTab]
+    (tab: TabId) =>
+      !tabsCovered &&
+      presentedTabs(settledTabSlide(displayTab)).includes(tab),
+    [tabsCovered, displayTab],
   );
 
   // Origin for immersive People Close/Back. Ref-only: does not drive candidate data.
@@ -578,7 +589,7 @@ export function PersistentTabContainer({
             minHeight: "100vh",
           }}
         >
-          {tabVisible("notifications") ? (
+          {accountSurfacesReady && tabVisible("notifications") ? (
             <RequireAuthRoute>
               <NotificationPage key={ownerKey} />
             </RequireAuthRoute>
@@ -599,7 +610,7 @@ export function PersistentTabContainer({
           This ensures clean state for different profiles
           Pass username as prop since useParams() won't work here
         */}
-          {profileUsername && (
+          {accountSurfacesReady && profileUsername && (
             <OtherProfilePage
               username={profileUsername}
               key={`${ownerKey}:${profileUsername}`}

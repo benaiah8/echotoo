@@ -25,7 +25,10 @@ export function requiredRetainedMount(input: {
   activeTab: string;
   mountHome: boolean;
   tabsCovered: boolean;
+  /** False while the session is uninitialized or the resolve cap fired. */
+  accountSurfacesReady?: boolean;
 }): RetainedMountState {
+  if (input.accountSurfacesReady === false) return EMPTY_RETAINED_MOUNTS;
   return {
     home:
       input.mountHome &&
@@ -41,8 +44,9 @@ export function nextRetainedMountState(
   previousOwnerKey: string,
   ownerKey: string,
   required: RetainedMountState,
+  replace = false,
 ): RetainedMountState {
-  if (previousOwnerKey !== ownerKey) return required;
+  if (replace || previousOwnerKey !== ownerKey) return required;
   return {
     home: previous.home || required.home,
     people: previous.people || required.people,

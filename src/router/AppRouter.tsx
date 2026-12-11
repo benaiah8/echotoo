@@ -174,9 +174,14 @@ function isTabPath(pathname: string): boolean {
 type AppRouterProps = {
   /** When false, tab pages (incl. home feed) are not mounted — used during startup splash. */
   contentReady?: boolean;
+  /** False while auth is uninitialized or the resolve cap left it unresolved. */
+  accountSurfacesReady?: boolean;
 };
 
-export default function AppRouter({ contentReady = true }: AppRouterProps) {
+export default function AppRouter({
+  contentReady = true,
+  accountSurfacesReady = true,
+}: AppRouterProps) {
   const location = useLocation();
   const state = location.state as { backgroundLocation?: Location } | null;
   const requestedBackground = state?.backgroundLocation;
@@ -237,7 +242,8 @@ export default function AppRouter({ contentReady = true }: AppRouterProps) {
             (isCreateRoute ? appHomePath() : undefined)
           }
           tabsCovered={isCreateRoute}
-          mountHomeTab={contentReady}
+          mountHomeTab={contentReady && accountSurfacesReady}
+          accountSurfacesReady={accountSurfacesReady}
         />
       )}
 

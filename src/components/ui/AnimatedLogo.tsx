@@ -4,15 +4,19 @@ import { getOwlLogoPath } from "../../lib/assets";
 interface AnimatedLogoProps {
   onComplete?: () => void;
   duration?: number; // Animation duration in ms
+  /** Stay up until the parent removes the splash. No timer. */
+  hold?: boolean;
 }
 
 export default function AnimatedLogo({
   onComplete,
   duration = 3000,
+  hold = false,
 }: AnimatedLogoProps) {
   const [isVisible, setIsVisible] = useState(true);
 
   useEffect(() => {
+    if (hold) return;
     const timer = setTimeout(() => {
       setIsVisible(false);
       setTimeout(() => {
@@ -21,7 +25,7 @@ export default function AnimatedLogo({
     }, duration);
 
     return () => clearTimeout(timer);
-  }, [duration, onComplete]);
+  }, [duration, hold, onComplete]);
 
   // Generate random stars for background
   const stars = Array.from({ length: 50 }, (_, i) => ({

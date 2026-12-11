@@ -84,6 +84,27 @@ describe("retained tab mount", () => {
     expect(mounted.people).toBe(true);
   });
 
+  it("does not mount account trees while the session is unresolved", () => {
+    const mounted = nextRetainedMountState(
+      { home: true, people: true, messages: false, profile: false },
+      "guest",
+      "guest",
+      requiredRetainedMount({
+        activeTab: "people",
+        mountHome: true,
+        tabsCovered: false,
+        accountSurfacesReady: false,
+      }),
+      true,
+    );
+    expect(mounted).toEqual({
+      home: false,
+      people: false,
+      messages: false,
+      profile: false,
+    });
+  });
+
   it("does not mount Home while the splash still withholds it", () => {
     const mounted = nextRetainedMountState(
       EMPTY_RETAINED_MOUNTS,

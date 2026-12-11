@@ -1,4 +1,4 @@
-﻿import "./App.css";
+import "./App.css";
 import GlobalErrorHandler from "./wrappers/GlobalErrorHandler";
 import AppErrorBoundary from "./wrappers/AppErrorBoundary";
 import AppRouter from "./router/AppRouter";
@@ -12,6 +12,7 @@ import { runPreviousAccountCleanup } from "./lib/sessionIsolation";
 import {
   applyBootstrapSession,
   applySessionAuthEvent,
+  getSessionSnapshot,
 } from "./lib/sessionOwnership";
 import { applyTheme, getInitialTheme } from "./lib/theme";
 import { initDmMessageTextSize } from "./lib/messages/dmMessageTextSize";
@@ -26,10 +27,14 @@ import AuthContentReturnPathCapture from "./components/AuthContentReturnPathCapt
 import DesktopShellWrapper from "./components/DesktopShellWrapper";
 import AppFloatingChrome from "./components/AppFloatingChrome";
 import PublicDocumentSeo from "./components/PublicDocumentSeo";
+import { isNativeApp } from "./lib/storage/utils/capacitorDetection";
 import {
-  isCapacitor,
-  isNativeApp,
-} from "./lib/storage/utils/capacitorDetection";
+  sameStartupShell,
+  SESSION_RESOLVE_CAP_MS,
+  shellAllowsAccountSurfaces,
+  startupShellFromSession,
+  type StartupShell,
+} from "./lib/startupShell";
 import { dbg, dumpAuthEnv } from "./lib/authDebug";
 import { store } from "./app/store";
 import AnimatedLogo from "./components/ui/AnimatedLogo";
@@ -61,7 +66,14 @@ import EchoFeedDebugPanel from "./components/dev/EchoFeedDebugPanel";
 
 function App() {
   const dispatch = useDispatch();
-  const [showSplash, setShowSplash] = useState(true);
+  const [shell, setShell] = useState<StartupShell>({ kind: "pending" });
+  const showSplash = shell.kind === "pending";
+  const accountSurfacesReady = shellAllowsAccountSurfaces(shell);
+
+  const noteSessionShell = (timedOut: boolean) => {
+    const next = startupShellFromSession(getSessionSnapshot().phase, timedOut);
+    setShell((current) => (sameStartupShell(current, next) ? current : next));
+  };
 
   if (process.env.NODE_ENV !== "production") {
     // @ts-ignore
@@ -74,13 +86,14 @@ function App() {
   useEffect(() => registerDevBunnyUploadInitSmokeTestHook(), []);
 
   useEffect(() => {
+    if (showSplash) return;
     const stopErrorCorrelation = installVideoCrashErrorCorrelation();
     installVideoCrashDiagWindowHook();
     void emitVideoCrashStartupDiagnostic();
     return () => {
       stopErrorCorrelation();
     };
-  }, []);
+  }, [showSplash]);
 
   useEffect(() => {
     applyTheme(getInitialTheme());
@@ -97,6 +110,8 @@ function App() {
 
     dumpAuthEnv();
 
+    const cap = window.setTimeout(() => noteSessionShell(true), SESSION_RESOLVE_CAP_MS);
+
     let authDbgOrder = 0;
     supabase.auth.getSession().then(({ data }) => {
       const u = data.session?.user;
@@ -107,6 +122,7 @@ function App() {
         hasUserId: !!u?.id,
       });
       const boot = applyBootstrapSession(u?.id ?? null);
+      noteSessionShell(false);
       if (boot.kind === "noop") return;
       dispatch(setAuthUser(u ? { id: u.id, email: u.email } : (null as any)));
     });
@@ -121,6 +137,7 @@ function App() {
       });
 
       const transition = applySessionAuthEvent(event, u?.id ?? null);
+      noteSessionShell(false);
       if (transition.kind === "noop") return;
 
       // Feed and viewer stores clear only when the account boundary changes.
@@ -147,6 +164,7 @@ function App() {
     });
 
     return () => {
+      window.clearTimeout(cap);
       stopSafeArea();
       sub.subscription.unsubscribe();
       // Cleanup network recovery on unmount
@@ -158,10 +176,7 @@ function App() {
     <GlobalErrorHandler>
       {/* Animated Logo Splash Screen */}
       {showSplash && (
-        <AnimatedLogo
-          duration={isCapacitor() ? 3000 : 600}
-          onComplete={() => setShowSplash(false)}
-        />
+        <AnimatedLogo hold />
       )}
 
       {/* Router MUST wrap BottomTab and all route content */}
@@ -170,7 +185,7 @@ function App() {
         <PublicDocumentSeo />
         {!showSplash && isNativeApp() && <NativePushTapNavigationBridge />}
         {!showSplash && isNativeApp() && <NativePushForegroundBridge />}
-        <UsageAnalyticsMount />
+        {!showSplash && <UsageAnalyticsMount />}
         <PostEngagementRealtimeMount />
         <MessagesUnreadRealtimeMount />
         <MessagesActivitiesAttentionMount />
@@ -188,7 +203,10 @@ function App() {
               <div className="app-shell">
                 <DesktopShellWrapper>
                   <OnboardingWrapper>
-                    <AppRouter contentReady={!showSplash} />
+                    <AppRouter
+                      contentReady={!showSplash}
+                      accountSurfacesReady={accountSurfacesReady}
+                    />
                   </OnboardingWrapper>
                 </DesktopShellWrapper>
 
