@@ -1,0 +1,62 @@
+/**
+ * Finger gesture decisions. Progress is 0 at the committed tab and 1 at the
+ * adjacent tab. The URL changes only when a gesture completes.
+ */
+
+export const TAB_SWIPE_CLAIM_PX = 12;
+export const TAB_SWIPE_COMPLETE_PROGRESS = 0.3;
+export const TAB_SWIPE_FLICK_PX_PER_MS = 0.5;
+export const TAB_SWIPE_SETTLE_MS = 220;
+export const TAB_SWIPE_EASING = "cubic-bezier(0.33, 1, 0.68, 1)";
+export const TAB_SWIPE_EDGE_PX = 24;
+
+export function tabSwipeShouldYieldToScroll(dx: number, dy: number): boolean {
+  return Math.abs(dy) > TAB_SWIPE_CLAIM_PX && Math.abs(dy) >= Math.abs(dx);
+}
+
+export function tabSwipeShouldClaim(dx: number, dy: number): boolean {
+  return Math.abs(dx) >= TAB_SWIPE_CLAIM_PX && Math.abs(dx) > Math.abs(dy);
+}
+
+export function tabSwipeShouldComplete(
+  progress: number,
+  velocityPxPerMs: number,
+): boolean {
+  if (progress >= TAB_SWIPE_COMPLETE_PROGRESS) return true;
+  return progress > 0.05 && velocityPxPerMs >= TAB_SWIPE_FLICK_PX_PER_MS;
+}
+
+/** Forward moves the source left. Incoming sits one viewport toward the finger. */
+export function tabSwipeTranslateX(
+  role: "source" | "incoming",
+  sign: 1 | -1,
+  progress: number,
+  width: number,
+): number {
+  const clamped = Math.min(1, Math.max(0, progress));
+  if (role === "source") return -sign * clamped * width;
+  return sign * width * (1 - clamped);
+}
+
+const HORIZONTAL_OWNER =
+  'input, textarea, select, [contenteditable="true"], [role="dialog"], [aria-modal="true"], [data-horizontal-gesture], [data-people-discover-photo-swipe], [data-people-deck-carousel-host], .swiper, .overflow-x-auto, .touch-pan-x';
+
+export function tabSwipeBlockedByTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return true;
+  if (target.closest(HORIZONTAL_OWNER)) return true;
+  let el: Element | null = target;
+  while (el && el !== document.body) {
+    const style = window.getComputedStyle(el);
+    const overflowX = style.overflowX;
+    if (
+      (overflowX === "auto" || overflowX === "scroll") &&
+      el.scrollWidth > el.clientWidth + 4
+    ) {
+      return true;
+    }
+    const touchAction = style.touchAction;
+    if (touchAction === "none" || touchAction.includes("pan-x")) return true;
+    el = el.parentElement;
+  }
+  return false;
+}

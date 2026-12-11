@@ -1,12 +1,8 @@
 /**
- * Visual presentation for major-tab slides. The URL stays the committed route.
- * A transition may show two surfaces. It does not write history until complete.
- * Cancellation leaves the committed tab in place.
- *
- * Major order is Home, People, Messages, Profile. Non-adjacent moves are one
- * slide in that direction, not a walk through the tabs between them.
- * Horizontal carousels, Duo, vertical scroll, text fields, and overlays do not
- * use this gesture. Native and browser back stay on the history entry.
+ * Major-tab order and the presentation contract.
+ * A finger gesture may show the committed tab and one adjacent tab.
+ * It does not write history until the gesture completes.
+ * Bottom-tab taps do not use this presentation. They navigate immediately.
  */
 
 export const MAJOR_TAB_ORDER = ["home", "people", "messages", "profile"] as const;
@@ -67,98 +63,15 @@ export function cancelTabSlide<T extends string>(
   return settledTabSlide(state.committed);
 }
 
-export const TAB_SLIDE_MS = 280;
-export const TAB_SLIDE_EASING = "cubic-bezier(0.33, 1, 0.68, 1)";
-
 export function isMajorTab(tab: string | null | undefined): tab is MajorTabId {
   return MAJOR_TAB_ORDER.includes(tab as MajorTabId);
 }
 
-export type LiveTabSlide = {
-  id: number;
-  from: MajorTabId;
-  to: MajorTabId;
-  path: string;
-  /** True after the single navigate has been requested. */
-  committing: boolean;
-};
-
-export type TabSlideSession = {
-  slide: LiveTabSlide | null;
-  seq: number;
-  scrollY: Partial<Record<MajorTabId, number>>;
-};
-
-export type TabSlideRequestEffect =
-  | { type: "refresh" }
-  | { type: "navigate"; path: string }
-  | { type: "slide" }
-  | { type: "ignore" }
-  | { type: "cancel" };
-
-export function reduceTabSlideRequest(
-  session: TabSlideSession,
-  input: {
-    from: MajorTabId | null;
-    to: MajorTabId;
-    path: string;
-    reduceMotion: boolean;
-  },
-): { session: TabSlideSession; effect: TabSlideRequestEffect } {
-  if (input.reduceMotion || !input.from) {
-    return {
-      session: { ...session, slide: null },
-      effect: { type: "navigate", path: input.path },
-    };
-  }
-  const slide = session.slide;
-  if (!slide && input.from === input.to) {
-    return { session, effect: { type: "refresh" } };
-  }
-  if (slide && slide.to === input.to) {
-    return { session, effect: { type: "ignore" } };
-  }
-  if (slide && input.to === slide.from) {
-    return {
-      session: { ...session, slide: null },
-      effect: { type: "cancel" },
-    };
-  }
-  if (!slide && input.from === input.to) {
-    return { session, effect: { type: "refresh" } };
-  }
-  const next: LiveTabSlide = {
-    id: session.seq + 1,
-    from: slide?.from ?? input.from,
-    to: input.to,
-    path: input.path,
-    committing: false,
-  };
-  return {
-    session: { ...session, seq: next.id, slide: next },
-    effect: { type: "slide" },
-  };
-}
-
-export function markTabSlideCommitting(session: TabSlideSession, id: number): TabSlideSession {
-  if (!session.slide || session.slide.id !== id || session.slide.committing) return session;
-  return { ...session, slide: { ...session.slide, committing: true } };
-}
-
-export function clearTabSlideIfCurrent(session: TabSlideSession, id: number): TabSlideSession {
-  if (!session.slide || session.slide.id !== id) return session;
-  return { ...session, slide: null };
-}
-
-/** Incoming translate starts offscreen. Forward moves the outgoing pane left. */
-export function tabSlideOffsetPercent(
+export function adjacentMajorTab(
   tab: MajorTabId,
-  slide: Pick<LiveTabSlide, "from" | "to">,
-  shifted: boolean,
-): number {
-  const forward = tabSlideDirection(slide.from, slide.to) !== "back";
-  const sign = forward ? 1 : -1;
-  if (tab === slide.from) return shifted ? -100 * sign : 0;
-  if (tab === slide.to) return shifted ? 0 : 100 * sign;
-  return 0;
+  direction: "forward" | "back",
+): MajorTabId | null {
+  const index = MAJOR_TAB_ORDER.indexOf(tab);
+  const next = direction === "forward" ? index + 1 : index - 1;
+  return MAJOR_TAB_ORDER[next] ?? null;
 }

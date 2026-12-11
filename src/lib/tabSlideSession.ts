@@ -1,31 +1,32 @@
 /**
- * One in-flight major-tab slide. The latest tap replaces it.
- * React Router is notified once, when the slide commits.
- *
- * Finger-driven navigation is not enabled. It should reuse this session:
- * progress 0–1, direction, the same from/to surfaces, cancel versus complete,
- * and one history commit. Write transforms on the pane nodes during the
- * pointer move. Do not render React on each move. A gesture must not claim
- * vertical scrolling, Duo, People or media carousels, text fields, the
- * keyboard, drawers, native edge-back, or browser back.
+ * One in-flight adjacent-tab gesture. Finger progress is painted on the panes.
+ * React Router is notified once, after the gesture completes.
+ * A bottom-tab tap does not start a gesture.
  */
 
-import {
-  clearTabSlideIfCurrent,
-  isMajorTab,
-  markTabSlideCommitting,
-  reduceTabSlideRequest,
-  type LiveTabSlide,
-  type MajorTabId,
-  type TabSlideRequestEffect,
-  type TabSlideSession,
-} from "./tabSlide";
+import { type MajorTabId } from "./tabSlide";
+
+export type TabGesturePhase = "drag" | "settle" | "commit";
+
+export type TabGesture = {
+  id: number;
+  from: MajorTabId;
+  to: MajorTabId;
+  path: string;
+  /** 1: next tab (finger left). -1: previous tab (finger right). */
+  sign: 1 | -1;
+  phase: TabGesturePhase;
+};
+
+type Painter = (progress: number, animate: boolean) => void;
 
 const listeners = new Set<() => void>();
 
-let session: TabSlideSession = { slide: null, seq: 0, scrollY: {} };
-let restoreY = 0;
+let gesture: TabGesture | null = null;
+let seq = 0;
+let progress = 0;
 let committer: ((path: string) => void) | null = null;
+let painter: Painter | null = null;
 
 function emit(): void {
   for (const listener of listeners) listener();
@@ -36,16 +37,20 @@ export function subscribeTabSlide(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-export function getTabSlide(): LiveTabSlide | null {
-  return session.slide;
+export function getTabSlide(): TabGesture | null {
+  return gesture;
 }
 
-export function getTabSlideSnapshot(): TabSlideSession {
-  return session;
+export function getTabGestureProgress(): number {
+  return progress;
 }
 
 export function registerTabSlideCommitter(fn: ((path: string) => void) | null): void {
   committer = fn;
+}
+
+export function registerTabGesturePainter(fn: Painter | null): void {
+  painter = fn;
 }
 
 export function prefersReducedMotion(): boolean {
@@ -55,75 +60,70 @@ export function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-export function requestMajorTabSlide(input: {
-  from: MajorTabId | null;
+export function beginTabGesture(input: {
+  from: MajorTabId;
   to: MajorTabId;
   path: string;
-}): TabSlideRequestEffect {
-  const reduced = reduceTabSlideRequest(session, {
-    ...input,
-    reduceMotion: prefersReducedMotion(),
-  });
-  session = reduced.session;
-  if (reduced.effect.type === "cancel") restoreY = session.scrollY[input.to] ?? restoreY;
+  sign: 1 | -1;
+}): TabGesture {
+  seq += 1;
+  progress = 0;
+  gesture = { id: seq, ...input, phase: "drag" };
   emit();
-  return reduced.effect;
+  return gesture;
 }
 
-export function rememberTabScroll(tab: MajorTabId, y: number): void {
-  session = { ...session, scrollY: { ...session.scrollY, [tab]: y } };
-}
-
-export function rememberedTabScroll(tab: MajorTabId): number {
-  return session.scrollY[tab] ?? 0;
-}
-
-export function noteSlideRestoreY(y: number): void {
-  restoreY = y;
-}
-
-export function consumeSlideRestoreY(): number {
-  return restoreY;
-}
-
-/** Ask the router to commit. A stale id does nothing. */
-export function commitTabSlide(id: number): void {
-  const current = session.slide;
-  if (!current || current.id !== id || current.committing) return;
-  session = markTabSlideCommitting(session, id);
-  restoreY = session.scrollY[current.to] ?? 0;
+/** Remember the release target and let the container animate it. */
+export function armTabGestureSettle(id: number, target: number): void {
+  if (!gesture || gesture.id !== id || gesture.phase !== "drag") return;
+  progress = Math.min(1, Math.max(0, target));
+  gesture = { ...gesture, phase: "settle" };
   emit();
+}
+
+/** Direct paint. Does not render React. */
+export function paintTabGesture(next: number, animate: boolean): void {
+  if (!gesture || gesture.phase === "commit") return;
+  progress = Math.min(1, Math.max(0, next));
+  painter?.(progress, animate);
+}
+
+export function commitTabGesture(id: number): void {
+  const current = gesture;
+  if (!current || current.id !== id || current.phase === "commit") return;
+  gesture = { ...current, phase: "commit" };
+  progress = 1;
+  emit();
+  painter?.(1, false);
   committer?.(current.path);
 }
 
-export function settleTabSlide(id: number): void {
-  const next = clearTabSlideIfCurrent(session, id);
-  if (next === session) return;
-  session = next;
+export function clearTabGesture(id: number): void {
+  if (!gesture || gesture.id !== id) return;
+  gesture = null;
+  progress = 0;
   emit();
 }
 
-export function cancelTabSlideSession(): void {
-  if (!session.slide) return;
-  const from = session.slide.from;
-  restoreY = session.scrollY[from] ?? restoreY;
-  session = { ...session, slide: null };
+export function cancelTabGesture(id: number): void {
+  if (!gesture || gesture.id !== id || gesture.phase === "commit") return;
+  gesture = null;
+  progress = 0;
   emit();
 }
 
 export function clearTabSlideForAccountChange(): void {
-  session = { slide: null, seq: session.seq, scrollY: {} };
-  restoreY = 0;
+  seq += 1;
+  gesture = null;
+  progress = 0;
   emit();
 }
 
-export function majorTabIdOf(tab: string | null | undefined): MajorTabId | null {
-  return isMajorTab(tab) ? tab : null;
-}
-
 export function __resetTabSlideSessionForTests(): void {
-  session = { slide: null, seq: 0, scrollY: {} };
-  restoreY = 0;
+  gesture = null;
+  seq = 0;
+  progress = 0;
   committer = null;
+  painter = null;
   listeners.clear();
 }

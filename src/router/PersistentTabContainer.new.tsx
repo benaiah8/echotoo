@@ -36,33 +36,44 @@ import {
   type RetainedMountState,
 } from "../lib/retainedTabMount";
 import {
-  TAB_SLIDE_EASING,
-  TAB_SLIDE_MS,
+  adjacentMajorTab,
+  isMajorTab,
   presentedTabs,
   settledTabSlide,
-  tabSlideOffsetPercent,
   type MajorTabId,
 } from "../lib/tabSlide";
 import {
-  cancelTabSlideSession,
+  cancelTabGesture,
+  clearTabGesture,
   clearTabSlideForAccountChange,
-  commitTabSlide,
-  consumeSlideRestoreY,
+  commitTabGesture,
+  getTabGestureProgress,
   getTabSlide,
-  noteSlideRestoreY,
+  paintTabGesture,
+  prefersReducedMotion,
+  registerTabGesturePainter,
   registerTabSlideCommitter,
-  rememberTabScroll,
-  rememberedTabScroll,
-  settleTabSlide,
   subscribeTabSlide,
+  armTabGestureSettle,
+  beginTabGesture,
 } from "../lib/tabSlideSession";
+import {
+  TAB_SWIPE_EASING,
+  TAB_SWIPE_EDGE_PX,
+  TAB_SWIPE_SETTLE_MS,
+  tabSwipeBlockedByTarget,
+  tabSwipeShouldClaim,
+  tabSwipeShouldComplete,
+  tabSwipeShouldYieldToScroll,
+  tabSwipeTranslateX,
+} from "../lib/tabSwipe";
+import { appHomePath } from "../lib/webAppRouting";
 import {
   tabTransitionNoteActive,
   tabTransitionNoteLayout,
   tabTransitionNoteWarmCachedContentVisible,
 } from "../lib/tabTransitionDebug";
 import { Paths } from "./Paths";
-import { appHomePath } from "../lib/webAppRouting";
 import { RequireAuthRoute } from "./RequireAuthRoute";
 
 // Import core tab pages
@@ -352,10 +363,19 @@ export function PersistentTabContainer({
 
   const displayTab: TabId = activeTab;
   const lifecycleSuspended = false;
-  const slide = useSyncExternalStore(subscribeTabSlide, getTabSlide, getTabSlide);
-  const [slideShifted, setSlideShifted] = useState(false);
-  const [lockedY, setLockedY] = useState<number | null>(null);
-  const lockedScrollRef = useRef<number | null>(null);
+  const gesture = useSyncExternalStore(subscribeTabSlide, getTabSlide, getTabSlide);
+  const paneRefs = useRef<Partial<Record<MajorTabId, HTMLDivElement | null>>>({});
+  const gestureWidthRef = useRef(0);
+  const fingerProgressRef = useRef(0);
+  const animatedSettleRef = useRef<number | null>(null);
+  const pointerRef = useRef<{
+    id: number;
+    x: number;
+    y: number;
+    t: number;
+    claimed: boolean;
+    tab: MajorTabId;
+  } | null>(null);
   const authUserId = useSelector(
     (s: { auth?: { user?: { id?: string } | null } }) =>
       s.auth?.user?.id ?? null,
@@ -370,7 +390,7 @@ export function PersistentTabContainer({
     mountHome: mountHomeTab,
     tabsCovered,
     accountSurfacesReady,
-    slideTo: slide?.to ?? null,
+    slideTo: gesture?.to ?? null,
   });
   const mounted = nextRetainedMountState(
     retainedMount.mounted,
@@ -393,88 +413,88 @@ export function PersistentTabContainer({
     (tab: TabId) =>
       !tabsCovered &&
       (presentedTabs(settledTabSlide(displayTab)).includes(tab) ||
-        slide?.from === tab ||
-        slide?.to === tab),
-    [tabsCovered, displayTab, slide],
+        gesture?.from === tab ||
+        gesture?.to === tab),
+    [tabsCovered, displayTab, gesture],
   );
 
-  useEffect(() => {
-    return () => {
-      const body = document.body;
-      body.style.position = "";
-      body.style.top = "";
-      body.style.left = "";
-      body.style.right = "";
-      body.style.width = "";
-    };
+  const applyGesturePaint = useCallback((next: number, animate: boolean) => {
+    const current = getTabSlide();
+    if (!current) return;
+    fingerProgressRef.current = next;
+    const width = gestureWidthRef.current || window.innerWidth;
+    const transition = animate
+      ? `transform ${TAB_SWIPE_SETTLE_MS}ms ${TAB_SWIPE_EASING}`
+      : "none";
+    const source = paneRefs.current[current.from];
+    const incoming = paneRefs.current[current.to];
+    if (source) {
+      source.style.transition = transition;
+      source.style.transform = `translate3d(${tabSwipeTranslateX("source", current.sign, next, width)}px, 0, 0)`;
+    }
+    if (incoming) {
+      incoming.style.transition = transition;
+      incoming.style.transform = `translate3d(${tabSwipeTranslateX("incoming", current.sign, next, width)}px, 0, 0)`;
+    }
+  }, []);
+
+  const clearPaneMotion = useCallback(() => {
+    for (const tab of ["home", "people", "messages", "profile"] as const) {
+      const el = paneRefs.current[tab];
+      if (!el) continue;
+      el.style.transition = "";
+      el.style.transform = "";
+    }
   }, []);
 
   useEffect(() => {
+    registerTabGesturePainter(applyGesturePaint);
+    return () => registerTabGesturePainter(null);
+  }, [applyGesturePaint]);
+
+  useEffect(() => {
     registerTabSlideCommitter((path) => {
-      const now = getTabFromPath(window.location.pathname);
       const current = getTabSlide();
-      if (!current) return;
-      if (now !== current.from && now !== current.to) return;
-      if (now === getTabFromPath(path)) {
-        settleTabSlide(current.id);
-        return;
-      }
+      if (!current || current.phase !== "commit") return;
+      if (getTabFromPath(window.location.pathname) === current.to) return;
       navigate(path);
     });
     return () => registerTabSlideCommitter(null);
   }, [navigate]);
 
-  useEffect(() => {
-    if (!slide || slide.committing) return;
-    const id = slide.id;
-    const timer = window.setTimeout(() => commitTabSlide(id), TAB_SLIDE_MS);
-    return () => window.clearTimeout(timer);
-  }, [slide]);
-
-  useEffect(() => {
-    if (!slide?.committing) return;
-    const id = slide.id;
-    const timer = window.setTimeout(() => {
-      const current = getTabSlide();
-      if (!current || current.id !== id) return;
-      if (getTabFromPath(window.location.pathname) === current.to) {
-        settleTabSlide(id);
-        return;
-      }
-      cancelTabSlideSession();
-    }, TAB_SLIDE_MS);
-    return () => window.clearTimeout(timer);
-  }, [slide?.committing, slide?.id]);
-
-  useEffect(() => {
-    if (!slide) return;
-    if (activeTab === slide.to) {
-      settleTabSlide(slide.id);
+  useLayoutEffect(() => {
+    if (!gesture) {
+      animatedSettleRef.current = null;
+      fingerProgressRef.current = 0;
+      clearPaneMotion();
       return;
     }
-    if (activeTab !== slide.from || tabsCovered) cancelTabSlideSession();
-  }, [activeTab, slide, tabsCovered]);
+    if (activeTab === gesture.to || tabsCovered || activeTab !== gesture.from) {
+      clearTabGesture(gesture.id);
+      return;
+    }
+    if (gesture.phase === "drag") {
+      // A render while the finger is down must not snap back to progress 0.
+      applyGesturePaint(fingerProgressRef.current, false);
+      return;
+    }
+    if (animatedSettleRef.current === gesture.id) return;
+    animatedSettleRef.current = gesture.id;
+    applyGesturePaint(
+      getTabGestureProgress(),
+      gesture.phase === "settle" && !prefersReducedMotion(),
+    );
+  }, [gesture, activeTab, tabsCovered, applyGesturePaint, clearPaneMotion]);
 
   useEffect(() => {
     const onHide = () => {
       if (!document.hidden) return;
       const current = getTabSlide();
-      if (!current) return;
-      if (current.committing) settleTabSlide(current.id);
-      else cancelTabSlideSession();
-    };
-    const motion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
-    const onMotion = () => {
-      if (!motion?.matches) return;
-      const current = getTabSlide();
-      if (current && !current.committing) commitTabSlide(current.id);
+      if (!current || current.phase === "commit") return;
+      cancelTabGesture(current.id);
     };
     document.addEventListener("visibilitychange", onHide);
-    motion?.addEventListener?.("change", onMotion);
-    return () => {
-      document.removeEventListener("visibilitychange", onHide);
-      motion?.removeEventListener?.("change", onMotion);
-    };
+    return () => document.removeEventListener("visibilitychange", onHide);
   }, []);
 
   const ownerSlideRef = useRef(ownerKey);
@@ -482,70 +502,128 @@ export function PersistentTabContainer({
     if (ownerSlideRef.current === ownerKey) return;
     ownerSlideRef.current = ownerKey;
     clearTabSlideForAccountChange();
+    pointerRef.current = null;
   }, [ownerKey]);
 
-  useLayoutEffect(() => {
-    if (!slide) {
-      setSlideShifted(false);
-      return;
-    }
-    setSlideShifted(false);
-    const frame = window.requestAnimationFrame(() => setSlideShifted(true));
-    return () => window.cancelAnimationFrame(frame);
-  }, [slide?.id]);
-
-  useLayoutEffect(() => {
-    if (slide) {
-      if (lockedScrollRef.current == null) {
-        const y = window.scrollY;
-        rememberTabScroll(slide.from, y);
-        noteSlideRestoreY(y);
-        lockedScrollRef.current = y;
-        setLockedY(y);
-        const body = document.body;
-        body.style.position = "fixed";
-        body.style.top = `-${y}px`;
-        body.style.left = "0";
-        body.style.right = "0";
-        body.style.width = "100%";
-      }
-      return;
-    }
-    if (lockedScrollRef.current == null) return;
-    const body = document.body;
-    body.style.position = "";
-    body.style.top = "";
-    body.style.left = "";
-    body.style.right = "";
-    body.style.width = "";
-    const y = consumeSlideRestoreY();
-    lockedScrollRef.current = null;
-    setLockedY(null);
-    window.scrollTo(0, y);
-  }, [slide]);
-
-  const slidePaneExtras = (tab: MajorTabId): React.CSSProperties => {
-    if (!slide || (slide.from !== tab && slide.to !== tab)) return {};
-    const percent = tabSlideOffsetPercent(
-      tab,
-      slide,
-      slideShifted || slide.committing,
-    );
-    const y = tab === slide.from ? lockedY ?? 0 : rememberedTabScroll(tab);
-    return {
-      position: "fixed",
-      top: -y,
-      left: 0,
-      right: 0,
-      zIndex: tab === slide.to ? 2 : 1,
-      pointerEvents: "none",
-      transform: `translate3d(${percent}%, 0, 0)`,
-      transition:
-        slideShifted && !slide.committing
-          ? `transform ${TAB_SLIDE_MS}ms ${TAB_SLIDE_EASING}`
-          : "none",
-      willChange: "transform",
+  const finishGesture = useCallback((id: number, complete: boolean) => {
+    const current = getTabSlide();
+    if (!current || current.id !== id || current.phase === "commit") return;
+    const reduced = prefersReducedMotion();
+    armTabGestureSettle(id, complete ? 1 : 0);
+    const done = () => {
+      if (getTabSlide()?.id !== id) return;
+      if (complete) commitTabGesture(id);
+      else cancelTabGesture(id);
     };
+    if (reduced) {
+      done();
+      return;
+    }
+    const source = paneRefs.current[current.from];
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      done();
+    };
+    const onEnd = (event: TransitionEvent) => {
+      if (event.propertyName !== "transform") return;
+      source?.removeEventListener("transitionend", onEnd);
+      finish();
+    };
+    source?.addEventListener("transitionend", onEnd);
+    window.setTimeout(finish, TAB_SWIPE_SETTLE_MS + 40);
+  }, []);
+
+  const onGesturePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!event.isPrimary || event.button !== 0) return;
+    if (tabsCovered || getTabSlide()) return;
+    if (!isMajorTab(activeTab)) return;
+    if (event.clientX <= TAB_SWIPE_EDGE_PX) return;
+    if (tabSwipeBlockedByTarget(event.target)) return;
+    pointerRef.current = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      t: performance.now(),
+      claimed: false,
+      tab: activeTab,
+    };
+  };
+
+  const onGesturePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const pointer = pointerRef.current;
+    if (!pointer || pointer.id !== event.pointerId) return;
+    const dx = event.clientX - pointer.x;
+    const dy = event.clientY - pointer.y;
+    if (!pointer.claimed) {
+      if (tabSwipeShouldYieldToScroll(dx, dy)) {
+        pointerRef.current = null;
+        return;
+      }
+      if (!tabSwipeShouldClaim(dx, dy)) return;
+      const direction = dx < 0 ? "forward" : "back";
+      const to = adjacentMajorTab(pointer.tab, direction);
+      if (!to) {
+        pointerRef.current = null;
+        return;
+      }
+      if (!authUserId && to !== "home") {
+        pointerRef.current = null;
+        return;
+      }
+      pointer.claimed = true;
+      gestureWidthRef.current = event.currentTarget.clientWidth || window.innerWidth;
+      fingerProgressRef.current = 0;
+      beginTabGesture({
+        from: pointer.tab,
+        to,
+        path:
+          to === "home"
+            ? appHomePath()
+            : to === "people"
+              ? Paths.people
+              : to === "messages"
+                ? Paths.messages
+                : Paths.profileMe,
+        sign: direction === "forward" ? 1 : -1,
+      });
+      try {
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+      } catch {
+        // A cancelled or synthetic pointer cannot be captured. Painting still runs.
+      }
+    }
+    const width = gestureWidthRef.current || window.innerWidth;
+    const toward =
+      (getTabSlide()?.sign === 1 && dx < 0) || (getTabSlide()?.sign === -1 && dx > 0);
+    paintTabGesture(toward ? Math.min(1, Math.abs(dx) / width) : 0, false);
+  };
+
+  const onGesturePointerEnd = (event: React.PointerEvent<HTMLDivElement>) => {
+    const pointer = pointerRef.current;
+    if (!pointer || pointer.id !== event.pointerId) return;
+    pointerRef.current = null;
+    const current = getTabSlide();
+    if (!pointer.claimed || !current) return;
+    const dx = event.clientX - pointer.x;
+    const dt = Math.max(1, performance.now() - pointer.t);
+    const toward =
+      (current.sign === 1 && dx < 0) || (current.sign === -1 && dx > 0);
+    const progress = toward
+      ? Math.min(1, Math.abs(dx) / (gestureWidthRef.current || window.innerWidth))
+      : 0;
+    const velocity = toward ? Math.abs(dx) / dt : 0;
+    if (pointer.claimed) {
+      const stopClick = (click: Event) => {
+        click.preventDefault();
+        click.stopPropagation();
+        document.removeEventListener("click", stopClick, true);
+      };
+      document.addEventListener("click", stopClick, true);
+      window.setTimeout(() => document.removeEventListener("click", stopClick, true), 400);
+    }
+    finishGesture(current.id, tabSwipeShouldComplete(progress, velocity));
   };
 
   // Origin for immersive People Close/Back. Ref-only: does not drive candidate data.
@@ -668,6 +746,28 @@ export function PersistentTabContainer({
     return null;
   }, [pathForTab]);
 
+  const gesturePaneStyle = (tab: MajorTabId): React.CSSProperties => {
+    if (!gesture || (gesture.from !== tab && gesture.to !== tab)) return {};
+    if (tab === gesture.to) {
+      return {
+        position: "fixed",
+        top: 0,
+        right: 0,
+        bottom: 0,
+        left: 0,
+        zIndex: 2,
+        overflow: "hidden",
+        pointerEvents: "none",
+        willChange: "transform",
+      };
+    }
+    return {
+      zIndex: 1,
+      pointerEvents: "none",
+      willChange: "transform",
+    };
+  };
+
   const visibilityValue = useMemo(
     () => ({
       activeTab,
@@ -688,21 +788,29 @@ export function PersistentTabContainer({
       >
       <PeopleExitContext.Provider value={peopleExitApi}>
         <div
+        onPointerDown={onGesturePointerDown}
+        onPointerMove={onGesturePointerMove}
+        onPointerUp={onGesturePointerEnd}
+        onPointerCancel={onGesturePointerEnd}
         style={{
           position: "relative",
           width: "100%",
           height: "100%",
           minHeight: "100vh",
+          touchAction: "pan-y",
         }}
       >
         {/* Home Tab */}
         <div
           data-tab="home"
+          ref={(node) => {
+            paneRefs.current.home = node;
+          }}
           style={{
             display: tabVisible("home") ? "block" : "none",
             width: "100%",
             minHeight: "100vh",
-            ...slidePaneExtras("home"),
+            ...gesturePaneStyle("home"),
           }}
         >
           {mounted.home ? <HomePage key={ownerKey} /> : null}
@@ -712,11 +820,14 @@ export function PersistentTabContainer({
         <div
           data-tab="people"
           data-tab-mounted={mounted.people ? "true" : "false"}
+          ref={(node) => {
+            paneRefs.current.people = node;
+          }}
           style={{
             display: tabVisible("people") ? "block" : "none",
             width: "100%",
             minHeight: "100vh",
-            ...slidePaneExtras("people"),
+            ...gesturePaneStyle("people"),
           }}
         >
           {mounted.people ? (
@@ -730,11 +841,14 @@ export function PersistentTabContainer({
         <div
           data-tab="messages"
           data-tab-mounted={mounted.messages ? "true" : "false"}
+          ref={(node) => {
+            paneRefs.current.messages = node;
+          }}
           style={{
             display: tabVisible("messages") ? "block" : "none",
             width: "100%",
             minHeight: "100vh",
-            ...slidePaneExtras("messages"),
+            ...gesturePaneStyle("messages"),
           }}
         >
           {mounted.messages ? (
@@ -748,11 +862,14 @@ export function PersistentTabContainer({
         <div
           data-tab="profile"
           data-tab-mounted={mounted.profile ? "true" : "false"}
+          ref={(node) => {
+            paneRefs.current.profile = node;
+          }}
           style={{
             display: tabVisible("profile") ? "block" : "none",
             width: "100%",
             minHeight: "100vh",
-            ...slidePaneExtras("profile"),
+            ...gesturePaneStyle("profile"),
           }}
         >
           {mounted.profile ? (

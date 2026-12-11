@@ -1,20 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  adjacentMajorTab,
   beginTabSlide,
   cancelTabSlide,
-  clearTabSlideIfCurrent,
   completeTabSlide,
   interactiveTab,
-  markTabSlideCommitting,
   presentedTabs,
-  reduceTabSlideRequest,
   settledTabSlide,
   tabSlideDirection,
-  tabSlideOffsetPercent,
-  type TabSlideSession,
 } from "./tabSlide";
-
-const emptySession = (): TabSlideSession => ({ slide: null, seq: 0, scrollY: {} });
 
 describe("tab slide", () => {
   it("shows one surface while settled", () => {
@@ -37,12 +31,6 @@ describe("tab slide", () => {
     expect(done.commit).toBe("people");
     expect(done.state).toEqual({ phase: "settled", committed: "people" });
     expect(tabSlideDirection("profile", "people")).toBe("back");
-    expect(
-      tabSlideOffsetPercent("profile", { from: "profile", to: "people" }, true),
-    ).toBe(100);
-    expect(
-      tabSlideOffsetPercent("people", { from: "profile", to: "people" }, false),
-    ).toBe(-100);
   });
 
   it("does not change the committed tab when a slide is cancelled", () => {
@@ -54,66 +42,12 @@ describe("tab slide", () => {
     expect(completeTabSlide(settledTabSlide("home")).commit).toBeNull();
   });
 
-  it("slides Home to Messages without a People step", () => {
-    const started = reduceTabSlideRequest(emptySession(), {
-      from: "home",
-      to: "messages",
-      path: "/messages",
-      reduceMotion: false,
-    });
-    expect(started.effect.type).toBe("slide");
-    expect(started.session.slide).toMatchObject({ from: "home", to: "messages" });
-    expect(tabSlideOffsetPercent("home", started.session.slide!, true)).toBe(-100);
-    expect(tabSlideOffsetPercent("messages", started.session.slide!, true)).toBe(0);
-    expect(tabSlideOffsetPercent("messages", started.session.slide!, false)).toBe(100);
-  });
-
-  it("replaces an in-flight slide and ignores a stale commit", () => {
-    const first = reduceTabSlideRequest(emptySession(), {
-      from: "home",
-      to: "people",
-      path: "/people",
-      reduceMotion: false,
-    });
-    const second = reduceTabSlideRequest(first.session, {
-      from: "home",
-      to: "messages",
-      path: "/messages",
-      reduceMotion: false,
-    });
-    expect(second.session.slide).toMatchObject({ from: "home", to: "messages" });
-    const committing = markTabSlideCommitting(second.session, second.session.slide!.id);
-    expect(committing.slide?.committing).toBe(true);
-    expect(markTabSlideCommitting(committing, first.session.slide!.id)).toBe(committing);
-    expect(clearTabSlideIfCurrent(second.session, first.session.slide!.id).slide).not.toBeNull();
-  });
-
-  it("cancels back to the source without a route effect", () => {
-    const started = reduceTabSlideRequest(emptySession(), {
-      from: "home",
-      to: "people",
-      path: "/people",
-      reduceMotion: false,
-    });
-    const back = reduceTabSlideRequest(started.session, {
-      from: "home",
-      to: "home",
-      path: "/",
-      reduceMotion: false,
-    });
-    expect(back.effect.type).toBe("cancel");
-    expect(back.session.slide).toBeNull();
-  });
-
-  it("navigates immediately when motion is reduced", () => {
-    const result = reduceTabSlideRequest(emptySession(), {
-      from: "people",
-      to: "home",
-      path: "/app",
-      reduceMotion: true,
-    });
-    expect(result.effect).toEqual({ type: "navigate", path: "/app" });
-    expect(result.session.slide).toBeNull();
+  it("exposes only the adjacent tab in each direction", () => {
+    expect(adjacentMajorTab("home", "forward")).toBe("people");
+    expect(adjacentMajorTab("home", "back")).toBeNull();
+    expect(adjacentMajorTab("people", "back")).toBe("home");
+    expect(adjacentMajorTab("profile", "forward")).toBeNull();
+    expect(adjacentMajorTab("home", "forward")).not.toBe("messages");
   });
 
   it("ignores a slide to the tab that is already committed", () => {

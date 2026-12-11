@@ -87,27 +87,6 @@ import {
   tabTransitionNotePointerTap,
 } from "../lib/tabTransitionDebug";
 import { clearOwnProfileTabScrollPosition } from "../lib/ownProfileTabScrollPosition";
-import { type MajorTabId } from "../lib/tabSlide";
-import {
-  getTabSlide,
-  requestMajorTabSlide,
-  subscribeTabSlide,
-} from "../lib/tabSlideSession";
-
-function majorTabFromLocation(path: string): MajorTabId | null {
-  if (isAppHomePath(path) || path === Paths.games) return "home";
-  if (path === Paths.people) return "people";
-  if (path === Paths.messages) return "messages";
-  if (
-    path === Paths.profileMe ||
-    path === Paths.profile ||
-    path === "/u/me" ||
-    path === Paths.me
-  ) {
-    return "profile";
-  }
-  return null;
-}
 
 /**
  * When true, the bottom tab follows window scroll: hides on scroll-down, shows on scroll-up.
@@ -655,22 +634,10 @@ function BottomTab() {
     ? "translate-y-full scale-95 origin-bottom"
     : "translate-y-0 scale-100 origin-bottom";
 
-  const majorSlide = useSyncExternalStore(
-    subscribeTabSlide,
-    getTabSlide,
-    getTabSlide,
-  );
-
   const goProfile = () => {
     beginTabTransition(4);
     tabTransitionNoteNavigate("profile", Paths.profileMe);
-    const profileSlide = requestMajorTabSlide({
-      from: majorTabFromLocation(location.pathname),
-      to: "profile",
-      path: Paths.profileMe,
-    });
-    if (profileSlide.type === "navigate") navigate(Paths.profileMe);
-    if (profileSlide.type === "cancel") clearTabTransition();
+    navigate(Paths.profileMe);
   };
 
   // [FROSTED GLASS] Determine which icon is active based on current route (Games tab removed)
@@ -863,7 +830,7 @@ function BottomTab() {
         tryNavigateAwayFromCreate(() => {
           const p = location.pathname;
           const homePath = appHomePath();
-          const onHome = (isAppHomePath(p) || p === Paths.games) && !majorSlide;
+          const onHome = isAppHomePath(p) || p === Paths.games;
           if (onHome) {
             window.scrollTo({ top: 0, behavior: "smooth" });
             window.dispatchEvent(
@@ -875,13 +842,7 @@ function BottomTab() {
           }
           beginTabTransition(0);
           tabTransitionNoteNavigate("home", homePath);
-          const homeSlide = requestMajorTabSlide({
-            from: majorTabFromLocation(p),
-            to: "home",
-            path: homePath,
-          });
-          if (homeSlide.type === "navigate") navigate(homePath);
-          if (homeSlide.type === "cancel") clearTabTransition();
+          navigate(homePath);
         });
       },
     },
@@ -893,8 +854,7 @@ function BottomTab() {
             requireAuth(() => {
               closeChooser();
               const p = location.pathname;
-              const onPeople =
-                (p === Paths.people || p.startsWith("/people")) && !majorSlide;
+              const onPeople = p === Paths.people || p.startsWith("/people");
               if (onPeople) {
                 window.scrollTo({ top: 0, behavior: "smooth" });
                 window.dispatchEvent(
@@ -906,13 +866,7 @@ function BottomTab() {
               blurFocusedDescendant(tabChromeHideRootRef.current);
               beginTabTransition(1);
               tabTransitionNoteNavigate("people", Paths.people);
-              const peopleSlide = requestMajorTabSlide({
-                from: majorTabFromLocation(p),
-                to: "people",
-                path: Paths.people,
-              });
-              if (peopleSlide.type === "navigate") navigate(Paths.people);
-              if (peopleSlide.type === "cancel") clearTabTransition();
+              navigate(Paths.people);
             })
           )
         ),
@@ -946,7 +900,7 @@ function BottomTab() {
             requireAuth(() => {
               closeChooser();
               const p = location.pathname;
-              if (p === Paths.messages && !majorSlide) {
+              if (p === Paths.messages) {
                 window.scrollTo({ top: 0, behavior: "smooth" });
                 window.dispatchEvent(
                   new CustomEvent(MESSAGES_TAB_REFRESH_EVENT)
@@ -955,13 +909,7 @@ function BottomTab() {
               }
               beginTabTransition(3);
               tabTransitionNoteNavigate("messages", Paths.messages);
-              const messagesSlide = requestMajorTabSlide({
-                from: majorTabFromLocation(p),
-                to: "messages",
-                path: Paths.messages,
-              });
-              if (messagesSlide.type === "navigate") navigate(Paths.messages);
-              if (messagesSlide.type === "cancel") clearTabTransition();
+              navigate(Paths.messages);
             })
           )
         ),
@@ -991,7 +939,7 @@ function BottomTab() {
                 p === Paths.me;
               // Only "already on my profile" matches home-tab behavior (scroll + refresh).
               // Other /u/:username routes must still navigate to /u/me via goProfile().
-              if (onOwnProfile && !majorSlide) {
+              if (onOwnProfile) {
                 clearOwnProfileTabScrollPosition();
                 window.scrollTo({ top: 0, behavior: "smooth" });
                 window.dispatchEvent(

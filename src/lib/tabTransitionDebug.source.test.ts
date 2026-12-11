@@ -46,38 +46,32 @@ describe("tabTransitionDebug wiring (N1c)", () => {
     expect(tapAt).toBeGreaterThan(pointerUpAt);
     expect(clickAt).toBeGreaterThan(tapAt);
 
-    // A slide request sits between the note and the one route commit.
-    // Reduced motion and non-major sources still call navigate. A slide does not.
+    // Bottom-tab taps navigate immediately. A finger gesture is the only slide.
     for (const dest of ["people", "messages"] as const) {
       const noteAt = tab.indexOf(`tabTransitionNoteNavigate("${dest}"`);
-      const requestAt = tab.indexOf("requestMajorTabSlide(", noteAt);
       const navAt = tab.indexOf(
         dest === "people"
           ? "navigate(Paths.people)"
           : "navigate(Paths.messages)",
-        requestAt
+        noteAt
       );
       expect(noteAt).toBeGreaterThan(-1);
-      expect(requestAt).toBeGreaterThan(noteAt);
-      expect(navAt).toBeGreaterThan(requestAt);
-      expect(navAt - noteAt).toBeLessThan(420);
+      expect(navAt).toBeGreaterThan(noteAt);
+      expect(navAt - noteAt).toBeLessThan(120);
     }
+    expect(tab).not.toContain("requestMajorTabSlide");
     const homeNote = tab.indexOf('tabTransitionNoteNavigate("home", homePath)');
-    const homeRequest = tab.indexOf("requestMajorTabSlide(", homeNote);
-    const homeNav = tab.indexOf("navigate(homePath)", homeRequest);
+    const homeNav = tab.indexOf("navigate(homePath)", homeNote);
     expect(homeNote).toBeGreaterThan(-1);
-    expect(homeRequest).toBeGreaterThan(homeNote);
-    expect(homeNav).toBeGreaterThan(homeRequest);
-    expect(homeNav - homeNote).toBeLessThan(420);
+    expect(homeNav).toBeGreaterThan(homeNote);
+    expect(homeNav - homeNote).toBeLessThan(80);
     const profileNote = tab.indexOf(
       'tabTransitionNoteNavigate("profile", Paths.profileMe)'
     );
-    const profileRequest = tab.indexOf("requestMajorTabSlide(", profileNote);
-    const profileNav = tab.indexOf("navigate(Paths.profileMe)", profileRequest);
+    const profileNav = tab.indexOf("navigate(Paths.profileMe)", profileNote);
     expect(profileNote).toBeGreaterThan(-1);
-    expect(profileRequest).toBeGreaterThan(profileNote);
-    expect(profileNav).toBeGreaterThan(profileRequest);
-    expect(profileNav - profileNote).toBeLessThan(420);
+    expect(profileNav).toBeGreaterThan(profileNote);
+    expect(profileNav - profileNote).toBeLessThan(80);
   });
 
   it("3. PersistentTabContainer notes ACTIVE without changing display strategy", () => {

@@ -1,121 +1,110 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   __resetTabSlideSessionForTests,
-  cancelTabSlideSession,
+  beginTabGesture,
+  cancelTabGesture,
+  clearTabGesture,
   clearTabSlideForAccountChange,
-  commitTabSlide,
-  consumeSlideRestoreY,
+  commitTabGesture,
   getTabSlide,
+  paintTabGesture,
+  registerTabGesturePainter,
   registerTabSlideCommitter,
-  rememberTabScroll,
-  requestMajorTabSlide,
 } from "./tabSlideSession";
 
 afterEach(() => {
   __resetTabSlideSessionForTests();
-  vi.unstubAllGlobals();
 });
 
-describe("tab slide session", () => {
-  it("keeps the route until the matching slide commits once", () => {
+describe("tab gesture session", () => {
+  it("paints progress without asking the router to navigate", () => {
+    const commit = vi.fn();
+    const paint = vi.fn();
+    registerTabSlideCommitter(commit);
+    registerTabGesturePainter(paint);
+    beginTabGesture({ from: "home", to: "people", path: "/people", sign: 1 });
+    paintTabGesture(0.4, false);
+    expect(paint).toHaveBeenCalledWith(0.4, false);
+    expect(commit).not.toHaveBeenCalled();
+    expect(getTabSlide()?.phase).toBe("drag");
+  });
+
+  it("commits a completed gesture once", () => {
     const commit = vi.fn();
     registerTabSlideCommitter(commit);
-    const started = requestMajorTabSlide({
-      from: "home",
+    const started = beginTabGesture({
+      from: "people",
       to: "messages",
       path: "/messages",
+      sign: 1,
     });
-    expect(started.type).toBe("slide");
-    expect(commit).not.toHaveBeenCalled();
-    const id = getTabSlide()!.id;
-    commitTabSlide(id);
-    commitTabSlide(id);
+    commitTabGesture(started.id);
+    commitTabGesture(started.id);
     expect(commit).toHaveBeenCalledTimes(1);
     expect(commit).toHaveBeenCalledWith("/messages");
+    expect(getTabSlide()?.phase).toBe("commit");
   });
 
-  it("does not commit a replaced slide", () => {
+  it("ignores a stale completion after the gesture is replaced", () => {
     const commit = vi.fn();
     registerTabSlideCommitter(commit);
-    requestMajorTabSlide({ from: "home", to: "people", path: "/people" });
-    const first = getTabSlide()!.id;
-    const next = requestMajorTabSlide({
+    const first = beginTabGesture({
       from: "home",
-      to: "messages",
-      path: "/messages",
+      to: "people",
+      path: "/people",
+      sign: 1,
     });
-    expect(next.type).toBe("slide");
-    commitTabSlide(first);
+    cancelTabGesture(first.id);
+    const second = beginTabGesture({
+      from: "home",
+      to: "people",
+      path: "/people",
+      sign: 1,
+    });
+    commitTabGesture(first.id);
     expect(commit).not.toHaveBeenCalled();
-    expect(getTabSlide()?.to).toBe("messages");
+    expect(getTabSlide()?.id).toBe(second.id);
   });
 
-  it("cancels back to the source with no route commit", () => {
+  it("cancels without a route commit", () => {
     const commit = vi.fn();
     registerTabSlideCommitter(commit);
-    rememberTabScroll("home", 240);
-    requestMajorTabSlide({ from: "home", to: "people", path: "/people" });
-    const back = requestMajorTabSlide({ from: "home", to: "home", path: "/app" });
-    expect(back.type).toBe("cancel");
+    const started = beginTabGesture({
+      from: "messages",
+      to: "people",
+      path: "/people",
+      sign: -1,
+    });
+    cancelTabGesture(started.id);
     expect(getTabSlide()).toBeNull();
     expect(commit).not.toHaveBeenCalled();
-    expect(consumeSlideRestoreY()).toBe(240);
   });
 
-  it("ignores a second tap on the destination already in flight", () => {
-    requestMajorTabSlide({ from: "home", to: "profile", path: "/u/me" });
-    const again = requestMajorTabSlide({
+  it("drops a previous account gesture before it can commit", () => {
+    const commit = vi.fn();
+    registerTabSlideCommitter(commit);
+    const started = beginTabGesture({
       from: "home",
       to: "profile",
       path: "/u/me",
+      sign: 1,
     });
-    expect(again.type).toBe("ignore");
-    expect(getTabSlide()?.to).toBe("profile");
-  });
-
-  it("drops the previous account's slide and scroll", () => {
-    const commit = vi.fn();
-    registerTabSlideCommitter(commit);
-    rememberTabScroll("people", 80);
-    requestMajorTabSlide({ from: "home", to: "people", path: "/people" });
-    const id = getTabSlide()!.id;
     clearTabSlideForAccountChange();
-    commitTabSlide(id);
+    commitTabGesture(started.id);
     expect(commit).not.toHaveBeenCalled();
     expect(getTabSlide()).toBeNull();
-    expect(consumeSlideRestoreY()).toBe(0);
   });
 
-  it("navigates immediately when the source is not a major tab", () => {
-    const effect = requestMajorTabSlide({
-      from: null,
+  it("clears only the current gesture", () => {
+    const started = beginTabGesture({
+      from: "home",
       to: "people",
       path: "/people",
+      sign: 1,
     });
-    expect(effect).toEqual({ type: "navigate", path: "/people" });
+    clearTabGesture(started.id - 1);
+    expect(getTabSlide()?.id).toBe(started.id);
+    clearTabGesture(started.id);
     expect(getTabSlide()).toBeNull();
-  });
-
-  it("navigates immediately when reduced motion is set", () => {
-    vi.stubGlobal("window", {
-      matchMedia: (query: string) => ({ matches: query.includes("reduce") }),
-    });
-    const effect = requestMajorTabSlide({
-      from: "messages",
-      to: "home",
-      path: "/app",
-    });
-    expect(effect).toEqual({ type: "navigate", path: "/app" });
-    expect(getTabSlide()).toBeNull();
-  });
-
-  it("cancel leaves no slide for a later commit", () => {
-    requestMajorTabSlide({ from: "profile", to: "home", path: "/" });
-    const id = getTabSlide()!.id;
-    cancelTabSlideSession();
-    const commit = vi.fn();
-    registerTabSlideCommitter(commit);
-    commitTabSlide(id);
-    expect(commit).not.toHaveBeenCalled();
   });
 });
