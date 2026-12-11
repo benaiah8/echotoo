@@ -5,6 +5,10 @@
  * Bottom-tab taps do not use this presentation. They navigate immediately.
  */
 
+/**
+ * Create stays off this list. It is a routed flow with its own draft and media
+ * owner, not a retained feed pane. A swipe must not mount that flow.
+ */
 export const MAJOR_TAB_ORDER = ["home", "people", "messages", "profile"] as const;
 
 export type MajorTabId = (typeof MAJOR_TAB_ORDER)[number];

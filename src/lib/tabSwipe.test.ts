@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  clampElementScrollTop,
+  tabSwipeIndicatorBox,
+  tabSwipeSharedPaneBox,
   tabSwipeShouldClaim,
   tabSwipeShouldComplete,
   tabSwipeShouldYieldToScroll,
@@ -18,6 +21,39 @@ describe("tab swipe", () => {
     expect(tabSwipeShouldComplete(0.1, 0)).toBe(false);
     expect(tabSwipeShouldComplete(0.3, 0)).toBe(true);
     expect(tabSwipeShouldComplete(0.08, 0.6)).toBe(true);
+  });
+
+  it("uses the same column box in both directions", () => {
+    const box = tabSwipeSharedPaneBox(356, 664);
+    expect(box).toEqual({
+      position: "absolute",
+      left: 0,
+      top: 0,
+      width: 356,
+      height: 664,
+    });
+    const forward = tabSwipeTranslateX("incoming", 1, 0.25, box.width);
+    const back = tabSwipeTranslateX("incoming", -1, 0.25, box.width);
+    expect(forward).toBe(-back);
+    expect(back).toBe(-267);
+  });
+
+  it("moves the indicator between unequal tab faces", () => {
+    expect(
+      tabSwipeIndicatorBox({ left: 8, width: 52 }, { left: 168, width: 64 }, 0),
+    ).toEqual({ left: 8, width: 52 });
+    expect(
+      tabSwipeIndicatorBox({ left: 8, width: 52 }, { left: 168, width: 64 }, 0.5),
+    ).toEqual({ left: 88, width: 58 });
+    expect(
+      tabSwipeIndicatorBox({ left: 8, width: 52 }, { left: 168, width: 64 }, 1),
+    ).toEqual({ left: 168, width: 64 });
+  });
+
+  it("clamps a remembered element scroll into the live range", () => {
+    expect(clampElementScrollTop(4000, 664, 1600)).toBe(1600);
+    expect(clampElementScrollTop(700, 664, 1600)).toBe(36);
+    expect(clampElementScrollTop(700, 664, -20)).toBe(0);
   });
 
   it("moves the source and the incoming pane together", () => {

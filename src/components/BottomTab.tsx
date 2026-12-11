@@ -86,6 +86,13 @@ import {
   tabTransitionNoteNavigate,
   tabTransitionNotePointerTap,
 } from "../lib/tabTransitionDebug";
+import {
+  getTabGestureProgress,
+  getTabSlide,
+  registerTabChromePainter,
+  subscribeTabSlide,
+} from "../lib/tabSlideSession";
+import { tabSwipeIndicatorBox } from "../lib/tabSwipe";
 import { clearOwnProfileTabScrollPosition } from "../lib/ownProfileTabScrollPosition";
 
 /**
@@ -671,6 +678,70 @@ function BottomTab() {
 
   /** When the create chooser overlay is open (still on e.g. Home), highlight Create — not Home + Create both “active”. */
   const activeIconIndex = createChooserOpen ? 2 : getActiveIconIndex();
+  const tabGesture = useSyncExternalStore(subscribeTabSlide, getTabSlide, getTabSlide);
+  const tabBarRef = useRef<HTMLDivElement | null>(null);
+  const tabPillRef = useRef<HTMLSpanElement | null>(null);
+  const tabFaceRef = useRef<Partial<Record<string, HTMLElement | null>>>({});
+  const tabFaceBoxRef = useRef<{
+    id: number;
+    from: { left: number; width: number };
+    to: { left: number; width: number };
+  } | null>(null);
+
+  const placeTabPill = useCallback((progress: number, animate: boolean) => {
+    const current = getTabSlide();
+    const pill = tabPillRef.current;
+    const bar = tabBarRef.current;
+    if (!current || !pill || !bar) return;
+    if (tabFaceBoxRef.current?.id !== current.id) {
+      const fromEl = tabFaceRef.current[current.from];
+      const toEl = tabFaceRef.current[current.to];
+      if (!fromEl || !toEl) return;
+      const origin = bar.getBoundingClientRect();
+      const fromBox = fromEl.getBoundingClientRect();
+      const toBox = toEl.getBoundingClientRect();
+      tabFaceBoxRef.current = {
+        id: current.id,
+        from: { left: fromBox.left - origin.left, width: fromBox.width },
+        to: { left: toBox.left - origin.left, width: toBox.width },
+      };
+    }
+    const box = tabSwipeIndicatorBox(
+      tabFaceBoxRef.current.from,
+      tabFaceBoxRef.current.to,
+      progress,
+    );
+    pill.style.transition = animate
+      ? "transform 220ms cubic-bezier(0.33, 1, 0.68, 1), width 220ms cubic-bezier(0.33, 1, 0.68, 1)"
+      : "none";
+    pill.style.width = `${box.width}px`;
+    pill.style.transform = `translate3d(${box.left}px, 0, 0)`;
+    const emphasize = (id: string, amount: number) => {
+      const glyph = tabFaceRef.current[id]?.querySelector(
+        "[data-tab-glyph]",
+      ) as HTMLElement | null;
+      if (!glyph) return;
+      glyph.style.opacity = String(0.45 + 0.55 * amount);
+    };
+    emphasize(current.from, 1 - progress);
+    emphasize(current.to, progress);
+  }, []);
+
+  useEffect(() => {
+    return registerTabChromePainter(placeTabPill);
+  }, [placeTabPill]);
+
+  useLayoutEffect(() => {
+    if (!tabGesture) {
+      tabFaceBoxRef.current = null;
+      for (const el of Object.values(tabFaceRef.current)) {
+        const glyph = el?.querySelector("[data-tab-glyph]") as HTMLElement | null;
+        if (glyph) glyph.style.opacity = "";
+      }
+      return;
+    }
+    placeTabPill(getTabGestureProgress(), tabGesture.phase === "settle");
+  }, [tabGesture, placeTabPill]);
 
   // Clear TRANSITIONING after destination route ACTIVE matches and a paint opportunity.
   useEffect(() => {
@@ -1069,9 +1140,24 @@ function BottomTab() {
             bottom: bottomTabBottomOffset,
           }}
         >
-          <div className="py-[5px] px-[5px] flex items-center justify-center gap-2">
+          <div
+            ref={tabBarRef}
+            className="relative py-[5px] px-[5px] flex items-center justify-center gap-2"
+          >
+            <span
+              ref={tabPillRef}
+              aria-hidden
+              className="pointer-events-none absolute top-[5px] left-0 z-0 h-10 rounded-full bg-[var(--bottom-tab-feed-notif-active-bg)] shadow-[var(--bottom-tab-feed-notif-active-shadow)]"
+              style={{
+                width: 0,
+                opacity: tabGesture ? 1 : 0,
+                transform: "translate3d(0, 0, 0)",
+              }}
+            />
             {menu.map((item, index) => {
+              const slot = (["home", "people", "create", "messages", "profile"] as const)[index];
               const isActive = activeIconIndex === index;
+              const faceActive = isActive && tabGesture == null;
               const isPressed = pressedIndex === index;
               const isTransitioning = transitionIndex === index;
               const isCreateEntryPending = index === 2 && createEntryPending;
@@ -1099,7 +1185,7 @@ function BottomTab() {
                 // keep face transparent so yellow + brand-ink icon stay visible
                 // even when People is the route-active tab (selection unchanged).
                 faceClass = "bg-transparent border border-transparent";
-              } else if (isActive) {
+              } else if (faceActive) {
                 const activeFace =
                   index === 2 && createRouteActive
                     ? createActiveFaceClass
@@ -1174,7 +1260,8 @@ function BottomTab() {
                   onPointerCancel={clearPressTracking}
                   onPointerLeave={clearPressTracking}
                   onBlur={clearPressed}
-                  className={`relative text-[var(--text)] transition-all flex items-center justify-center shrink-0 ${
+                  data-tab-slot={slot}
+                  className={`relative z-[1] text-[var(--text)] transition-all flex items-center justify-center shrink-0 ${
                     index === 4 ? "bottom-tab-profile-btn" : ""
                   }`}
                   aria-label={`tab-${index}`}
@@ -1202,6 +1289,9 @@ function BottomTab() {
                   ) : null}
                   {/* Same pill size for active and inactive - no shifting when switching tabs */}
                   <div
+                    ref={(node) => {
+                      tabFaceRef.current[slot] = node;
+                    }}
                     className={`flex items-center justify-center h-10 min-w-[52px] px-3 rounded-full relative ${
                       index === 1 ? "z-[1]" : ""
                     } ${
@@ -1223,7 +1313,7 @@ function BottomTab() {
                       />
                     ) : null}
                     {/* Profile tab active: blurred avatar as faint "mirror" background. Same URL as Avatar img = browser cache reuse, no extra egress */}
-                    {isActive && index === 4 && avatarTabDisplayUrl && (
+                    {faceActive && index === 4 && avatarTabDisplayUrl && (
                       <div
                         className="absolute inset-0 rounded-full"
                         style={{
@@ -1237,13 +1327,16 @@ function BottomTab() {
                       />
                     )}
                     {/* Profile tab active but no avatar: fallback to solid pill */}
-                    {isActive && index === 4 && !avatarTabDisplayUrl && (
+                    {faceActive && index === 4 && !avatarTabDisplayUrl && (
                       <div
                         className="absolute inset-0 rounded-full bg-[var(--bottom-tab-active-bg)]"
                         aria-hidden
                       />
                     )}
-                    <div className="relative z-10 flex items-center justify-center w-full h-full">
+                    <div
+                      data-tab-glyph=""
+                      className="relative z-10 flex items-center justify-center w-full h-full"
+                    >
                       {index === 4 && shouldShowAvatar ? (
                         <div className="bottom-tab-avatar-wrapper bottom-tab-profile-avatar flex items-center justify-center w-full h-full">
                           {item.icon}

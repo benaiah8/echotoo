@@ -27,6 +27,12 @@ let seq = 0;
 let progress = 0;
 let committer: ((path: string) => void) | null = null;
 let painter: Painter | null = null;
+const chromePainters = new Set<Painter>();
+
+function paintAll(next: number, animate: boolean): void {
+  painter?.(next, animate);
+  for (const chrome of chromePainters) chrome(next, animate);
+}
 
 function emit(): void {
   for (const listener of listeners) listener();
@@ -51,6 +57,12 @@ export function registerTabSlideCommitter(fn: ((path: string) => void) | null): 
 
 export function registerTabGesturePainter(fn: Painter | null): void {
   painter = fn;
+}
+
+/** Page and BottomTab paint from this same call. It does not render React. */
+export function registerTabChromePainter(fn: Painter): () => void {
+  chromePainters.add(fn);
+  return () => chromePainters.delete(fn);
 }
 
 export function prefersReducedMotion(): boolean {
@@ -85,7 +97,7 @@ export function armTabGestureSettle(id: number, target: number): void {
 export function paintTabGesture(next: number, animate: boolean): void {
   if (!gesture || gesture.phase === "commit") return;
   progress = Math.min(1, Math.max(0, next));
-  painter?.(progress, animate);
+  paintAll(progress, animate);
 }
 
 export function commitTabGesture(id: number): void {
@@ -94,7 +106,7 @@ export function commitTabGesture(id: number): void {
   gesture = { ...current, phase: "commit" };
   progress = 1;
   emit();
-  painter?.(1, false);
+  paintAll(1, false);
   committer?.(current.path);
 }
 
@@ -125,5 +137,6 @@ export function __resetTabSlideSessionForTests(): void {
   progress = 0;
   committer = null;
   painter = null;
+  chromePainters.clear();
   listeners.clear();
 }

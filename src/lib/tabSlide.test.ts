@@ -47,6 +47,7 @@ describe("tab slide", () => {
     expect(adjacentMajorTab("home", "back")).toBeNull();
     expect(adjacentMajorTab("people", "back")).toBe("home");
     expect(adjacentMajorTab("profile", "forward")).toBeNull();
+    expect(adjacentMajorTab("people", "forward")).toBe("messages");
     expect(adjacentMajorTab("home", "forward")).not.toBe("messages");
   });
 

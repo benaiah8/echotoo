@@ -8,6 +8,7 @@ import {
   commitTabGesture,
   getTabSlide,
   paintTabGesture,
+  registerTabChromePainter,
   registerTabGesturePainter,
   registerTabSlideCommitter,
 } from "./tabSlideSession";
@@ -27,6 +28,20 @@ describe("tab gesture session", () => {
     expect(paint).toHaveBeenCalledWith(0.4, false);
     expect(commit).not.toHaveBeenCalled();
     expect(getTabSlide()?.phase).toBe("drag");
+  });
+
+  it("paints the page and the tab indicator from the same progress", () => {
+    const page = vi.fn();
+    const chrome = vi.fn();
+    registerTabGesturePainter(page);
+    const stop = registerTabChromePainter(chrome);
+    beginTabGesture({ from: "people", to: "home", path: "/app", sign: -1 });
+    paintTabGesture(0.25, false);
+    expect(page).toHaveBeenCalledWith(0.25, false);
+    expect(chrome).toHaveBeenCalledWith(0.25, false);
+    stop();
+    paintTabGesture(0.5, false);
+    expect(chrome).toHaveBeenCalledTimes(1);
   });
 
   it("commits a completed gesture once", () => {

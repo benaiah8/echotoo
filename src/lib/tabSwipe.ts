@@ -26,7 +26,42 @@ export function tabSwipeShouldComplete(
   return progress > 0.05 && velocityPxPerMs >= TAB_SWIPE_FLICK_PX_PER_MS;
 }
 
-/** Forward moves the source left. Incoming sits one viewport toward the finger. */
+/**
+ * Both panes use this box. Direction changes translateX only.
+ * The box is the tab column, not a position:fixed viewport layer.
+ */
+export function tabSwipeSharedPaneBox(
+  width: number,
+  height: number,
+): { position: "absolute"; left: number; top: number; width: number; height: number } {
+  return { position: "absolute", left: 0, top: 0, width, height };
+}
+
+/** Pill travels between the measured tab faces. Widths may differ. */
+export function tabSwipeIndicatorBox(
+  from: { left: number; width: number },
+  to: { left: number; width: number },
+  progress: number,
+): { left: number; width: number } {
+  const t = Math.min(1, Math.max(0, progress));
+  return {
+    left: from.left + (to.left - from.left) * t,
+    width: from.width + (to.width - from.width) * t,
+  };
+}
+
+/** Keep a remembered element scroll inside the scroller's current range. */
+export function clampElementScrollTop(
+  scrollHeight: number,
+  clientHeight: number,
+  requested: number,
+): number {
+  const max = Math.max(0, scrollHeight - clientHeight);
+  if (!Number.isFinite(requested) || requested <= 0) return 0;
+  return Math.min(requested, max);
+}
+
+/** Forward moves the source left. Incoming sits one column toward the finger. */
 export function tabSwipeTranslateX(
   role: "source" | "incoming",
   sign: 1 | -1,
