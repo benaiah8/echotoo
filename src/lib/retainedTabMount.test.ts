@@ -139,6 +139,22 @@ describe("retained tab mount", () => {
     expect(mounted).toEqual(retained);
   });
 
+  it("mounts a slide destination without mounting the tab between", () => {
+    expect(
+      requiredRetainedMount({
+        activeTab: "home",
+        mountHome: true,
+        tabsCovered: false,
+        slideTo: "messages",
+      }),
+    ).toEqual({
+      home: true,
+      people: false,
+      messages: true,
+      profile: false,
+    });
+  });
+
   it("drops the previous account's trees except the current route", () => {
     const mounted = nextRetainedMountState(
       { home: true, people: true, messages: true, profile: true },

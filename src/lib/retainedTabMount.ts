@@ -27,15 +27,18 @@ export function requiredRetainedMount(input: {
   tabsCovered: boolean;
   /** False while the session is uninitialized or the resolve cap fired. */
   accountSurfacesReady?: boolean;
+  /** Destination of an in-progress slide. Does not mount tabs in between. */
+  slideTo?: string | null;
 }): RetainedMountState {
   if (input.accountSurfacesReady === false) return EMPTY_RETAINED_MOUNTS;
+  const slideTo = input.slideTo ?? null;
   return {
     home:
       input.mountHome &&
-      (input.activeTab === "home" || input.tabsCovered),
-    people: input.activeTab === "people",
-    messages: input.activeTab === "messages",
-    profile: input.activeTab === "profile",
+      (input.activeTab === "home" || input.tabsCovered || slideTo === "home"),
+    people: input.activeTab === "people" || slideTo === "people",
+    messages: input.activeTab === "messages" || slideTo === "messages",
+    profile: input.activeTab === "profile" || slideTo === "profile",
   };
 }
 

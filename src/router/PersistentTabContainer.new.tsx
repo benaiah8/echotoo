@@ -19,6 +19,7 @@ import React, {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { useSelector } from "react-redux";
 import {
@@ -34,7 +35,27 @@ import {
   retainedOwnerKey,
   type RetainedMountState,
 } from "../lib/retainedTabMount";
-import { presentedTabs, settledTabSlide } from "../lib/tabSlide";
+import {
+  TAB_SLIDE_EASING,
+  TAB_SLIDE_MS,
+  presentedTabs,
+  settledTabSlide,
+  tabSlideOffsetPercent,
+  type MajorTabId,
+} from "../lib/tabSlide";
+import {
+  cancelTabSlideSession,
+  clearTabSlideForAccountChange,
+  commitTabSlide,
+  consumeSlideRestoreY,
+  getTabSlide,
+  noteSlideRestoreY,
+  registerTabSlideCommitter,
+  rememberTabScroll,
+  rememberedTabScroll,
+  settleTabSlide,
+  subscribeTabSlide,
+} from "../lib/tabSlideSession";
 import {
   tabTransitionNoteActive,
   tabTransitionNoteLayout,
@@ -331,6 +352,10 @@ export function PersistentTabContainer({
 
   const displayTab: TabId = activeTab;
   const lifecycleSuspended = false;
+  const slide = useSyncExternalStore(subscribeTabSlide, getTabSlide, getTabSlide);
+  const [slideShifted, setSlideShifted] = useState(false);
+  const [lockedY, setLockedY] = useState<number | null>(null);
+  const lockedScrollRef = useRef<number | null>(null);
   const authUserId = useSelector(
     (s: { auth?: { user?: { id?: string } | null } }) =>
       s.auth?.user?.id ?? null,
@@ -345,6 +370,7 @@ export function PersistentTabContainer({
     mountHome: mountHomeTab,
     tabsCovered,
     accountSurfacesReady,
+    slideTo: slide?.to ?? null,
   });
   const mounted = nextRetainedMountState(
     retainedMount.mounted,
@@ -366,9 +392,161 @@ export function PersistentTabContainer({
   const tabVisible = useCallback(
     (tab: TabId) =>
       !tabsCovered &&
-      presentedTabs(settledTabSlide(displayTab)).includes(tab),
-    [tabsCovered, displayTab],
+      (presentedTabs(settledTabSlide(displayTab)).includes(tab) ||
+        slide?.from === tab ||
+        slide?.to === tab),
+    [tabsCovered, displayTab, slide],
   );
+
+  useEffect(() => {
+    return () => {
+      const body = document.body;
+      body.style.position = "";
+      body.style.top = "";
+      body.style.left = "";
+      body.style.right = "";
+      body.style.width = "";
+    };
+  }, []);
+
+  useEffect(() => {
+    registerTabSlideCommitter((path) => {
+      const now = getTabFromPath(window.location.pathname);
+      const current = getTabSlide();
+      if (!current) return;
+      if (now !== current.from && now !== current.to) return;
+      if (now === getTabFromPath(path)) {
+        settleTabSlide(current.id);
+        return;
+      }
+      navigate(path);
+    });
+    return () => registerTabSlideCommitter(null);
+  }, [navigate]);
+
+  useEffect(() => {
+    if (!slide || slide.committing) return;
+    const id = slide.id;
+    const timer = window.setTimeout(() => commitTabSlide(id), TAB_SLIDE_MS);
+    return () => window.clearTimeout(timer);
+  }, [slide]);
+
+  useEffect(() => {
+    if (!slide?.committing) return;
+    const id = slide.id;
+    const timer = window.setTimeout(() => {
+      const current = getTabSlide();
+      if (!current || current.id !== id) return;
+      if (getTabFromPath(window.location.pathname) === current.to) {
+        settleTabSlide(id);
+        return;
+      }
+      cancelTabSlideSession();
+    }, TAB_SLIDE_MS);
+    return () => window.clearTimeout(timer);
+  }, [slide?.committing, slide?.id]);
+
+  useEffect(() => {
+    if (!slide) return;
+    if (activeTab === slide.to) {
+      settleTabSlide(slide.id);
+      return;
+    }
+    if (activeTab !== slide.from || tabsCovered) cancelTabSlideSession();
+  }, [activeTab, slide, tabsCovered]);
+
+  useEffect(() => {
+    const onHide = () => {
+      if (!document.hidden) return;
+      const current = getTabSlide();
+      if (!current) return;
+      if (current.committing) settleTabSlide(current.id);
+      else cancelTabSlideSession();
+    };
+    const motion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    const onMotion = () => {
+      if (!motion?.matches) return;
+      const current = getTabSlide();
+      if (current && !current.committing) commitTabSlide(current.id);
+    };
+    document.addEventListener("visibilitychange", onHide);
+    motion?.addEventListener?.("change", onMotion);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      motion?.removeEventListener?.("change", onMotion);
+    };
+  }, []);
+
+  const ownerSlideRef = useRef(ownerKey);
+  useEffect(() => {
+    if (ownerSlideRef.current === ownerKey) return;
+    ownerSlideRef.current = ownerKey;
+    clearTabSlideForAccountChange();
+  }, [ownerKey]);
+
+  useLayoutEffect(() => {
+    if (!slide) {
+      setSlideShifted(false);
+      return;
+    }
+    setSlideShifted(false);
+    const frame = window.requestAnimationFrame(() => setSlideShifted(true));
+    return () => window.cancelAnimationFrame(frame);
+  }, [slide?.id]);
+
+  useLayoutEffect(() => {
+    if (slide) {
+      if (lockedScrollRef.current == null) {
+        const y = window.scrollY;
+        rememberTabScroll(slide.from, y);
+        noteSlideRestoreY(y);
+        lockedScrollRef.current = y;
+        setLockedY(y);
+        const body = document.body;
+        body.style.position = "fixed";
+        body.style.top = `-${y}px`;
+        body.style.left = "0";
+        body.style.right = "0";
+        body.style.width = "100%";
+      }
+      return;
+    }
+    if (lockedScrollRef.current == null) return;
+    const body = document.body;
+    body.style.position = "";
+    body.style.top = "";
+    body.style.left = "";
+    body.style.right = "";
+    body.style.width = "";
+    const y = consumeSlideRestoreY();
+    lockedScrollRef.current = null;
+    setLockedY(null);
+    window.scrollTo(0, y);
+  }, [slide]);
+
+  const slidePaneExtras = (tab: MajorTabId): React.CSSProperties => {
+    if (!slide || (slide.from !== tab && slide.to !== tab)) return {};
+    const percent = tabSlideOffsetPercent(
+      tab,
+      slide,
+      slideShifted || slide.committing,
+    );
+    const y = tab === slide.from ? lockedY ?? 0 : rememberedTabScroll(tab);
+    return {
+      position: "fixed",
+      top: -y,
+      left: 0,
+      right: 0,
+      zIndex: tab === slide.to ? 2 : 1,
+      pointerEvents: "none",
+      transform: `translate3d(${percent}%, 0, 0)`,
+      transition:
+        slideShifted && !slide.committing
+          ? `transform ${TAB_SLIDE_MS}ms ${TAB_SLIDE_EASING}`
+          : "none",
+      willChange: "transform",
+    };
+  };
 
   // Origin for immersive People Close/Back. Ref-only: does not drive candidate data.
   // Skip updates while Create covers tabs so we don't rewrite origin mid-flow.
@@ -524,6 +702,7 @@ export function PersistentTabContainer({
             display: tabVisible("home") ? "block" : "none",
             width: "100%",
             minHeight: "100vh",
+            ...slidePaneExtras("home"),
           }}
         >
           {mounted.home ? <HomePage key={ownerKey} /> : null}
@@ -537,6 +716,7 @@ export function PersistentTabContainer({
             display: tabVisible("people") ? "block" : "none",
             width: "100%",
             minHeight: "100vh",
+            ...slidePaneExtras("people"),
           }}
         >
           {mounted.people ? (
@@ -554,6 +734,7 @@ export function PersistentTabContainer({
             display: tabVisible("messages") ? "block" : "none",
             width: "100%",
             minHeight: "100vh",
+            ...slidePaneExtras("messages"),
           }}
         >
           {mounted.messages ? (
@@ -571,6 +752,7 @@ export function PersistentTabContainer({
             display: tabVisible("profile") ? "block" : "none",
             width: "100%",
             minHeight: "100vh",
+            ...slidePaneExtras("profile"),
           }}
         >
           {mounted.profile ? (
