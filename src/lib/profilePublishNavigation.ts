@@ -45,7 +45,11 @@ export function navigateToOwnProfileAfterPublish(
 /** Beat browser scroll restoration after profile mount from publish. */
 export function scrollOwnProfileToTopAfterPublish(): void {
   clearOwnProfileTabScrollPosition();
-  const scrollToTop = () => window.scrollTo({ top: 0, behavior: "auto" });
+  const scrollToTop = () => {
+    window.scrollTo({ top: 0, behavior: "auto" });
+    const pane = document.querySelector('[data-tab="profile"]');
+    if (pane instanceof HTMLElement) pane.scrollTop = 0;
+  };
   scrollToTop();
   requestAnimationFrame(() => {
     scrollToTop();

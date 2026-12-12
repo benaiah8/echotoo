@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export type UseScrollDirectionOptions = {
   /**
@@ -22,6 +22,8 @@ export type UseScrollDirectionOptions = {
    * Reduces one huge delta (trackpad fling, coalesced touch) from arming hide in a single event.
    */
   maxDeltaPerEvent?: number;
+  /** When set, read and listen on this element instead of the window. */
+  scrollElement?: () => HTMLElement | null;
 };
 
 /**
@@ -39,6 +41,8 @@ export default function useScrollDirection(options?: UseScrollDirectionOptions) 
   const minScrollYToHide = options?.minScrollYToHide ?? 100;
   const noisePx = options?.noisePx ?? 2;
   const maxDeltaPerEvent = options?.maxDeltaPerEvent;
+  const scrollElementRef = useRef(options?.scrollElement);
+  scrollElementRef.current = options?.scrollElement;
   const useIntent =
     typeof hideAfterDownPx === "number" && hideAfterDownPx > 0;
 
@@ -47,7 +51,9 @@ export default function useScrollDirection(options?: UseScrollDirectionOptions) 
 
     // Remeasure on (re)enable so a large Y jump vs a stale lastY cannot
     // instantly flip chrome when returning to a keep-alive tab.
-    let lastY = window.scrollY;
+    const scroller = scrollElementRef.current?.() ?? null;
+    const readY = () => (scroller ? scroller.scrollTop : window.scrollY);
+    let lastY = readY();
     let accumDown = 0;
     let accumUp = 0;
 
@@ -56,7 +62,7 @@ export default function useScrollDirection(options?: UseScrollDirectionOptions) 
     }
 
     const onScroll = () => {
-      const y = window.scrollY;
+      const y = readY();
 
       if (useIntent) {
         if (y < minScrollYToHide) {
@@ -110,8 +116,9 @@ export default function useScrollDirection(options?: UseScrollDirectionOptions) 
       }
     };
 
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    const target: HTMLElement | Window = scroller ?? window;
+    target.addEventListener("scroll", onScroll, { passive: true });
+    return () => target.removeEventListener("scroll", onScroll);
   }, [
     enabled,
     useIntent,

@@ -138,6 +138,7 @@ import { MESSAGES_TAB_REFRESH_EVENT } from "../../lib/homeRefreshEvents";
 import { dispatchBottomTabPeek } from "../../lib/bottomTabPeek";
 import useScrollDirection from "../../hooks/useScrollDirection";
 import { useHomePullToRefresh } from "../../hooks/useHomePullToRefresh";
+import { retainedPaneScrollTop } from "../../lib/tabSwipe";
 import { acquirePullToRefreshBlock } from "../../lib/pullToRefreshBlock";
 
 /** Compact Leave / Delete chat / Delete group row exit; matches InboxConversationRowItem duration. */
@@ -246,7 +247,12 @@ function MessagesInboxPage() {
   const navigate = retainedNavigate;
   const messagesRouteSlice = useMessagesRouteSlice();
   const isMessagesVisible = useTabActive("messages");
-  const scrollDir = useScrollDirection();
+  const scrollDir = useScrollDirection({
+    scrollElement: () =>
+      document.querySelector('[data-tab="messages"]') instanceof HTMLElement
+        ? (document.querySelector('[data-tab="messages"]') as HTMLElement)
+        : null,
+  });
   const wasMessagesTabVisibleForScrollRef = useRef(false);
 
   useEffect(() => {
@@ -1680,6 +1686,7 @@ function MessagesInboxPage() {
     },
     // Completion is driven by the onCommit promise (not epoch).
     refreshEpoch: 0,
+    getScrollTop: () => retainedPaneScrollTop("messages"),
   });
 
   return (

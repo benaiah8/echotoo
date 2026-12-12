@@ -37,6 +37,39 @@ export function tabSwipeSharedPaneBox(
   return { position: "absolute", left: 0, top: 0, width, height };
 }
 
+export function retainedPaneElement(tab: string): HTMLElement | null {
+  if (typeof document === "undefined") return null;
+  const el = document.querySelector(`[data-tab="${tab}"]`);
+  return el instanceof HTMLElement ? el : null;
+}
+
+/** The retained pane's scrollTop when that pane is the scrolling surface. */
+export function retainedPaneScrollTop(tab: string): number {
+  const pane = retainedPaneElement(tab);
+  if (!pane) return typeof window === "undefined" ? 0 : window.scrollY;
+  const overflowY = window.getComputedStyle(pane).overflowY;
+  if (overflowY === "auto" || overflowY === "scroll") return pane.scrollTop;
+  return window.scrollY;
+}
+
+export function scrollRetainedPaneToTop(tab: string): void {
+  const pane = retainedPaneElement(tab);
+  if (pane) pane.scrollTo({ top: 0, behavior: "smooth" });
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+export function tabSwipeIconInk(
+  face: { left: number; width: number },
+  pill: { left: number; width: number },
+): "dark" | "light" {
+  const overlap = Math.max(
+    0,
+    Math.min(face.left + face.width, pill.left + pill.width) -
+      Math.max(face.left, pill.left),
+  );
+  return overlap >= face.width * 0.45 ? "dark" : "light";
+}
+
 /** Pill travels between the measured tab faces. Widths may differ. */
 export function tabSwipeIndicatorBox(
   from: { left: number; width: number },

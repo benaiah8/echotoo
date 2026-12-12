@@ -85,14 +85,14 @@ describe("tabTransitionDebug wiring (N1c)", () => {
     expect(container).toContain(
       "tabTransitionNoteWarmCachedContentVisible(activeTab)"
     );
-    expect(container).toContain('display: tabVisible("home") ? "block" : "none"');
-    expect(container).toContain(
-      'display: tabVisible("people") ? "block" : "none"'
-    );
-    expect(container).toContain(
-      'display: tabVisible("messages") ? "block" : "none"'
-    );
+    expect(container).toContain('display: tabVisible(tab) ? "block" : "none"');
+    expect(container).toContain('paneStyle("home")');
+    expect(container).toContain('paneStyle("people")');
+    expect(container).toContain('paneStyle("messages")');
     expect(container).not.toContain("content-visibility");
+    expect(container).toContain('overflowY: "auto"');
+    expect(container).toContain(", 0, 0)");
+    expect(container).not.toContain("restoreElementScroll");
   });
 
   it("4. keeps tab navigation and lazy-retains major screens", () => {

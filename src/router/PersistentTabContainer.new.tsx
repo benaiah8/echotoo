@@ -61,7 +61,6 @@ import {
   TAB_SWIPE_EASING,
   TAB_SWIPE_EDGE_PX,
   TAB_SWIPE_SETTLE_MS,
-  clampElementScrollTop,
   tabSwipeBlockedByTarget,
   tabSwipeShouldClaim,
   tabSwipeShouldComplete,
@@ -368,10 +367,7 @@ export function PersistentTabContainer({
   const paneRefs = useRef<Partial<Record<MajorTabId, HTMLDivElement | null>>>({});
   const hostRef = useRef<HTMLDivElement | null>(null);
   const gestureWidthRef = useRef(0);
-  const gestureViewRef = useRef({ height: 0, sourceY: 0, incomingY: 0 });
   const fingerProgressRef = useRef(0);
-  const scrollMemoryRef = useRef<Partial<Record<MajorTabId, number>>>({});
-  const scrollLockRef = useRef(false);
   const animatedSettleRef = useRef<number | null>(null);
   const pointerRef = useRef<{
     id: number;
@@ -423,112 +419,32 @@ export function PersistentTabContainer({
     [tabsCovered, displayTab, gesture],
   );
 
-  const elementScrollParent = useCallback((node: HTMLElement | null) => {
-    let el = node?.parentElement ?? null;
-    while (el) {
-      const overflowY = window.getComputedStyle(el).overflowY;
-      if (
-        (overflowY === "auto" || overflowY === "scroll") &&
-        el !== document.body &&
-        el !== document.documentElement
-      ) {
-        return el;
-      }
-      el = el.parentElement;
-    }
-    return null;
-  }, []);
-
-  const restoreElementScroll = useCallback(
-    (tab: MajorTabId) => {
-      const scroller = elementScrollParent(hostRef.current);
-      if (!scroller) return;
-      const requested = scrollMemoryRef.current[tab] ?? 0;
-      scrollLockRef.current = true;
-      scroller.scrollTop = clampElementScrollTop(
-        scroller.scrollHeight,
-        scroller.clientHeight,
-        requested,
-      );
-      scrollMemoryRef.current[tab] = scroller.scrollTop;
-      scrollLockRef.current = false;
-    },
-    [elementScrollParent],
-  );
-
-  const pinGesturePane = (
-    el: HTMLDivElement,
-    x: number,
-    y: number,
-    transition: string,
-  ) => {
-    el.style.position = "absolute";
-    el.style.top = "0";
-    el.style.left = "0";
-    el.style.right = "auto";
-    el.style.bottom = "auto";
-    el.style.width = "100%";
-    el.style.minHeight = "0";
-    el.style.height = "auto";
-    el.style.transition = transition;
-    el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
-  };
-
   const applyGesturePaint = useCallback((next: number, animate: boolean) => {
     const current = getTabSlide();
     if (!current) return;
     fingerProgressRef.current = next;
     const width = gestureWidthRef.current || hostRef.current?.clientWidth || window.innerWidth;
-    const view = gestureViewRef.current;
     const transition = animate
       ? `transform ${TAB_SWIPE_SETTLE_MS}ms ${TAB_SWIPE_EASING}`
       : "none";
-    const host = hostRef.current;
-    if (host && view.height > 0) {
-      host.style.height = `${view.height}px`;
-      host.style.overflow = "hidden";
-      host.style.minHeight = "0";
-    }
     const source = paneRefs.current[current.from];
     const incoming = paneRefs.current[current.to];
     if (source) {
-      pinGesturePane(
-        source,
-        tabSwipeTranslateX("source", current.sign, next, width),
-        -view.sourceY,
-        transition,
-      );
+      source.style.transition = transition;
+      source.style.transform = `translate3d(${tabSwipeTranslateX("source", current.sign, next, width)}px, 0, 0)`;
     }
     if (incoming) {
-      pinGesturePane(
-        incoming,
-        tabSwipeTranslateX("incoming", current.sign, next, width),
-        -view.incomingY,
-        transition,
-      );
+      incoming.style.transition = transition;
+      incoming.style.transform = `translate3d(${tabSwipeTranslateX("incoming", current.sign, next, width)}px, 0, 0)`;
     }
   }, []);
 
   const clearPaneMotion = useCallback(() => {
-    const host = hostRef.current;
-    if (host) {
-      host.style.height = "";
-      host.style.overflow = "";
-      host.style.minHeight = "";
-    }
     for (const tab of ["home", "people", "messages", "profile"] as const) {
       const el = paneRefs.current[tab];
       if (!el) continue;
       el.style.transition = "";
       el.style.transform = "";
-      el.style.position = "";
-      el.style.top = "";
-      el.style.left = "";
-      el.style.right = "";
-      el.style.bottom = "";
-      el.style.width = "";
-      el.style.height = "";
-      el.style.minHeight = "";
     }
   }, []);
 
@@ -552,7 +468,6 @@ export function PersistentTabContainer({
       animatedSettleRef.current = null;
       fingerProgressRef.current = 0;
       clearPaneMotion();
-      if (isMajorTab(activeTab)) restoreElementScroll(activeTab);
       return;
     }
     if (activeTab === gesture.to || tabsCovered || activeTab !== gesture.from) {
@@ -569,7 +484,7 @@ export function PersistentTabContainer({
       getTabGestureProgress(),
       gesture.phase === "settle" && !prefersReducedMotion(),
     );
-  }, [gesture, activeTab, tabsCovered, applyGesturePaint, clearPaneMotion, restoreElementScroll]);
+  }, [gesture, activeTab, tabsCovered, applyGesturePaint, clearPaneMotion]);
 
   useEffect(() => {
     const onHide = () => {
@@ -582,25 +497,26 @@ export function PersistentTabContainer({
     return () => document.removeEventListener("visibilitychange", onHide);
   }, []);
 
+  const majorViewport = isMajorTab(activeTab) && !tabsCovered;
+
+  useEffect(() => {
+    const host = hostRef.current;
+    const inner = host?.closest(".desktop-phone-inner");
+    if (!(inner instanceof HTMLElement)) return;
+    inner.style.overflow = majorViewport ? "hidden" : "";
+    if (majorViewport) inner.scrollTop = 0;
+    return () => {
+      inner.style.overflow = "";
+    };
+  }, [majorViewport]);
+
   const ownerSlideRef = useRef(ownerKey);
   useEffect(() => {
     if (ownerSlideRef.current === ownerKey) return;
     ownerSlideRef.current = ownerKey;
     clearTabSlideForAccountChange();
-    scrollMemoryRef.current = {};
     pointerRef.current = null;
   }, [ownerKey]);
-
-  useEffect(() => {
-    const scroller = elementScrollParent(hostRef.current);
-    if (!scroller || !isMajorTab(activeTab)) return;
-    const onScroll = () => {
-      if (scrollLockRef.current || getTabSlide()) return;
-      scrollMemoryRef.current[activeTab] = scroller.scrollTop;
-    };
-    scroller.addEventListener("scroll", onScroll, { passive: true });
-    return () => scroller.removeEventListener("scroll", onScroll);
-  }, [activeTab, elementScrollParent]);
 
   const finishGesture = useCallback((id: number, complete: boolean) => {
     const current = getTabSlide();
@@ -671,17 +587,9 @@ export function PersistentTabContainer({
       }
       pointer.claimed = true;
       const host = event.currentTarget;
-      const scroller = elementScrollParent(host);
-      const sourceY = scroller?.scrollTop ?? 0;
-      if (isMajorTab(pointer.tab)) scrollMemoryRef.current[pointer.tab] = sourceY;
       const sourcePane = paneRefs.current[pointer.tab];
       gestureWidthRef.current =
-        sourcePane?.offsetWidth || host.clientWidth || window.innerWidth;
-      gestureViewRef.current = {
-        height: scroller?.clientHeight || host.clientHeight,
-        sourceY,
-        incomingY: scrollMemoryRef.current[to] ?? 0,
-      };
+        sourcePane?.clientWidth || host.clientWidth || window.innerWidth;
       fingerProgressRef.current = 0;
       beginTabGesture({
         from: pointer.tab,
@@ -854,21 +762,23 @@ export function PersistentTabContainer({
     return null;
   }, [pathForTab]);
 
-  const gesturePaneStyle = (tab: MajorTabId): React.CSSProperties => {
-    if (!gesture || (gesture.from !== tab && gesture.to !== tab)) return {};
-    return {
-      position: "absolute",
-      top: 0,
-      left: 0,
-      right: "auto",
-      bottom: "auto",
-      width: "100%",
-      minHeight: 0,
-      height: "auto",
-      zIndex: tab === gesture.to ? 2 : 1,
-      pointerEvents: "none",
-    };
-  };
+  const paneStyle = (tab: MajorTabId): React.CSSProperties => ({
+    display: tabVisible(tab) ? "block" : "none",
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    width: "100%",
+    height: "100%",
+    minHeight: 0,
+    overflowX: "hidden",
+    overflowY: "auto",
+    scrollbarWidth: "none",
+    background: "var(--bg)",
+    zIndex: gesture?.to === tab ? 2 : gesture?.from === tab ? 1 : 0,
+    pointerEvents: gesture?.from === tab || gesture?.to === tab ? "none" : undefined,
+  });
 
   const visibilityValue = useMemo(
     () => ({
@@ -896,12 +806,14 @@ export function PersistentTabContainer({
         onPointerUp={onGesturePointerEnd}
         onPointerCancel={onGesturePointerEnd}
         style={{
-          position: "relative",
-          width: "100%",
-          height: gesture ? gestureViewRef.current.height : "100%",
-          minHeight: gesture ? 0 : "100vh",
-          overflow: gesture ? "hidden" : undefined,
+          position: "absolute",
+          top: 0,
+          right: 0,
+          bottom: 0,
+          left: 0,
+          overflow: "hidden",
           touchAction: "pan-y",
+          pointerEvents: tabsCovered ? "none" : "auto",
         }}
       >
         {/* Home Tab */}
@@ -910,12 +822,7 @@ export function PersistentTabContainer({
           ref={(node) => {
             paneRefs.current.home = node;
           }}
-          style={{
-            display: tabVisible("home") ? "block" : "none",
-            width: "100%",
-            minHeight: "100vh",
-            ...gesturePaneStyle("home"),
-          }}
+          style={paneStyle("home")}
         >
           {mounted.home ? <HomePage key={ownerKey} /> : null}
         </div>
@@ -927,12 +834,7 @@ export function PersistentTabContainer({
           ref={(node) => {
             paneRefs.current.people = node;
           }}
-          style={{
-            display: tabVisible("people") ? "block" : "none",
-            width: "100%",
-            minHeight: "100vh",
-            ...gesturePaneStyle("people"),
-          }}
+          style={paneStyle("people")}
         >
           {mounted.people ? (
             <RequireAuthRoute enforceRedirect={tabVisible("people")}>
@@ -948,12 +850,7 @@ export function PersistentTabContainer({
           ref={(node) => {
             paneRefs.current.messages = node;
           }}
-          style={{
-            display: tabVisible("messages") ? "block" : "none",
-            width: "100%",
-            minHeight: "100vh",
-            ...gesturePaneStyle("messages"),
-          }}
+          style={paneStyle("messages")}
         >
           {mounted.messages ? (
             <RequireAuthRoute enforceRedirect={tabVisible("messages")}>
@@ -969,12 +866,7 @@ export function PersistentTabContainer({
           ref={(node) => {
             paneRefs.current.profile = node;
           }}
-          style={{
-            display: tabVisible("profile") ? "block" : "none",
-            width: "100%",
-            minHeight: "100vh",
-            ...gesturePaneStyle("profile"),
-          }}
+          style={paneStyle("profile")}
         >
           {mounted.profile ? (
             <RequireAuthRoute enforceRedirect={tabVisible("profile")}>
@@ -988,8 +880,14 @@ export function PersistentTabContainer({
           data-tab="notifications"
           style={{
             display: tabVisible("notifications") ? "block" : "none",
-            width: "100%",
-            minHeight: "100vh",
+            position: "absolute",
+            top: 0,
+            right: 0,
+            bottom: 0,
+            left: 0,
+            overflowX: "hidden",
+            overflowY: "auto",
+            background: "var(--bg)",
           }}
         >
           {accountSurfacesReady && tabVisible("notifications") ? (
@@ -1004,8 +902,14 @@ export function PersistentTabContainer({
           data-tab="other-profile"
           style={{
             display: tabVisible("other-profile") ? "block" : "none",
-            width: "100%",
-            minHeight: "100vh",
+            position: "absolute",
+            top: 0,
+            right: 0,
+            bottom: 0,
+            left: 0,
+            overflowX: "hidden",
+            overflowY: "auto",
+            background: "var(--bg)",
           }}
         >
           {/* 

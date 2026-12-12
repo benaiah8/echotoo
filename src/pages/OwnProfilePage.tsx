@@ -96,6 +96,7 @@ import {
 } from "../lib/retainedTabRoute";
 import { tabTransitionNoteRetainedRender } from "../lib/tabTransitionDebug";
 import { nextProfileHeaderHiddenFromScroll } from "../lib/profileHeaderScrollChrome";
+import { retainedPaneElement, retainedPaneScrollTop } from "../lib/tabSwipe";
 import {
   applyOwnProfileScrollRestore,
   clearOwnProfileTabScrollPosition,
@@ -434,6 +435,7 @@ function OwnProfilePage() {
       window.dispatchEvent(new CustomEvent(PROFILE_TAB_REFRESH_EVENT));
     },
     refreshEpoch: profileFeedRefreshEpoch,
+    getScrollTop: () => retainedPaneScrollTop("profile"),
   });
 
   // Load profile for /u/me - STALE-WHILE-REVALIDATE pattern
@@ -754,7 +756,7 @@ function OwnProfilePage() {
             ticking.current = false;
             return;
           }
-          const current = window.scrollY;
+          const current = retainedPaneScrollTop("profile");
           const next = nextProfileHeaderHiddenFromScroll({
             scrollY: current,
             lastScrollY: lastY.current,
@@ -770,8 +772,10 @@ function OwnProfilePage() {
       }
     };
 
-    window.addEventListener("scroll", handleScroll);
-    return () => window.removeEventListener("scroll", handleScroll);
+    const pane = retainedPaneElement("profile");
+    const target: HTMLElement | Window = pane ?? window;
+    target.addEventListener("scroll", handleScroll);
+    return () => target.removeEventListener("scroll", handleScroll);
   }, []);
 
   /**
@@ -785,6 +789,10 @@ function OwnProfilePage() {
 
     if (wasVisible && !nowVisible) {
       profileScrollRestoreGenRef.current += 1;
+      const profilePane = retainedPaneElement("profile");
+      if (profilePane && profilePane.style.display !== "none") {
+        latestProfileScrollRef.current = profilePane.scrollTop;
+      }
       const y = resolveOwnProfileScrollYForLeave({
         latestY: latestProfileScrollRef.current,
       });
@@ -792,7 +800,11 @@ function OwnProfilePage() {
       saveOwnProfileTabScrollPosition(y);
     }
 
-    if (!wasVisible && nowVisible) {
+    const profilePaneOwnsScroll =
+      retainedPaneElement("profile") != null &&
+      getComputedStyle(retainedPaneElement("profile")!).overflowY === "auto";
+
+    if (!wasVisible && nowVisible && !profilePaneOwnsScroll) {
       const target = resolveOwnProfileScrollYForRestore();
       const generation = profileScrollRestoreGenRef.current;
       const apply = () => {
@@ -832,11 +844,13 @@ function OwnProfilePage() {
       ) {
         return;
       }
-      latestProfileScrollRef.current = window.scrollY;
+      latestProfileScrollRef.current = retainedPaneScrollTop("profile");
     };
-    window.addEventListener("scroll", onScroll, { passive: true });
+    const pane = retainedPaneElement("profile");
+    const target: HTMLElement | Window = pane ?? window;
+    target.addEventListener("scroll", onScroll, { passive: true });
     return () => {
-      window.removeEventListener("scroll", onScroll);
+      target.removeEventListener("scroll", onScroll);
       if (
         shouldTrackOwnProfileWindowScroll({
           isProfileShellVisible: isProfileShellVisibleRef.current,

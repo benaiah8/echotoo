@@ -205,7 +205,7 @@ function PeoplePage() {
   return (
     <div
       className={[
-        "people-route-surface flex h-screen max-h-screen w-full flex-col overflow-x-hidden overflow-y-hidden bg-[var(--app-canvas)] text-[var(--text)]",
+        "people-route-surface flex h-full max-h-full w-full flex-col overflow-x-hidden overflow-y-hidden bg-[var(--app-canvas)] text-[var(--text)]",
         "[scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden",
         isPeopleVisible ? "people-route-surface--active" : "",
       ].join(" ")}
@@ -213,8 +213,8 @@ function PeoplePage() {
       data-people-route-active={isPeopleVisible ? "true" : "false"}
       data-people-feed-shell="true"
       style={{
-        height: "100dvh",
-        maxHeight: "100dvh",
+        height: "100%",
+        maxHeight: "100%",
         /* Below BottomTab (z-40) so global nav stays clickable. */
         zIndex: isPeopleVisible ? 30 : undefined,
         position: "relative",

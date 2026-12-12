@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   clampElementScrollTop,
+  tabSwipeIconInk,
   tabSwipeIndicatorBox,
   tabSwipeSharedPaneBox,
   tabSwipeShouldClaim,
@@ -54,6 +55,13 @@ describe("tab swipe", () => {
     expect(clampElementScrollTop(4000, 664, 1600)).toBe(1600);
     expect(clampElementScrollTop(700, 664, 1600)).toBe(36);
     expect(clampElementScrollTop(700, 664, -20)).toBe(0);
+  });
+
+  it("darkens an icon only while the pill covers it", () => {
+    const face = { left: 8, width: 52 };
+    expect(tabSwipeIconInk(face, { left: 8, width: 52 })).toBe("dark");
+    expect(tabSwipeIconInk(face, { left: 80, width: 52 })).toBe("light");
+    expect(tabSwipeIconInk(face, { left: 20, width: 52 })).toBe("dark");
   });
 
   it("moves the source and the incoming pane together", () => {

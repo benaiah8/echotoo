@@ -92,7 +92,7 @@ import {
   registerTabChromePainter,
   subscribeTabSlide,
 } from "../lib/tabSlideSession";
-import { tabSwipeIndicatorBox } from "../lib/tabSwipe";
+import { scrollRetainedPaneToTop, tabSwipeIconInk, tabSwipeIndicatorBox } from "../lib/tabSwipe";
 import { clearOwnProfileTabScrollPosition } from "../lib/ownProfileTabScrollPosition";
 
 /**
@@ -684,8 +684,7 @@ function BottomTab() {
   const tabFaceRef = useRef<Partial<Record<string, HTMLElement | null>>>({});
   const tabFaceBoxRef = useRef<{
     id: number;
-    from: { left: number; width: number };
-    to: { left: number; width: number };
+    faces: Record<string, { left: number; width: number }>;
   } | null>(null);
 
   const placeTabPill = useCallback((progress: number, animate: boolean) => {
@@ -698,33 +697,33 @@ function BottomTab() {
       const toEl = tabFaceRef.current[current.to];
       if (!fromEl || !toEl) return;
       const origin = bar.getBoundingClientRect();
-      const fromBox = fromEl.getBoundingClientRect();
-      const toBox = toEl.getBoundingClientRect();
-      tabFaceBoxRef.current = {
-        id: current.id,
-        from: { left: fromBox.left - origin.left, width: fromBox.width },
-        to: { left: toBox.left - origin.left, width: toBox.width },
-      };
+      const faces: Record<string, { left: number; width: number }> = {};
+      for (const [id, el] of Object.entries(tabFaceRef.current)) {
+        if (!el) continue;
+        const box = el.getBoundingClientRect();
+        faces[id] = { left: box.left - origin.left, width: box.width };
+      }
+      tabFaceBoxRef.current = { id: current.id, faces };
     }
-    const box = tabSwipeIndicatorBox(
-      tabFaceBoxRef.current.from,
-      tabFaceBoxRef.current.to,
-      progress,
-    );
+    const from = tabFaceBoxRef.current.faces[current.from];
+    const to = tabFaceBoxRef.current.faces[current.to];
+    if (!from || !to) return;
+    const box = tabSwipeIndicatorBox(from, to, progress);
     pill.style.transition = animate
       ? "transform 220ms cubic-bezier(0.33, 1, 0.68, 1), width 220ms cubic-bezier(0.33, 1, 0.68, 1)"
       : "none";
     pill.style.width = `${box.width}px`;
     pill.style.transform = `translate3d(${box.left}px, 0, 0)`;
-    const emphasize = (id: string, amount: number) => {
+    for (const [id, face] of Object.entries(tabFaceBoxRef.current.faces)) {
       const glyph = tabFaceRef.current[id]?.querySelector(
         "[data-tab-glyph]",
       ) as HTMLElement | null;
-      if (!glyph) return;
-      glyph.style.opacity = String(0.45 + 0.55 * amount);
-    };
-    emphasize(current.from, 1 - progress);
-    emphasize(current.to, progress);
+      if (!glyph) continue;
+      const ink = tabSwipeIconInk(face, box);
+      glyph.style.color =
+        ink === "dark" ? "var(--bottom-tab-feed-notif-active-fg)" : "var(--text)";
+      glyph.style.opacity = "1";
+    }
   }, []);
 
   useEffect(() => {
@@ -736,7 +735,10 @@ function BottomTab() {
       tabFaceBoxRef.current = null;
       for (const el of Object.values(tabFaceRef.current)) {
         const glyph = el?.querySelector("[data-tab-glyph]") as HTMLElement | null;
-        if (glyph) glyph.style.opacity = "";
+        if (glyph) {
+          glyph.style.opacity = "";
+          glyph.style.color = "";
+        }
       }
       return;
     }
@@ -903,6 +905,7 @@ function BottomTab() {
           const homePath = appHomePath();
           const onHome = isAppHomePath(p) || p === Paths.games;
           if (onHome) {
+            scrollRetainedPaneToTop("home");
             window.scrollTo({ top: 0, behavior: "smooth" });
             window.dispatchEvent(
               new CustomEvent(HOME_TAB_REFRESH_EVENT, {
@@ -927,6 +930,7 @@ function BottomTab() {
               const p = location.pathname;
               const onPeople = p === Paths.people || p.startsWith("/people");
               if (onPeople) {
+                scrollRetainedPaneToTop("people");
                 window.scrollTo({ top: 0, behavior: "smooth" });
                 window.dispatchEvent(
                   new CustomEvent(PEOPLE_TAB_REFRESH_EVENT)
@@ -972,6 +976,7 @@ function BottomTab() {
               closeChooser();
               const p = location.pathname;
               if (p === Paths.messages) {
+                scrollRetainedPaneToTop("messages");
                 window.scrollTo({ top: 0, behavior: "smooth" });
                 window.dispatchEvent(
                   new CustomEvent(MESSAGES_TAB_REFRESH_EVENT)
@@ -1012,6 +1017,7 @@ function BottomTab() {
               // Other /u/:username routes must still navigate to /u/me via goProfile().
               if (onOwnProfile) {
                 clearOwnProfileTabScrollPosition();
+                scrollRetainedPaneToTop("profile");
                 window.scrollTo({ top: 0, behavior: "smooth" });
                 window.dispatchEvent(
                   new CustomEvent(PROFILE_TAB_REFRESH_EVENT)
@@ -1080,6 +1086,7 @@ function BottomTab() {
           location={location}
           activeIconIndex={activeIconIndex}
           createChooserOpen={createChooserOpen}
+          gestureTucked={tabGesture != null}
         />
       )}
       {/* Gradient: flush with physical screen bottom (1px overlap to eliminate subpixel gap) */}

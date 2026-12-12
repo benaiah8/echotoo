@@ -95,6 +95,7 @@ import {
   startHomeReloadScrollDebug,
 } from "../lib/homeBrowseScrollReloadDebug";
 import { useHomePullToRefresh } from "../hooks/useHomePullToRefresh";
+import { retainedPaneElement, retainedPaneScrollTop } from "../lib/tabSwipe";
 import { useOverlayBackgroundScrollLock } from "../hooks/useOverlayBackgroundScrollLock";
 import { dispatchBottomTabPeek } from "../lib/bottomTabPeek";
 import { setHomeSearchTabChromeHidden } from "../lib/homeSearchTabChrome";
@@ -197,7 +198,7 @@ function HomePage() {
     if (!isHomeTabActive) return;
 
     const check = () => {
-      const y = window.scrollY;
+      const y = retainedPaneScrollTop("home");
       const cur = atTopRef.current;
       if (cur && y > 12) {
         atTopRef.current = false;
@@ -209,8 +210,10 @@ function HomePage() {
     };
     // Remeasure immediately on reactivation (post scroll restore / leave).
     check();
-    window.addEventListener("scroll", check, { passive: true });
-    return () => window.removeEventListener("scroll", check);
+    const pane = retainedPaneElement("home");
+    const target: HTMLElement | Window = pane ?? window;
+    target.addEventListener("scroll", check, { passive: true });
+    return () => target.removeEventListener("scroll", check);
   }, [isHomeTabActive]);
 
   const [viewMode, setViewMode] = useState<"all" | "hangouts" | "experiences">(
@@ -749,6 +752,8 @@ function HomePage() {
         homeSearchScrollRef.current.scrollTop = 0;
       }
       window.scrollTo({ top: 0, behavior: "auto" });
+      const homePane = retainedPaneElement("home");
+      if (homePane) homePane.scrollTop = 0;
     },
     [saveScrollPosition]
   );
@@ -1337,6 +1342,7 @@ function HomePage() {
       );
     },
     refreshEpoch: homeRefreshEpoch,
+    getScrollTop: () => retainedPaneScrollTop("home"),
   });
 
   /**
@@ -1431,6 +1437,10 @@ function HomePage() {
     if (wasVisible && !nowVisible) {
       // Invalidate in-flight restore rAFs from a prior shell reveal (supersede).
       browseScrollRestoreGenRef.current += 1;
+      const homePane = retainedPaneElement("home");
+      if (homePane && homePane.style.display !== "none") {
+        latestScrollRef.current = homePane.scrollTop;
+      }
       if (!homePostSearchActiveRef.current) {
         const y = resolveHomeBrowseScrollYForLeave({
           latestY: latestScrollRef.current,
@@ -1441,7 +1451,11 @@ function HomePage() {
       }
     }
 
-    if (!wasVisible && nowVisible) {
+    const homePaneOwnsScroll =
+      retainedPaneElement("home") != null &&
+      getComputedStyle(retainedPaneElement("home")!).overflowY === "auto";
+
+    if (!wasVisible && nowVisible && !homePaneOwnsScroll) {
       if (reloadInitActive) {
         noteHomeStoredScrollRestoreAttempt({
           source: "shell",
@@ -1656,6 +1670,8 @@ function HomePage() {
       homeSearchScrollRef.current.scrollTop = 0;
     }
     window.scrollTo({ top: 0, behavior: "auto" });
+    const homePane = retainedPaneElement("home");
+    if (homePane) homePane.scrollTop = 0;
     homeReloadScrollInitCompleteRef.current = true;
     blockStoredMountRestoreOnceRef.current = false;
     skipBrowseScrollRestoreRef.current = false;
@@ -1678,11 +1694,13 @@ function HomePage() {
       ) {
         return;
       }
-      latestScrollRef.current = window.scrollY;
+      latestScrollRef.current = retainedPaneScrollTop("home");
     };
-    window.addEventListener("scroll", onScroll, { passive: true });
+    const pane = retainedPaneElement("home");
+    const target: HTMLElement | Window = pane ?? window;
+    target.addEventListener("scroll", onScroll, { passive: true });
     return () => {
-      window.removeEventListener("scroll", onScroll);
+      target.removeEventListener("scroll", onScroll);
       if (
         shouldTrackHomeBrowseWindowScroll({
           isHomeTabActive: isHomeShellVisibleRef.current,

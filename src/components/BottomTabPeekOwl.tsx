@@ -49,10 +49,12 @@ export default function BottomTabPeekOwl({
   location,
   activeIconIndex,
   createChooserOpen,
+  gestureTucked = false,
 }: {
   location: Location;
   activeIconIndex: number | null;
   createChooserOpen: boolean;
+  gestureTucked?: boolean;
 }) {
   const { openOwlMessage } = useOwlMessageModal();
   const hasUnreadCompanyAnnouncement = useCompanyAnnouncementsHaveUnread();
@@ -128,7 +130,21 @@ export default function BottomTabPeekOwl({
     }
   }, []);
 
+  if (
+    gestureTucked &&
+    targetSlot !== null &&
+    anchorSlot !== targetSlot &&
+    tabAnim === "idle"
+  ) {
+    prevTargetSlotRef.current = targetSlot;
+    setAnchorSlot(targetSlot);
+  }
+
   useEffect(() => {
+    if (gestureTucked) {
+      clearTimers();
+      return;
+    }
     const prev = prevTargetSlotRef.current;
     if (prev === targetSlot) {
       return;
@@ -181,7 +197,7 @@ export default function BottomTabPeekOwl({
     }
 
     prevTargetSlotRef.current = targetSlot;
-  }, [targetSlot, clearTimers]);
+  }, [targetSlot, clearTimers, gestureTucked]);
 
   useLayoutEffect(() => {
     if (tabAnim !== "enter") {
@@ -239,11 +255,16 @@ export default function BottomTabPeekOwl({
     return null;
   }
 
-  const scrollTranslate = peekHidden ? "translateY(calc(100% + 8px))" : "none";
-  const scrollTransition = `transform ${PEEK_TRANSITION_MS}ms cubic-bezier(0.33, 1, 0.68, 1)`;
+  const retracted = gestureTucked || peekHidden;
+  const scrollTranslate = retracted ? "translateY(calc(100% + 8px))" : "none";
+  const scrollTransition = reduceMotion
+    ? "none"
+    : `transform ${gestureTucked ? 180 : PEEK_TRANSITION_MS}ms cubic-bezier(0.33, 1, 0.68, 1)`;
 
   let tabTranslate = "translateY(0)";
-  if (tabAnim === "exit") {
+  if (gestureTucked) {
+    tabTranslate = "translateY(0)";
+  } else if (tabAnim === "exit") {
     tabTranslate = "translateY(calc(100% + 8px))";
   } else if (tabAnim === "enter") {
     tabTranslate =
@@ -298,6 +319,7 @@ export default function BottomTabPeekOwl({
     >
       <div
         className="absolute flex items-end"
+        data-owl-motion=""
         style={{
           left: CLIP_PAD_X_PX,
           bottom: 0,
