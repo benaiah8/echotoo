@@ -58,16 +58,22 @@ export function scrollRetainedPaneToTop(tab: string): void {
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
-export function tabSwipeIconInk(
+/**
+ * Dark-icon clip inside a tab face, as percentages of that face.
+ * left/right are the unpainted sides. A full miss is clipped away.
+ */
+export function tabSwipeIconClip(
   face: { left: number; width: number },
   pill: { left: number; width: number },
-): "dark" | "light" {
-  const overlap = Math.max(
-    0,
-    Math.min(face.left + face.width, pill.left + pill.width) -
-      Math.max(face.left, pill.left),
-  );
-  return overlap >= face.width * 0.45 ? "dark" : "light";
+): { left: number; right: number } {
+  if (face.width <= 0) return { left: 100, right: 0 };
+  const overlapLeft = Math.max(face.left, pill.left);
+  const overlapRight = Math.min(face.left + face.width, pill.left + pill.width);
+  if (overlapRight <= overlapLeft) return { left: 100, right: 0 };
+  return {
+    left: ((overlapLeft - face.left) / face.width) * 100,
+    right: ((face.left + face.width - overlapRight) / face.width) * 100,
+  };
 }
 
 /** Pill travels between the measured tab faces. Widths may differ. */

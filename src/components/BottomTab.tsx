@@ -16,6 +16,8 @@ import AuthModal from "./modal/AuthModal";
 import { useDispatch, useSelector } from "react-redux";
 import { setAuthModal } from "../reducers/modalReducer";
 import {
+  cloneElement,
+  isValidElement,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -92,7 +94,7 @@ import {
   registerTabChromePainter,
   subscribeTabSlide,
 } from "../lib/tabSlideSession";
-import { scrollRetainedPaneToTop, tabSwipeIconInk, tabSwipeIndicatorBox } from "../lib/tabSwipe";
+import { scrollRetainedPaneToTop, tabSwipeIconClip, tabSwipeIndicatorBox } from "../lib/tabSwipe";
 import { clearOwnProfileTabScrollPosition } from "../lib/ownProfileTabScrollPosition";
 
 /**
@@ -714,15 +716,17 @@ function BottomTab() {
       : "none";
     pill.style.width = `${box.width}px`;
     pill.style.transform = `translate3d(${box.left}px, 0, 0)`;
+    const clipTransition = animate
+      ? "clip-path 220ms cubic-bezier(0.33, 1, 0.68, 1)"
+      : "none";
     for (const [id, face] of Object.entries(tabFaceBoxRef.current.faces)) {
-      const glyph = tabFaceRef.current[id]?.querySelector(
-        "[data-tab-glyph]",
+      const ink = tabFaceRef.current[id]?.querySelector(
+        "[data-tab-glyph-ink]",
       ) as HTMLElement | null;
-      if (!glyph) continue;
-      const ink = tabSwipeIconInk(face, box);
-      glyph.style.color =
-        ink === "dark" ? "var(--bottom-tab-feed-notif-active-fg)" : "var(--text)";
-      glyph.style.opacity = "1";
+      if (!ink) continue;
+      const clip = tabSwipeIconClip(face, box);
+      ink.style.transition = clipTransition;
+      ink.style.clipPath = `inset(0 ${clip.right}% 0 ${clip.left}%)`;
     }
   }, []);
 
@@ -734,10 +738,10 @@ function BottomTab() {
     if (!tabGesture) {
       tabFaceBoxRef.current = null;
       for (const el of Object.values(tabFaceRef.current)) {
-        const glyph = el?.querySelector("[data-tab-glyph]") as HTMLElement | null;
-        if (glyph) {
-          glyph.style.opacity = "";
-          glyph.style.color = "";
+        const ink = el?.querySelector("[data-tab-glyph-ink]") as HTMLElement | null;
+        if (ink) {
+          ink.style.transition = "none";
+          ink.style.clipPath = "inset(0 100% 0 0)";
         }
       }
       return;
@@ -1376,6 +1380,7 @@ function BottomTab() {
                               : "",
                             !(index === 1 && peopleSuccessPulseActive) &&
                             isActive &&
+                            tabGesture == null &&
                             (index === 0 || index === 1 || index === 3)
                               ? "text-[var(--bottom-tab-feed-notif-active-fg)]"
                               : "",
@@ -1409,6 +1414,31 @@ function BottomTab() {
                         </div>
                       )}
                     </div>
+                    {index === 4 && shouldShowAvatar ? null : (
+                      <div
+                        data-tab-glyph-ink=""
+                        aria-hidden
+                        className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center [&_svg]:h-[28px] [&_svg]:w-[28px] [&_svg]:shrink-0"
+                        style={{
+                          color: "var(--bottom-tab-feed-notif-active-fg)",
+                          clipPath: "inset(0 100% 0 0)",
+                        }}
+                      >
+                        {index === 2 ? (
+                          isCreateEntryPending || isActive ? (
+                            <PiPlusBold />
+                          ) : (
+                            <PiPlusSquareFill />
+                          )
+                        ) : index === 1 && peopleSuccessPulseActive ? (
+                          <PiUsersFill />
+                        ) : isValidElement(item.icon) ? (
+                          cloneElement(item.icon)
+                        ) : (
+                          item.icon
+                        )}
+                      </div>
+                    )}
                   </div>
                   {index === 3 && isAuthedFinal && showMessagesAttention ? (
                     <span

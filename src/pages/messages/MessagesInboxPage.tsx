@@ -253,19 +253,6 @@ function MessagesInboxPage() {
         ? (document.querySelector('[data-tab="messages"]') as HTMLElement)
         : null,
   });
-  const wasMessagesTabVisibleForScrollRef = useRef(false);
-
-  useEffect(() => {
-    const { pathname } = readRetainedRouterLocation();
-    if (
-      isMessagesVisible &&
-      !wasMessagesTabVisibleForScrollRef.current &&
-      pathname === "/messages"
-    ) {
-      window.scrollTo(0, 0);
-    }
-    wasMessagesTabVisibleForScrollRef.current = isMessagesVisible;
-  }, [isMessagesVisible, messagesRouteSlice]);
   const [viewerUserId, setViewerUserId] = useState<string | null>(null);
   const [rows, setRows] = useState<InboxConversationRow[]>([]);
   const [loading, setLoading] = useState(true);
