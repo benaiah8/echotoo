@@ -43,9 +43,8 @@ describe("createFlowReturnLocationWiring", () => {
   it("does not fold Create into effectiveBackground or change underlay", () => {
     expect(router).toContain("Create must NOT use effectiveBackground");
     expect(router).toContain("tabsCovered={isCreateRoute}");
-    expect(router).toContain(
-      "isCreateRoute ? appHomePath() : undefined"
-    );
+    expect(router).toContain("backgroundPath={effectiveBackground?.pathname}");
+    expect(router).not.toContain("isCreateRoute ? effectiveBackground");
     expect(helper).not.toContain("effectiveBackground");
   });
 

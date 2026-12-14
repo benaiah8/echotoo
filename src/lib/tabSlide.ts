@@ -6,10 +6,16 @@
  */
 
 /**
- * Create stays off this list. It is a routed flow with its own draft and media
- * owner, not a retained feed pane. A swipe must not mount that flow.
+ * Create sits between People and Messages. A swipe may show its composer
+ * before the route commits. Draft, media, and history work stay off until then.
  */
-export const MAJOR_TAB_ORDER = ["home", "people", "messages", "profile"] as const;
+export const MAJOR_TAB_ORDER = [
+  "home",
+  "people",
+  "create",
+  "messages",
+  "profile",
+] as const;
 
 export type MajorTabId = (typeof MAJOR_TAB_ORDER)[number];
 
@@ -69,6 +75,30 @@ export function cancelTabSlide<T extends string>(
 
 export function isMajorTab(tab: string | null | undefined): tab is MajorTabId {
   return MAJOR_TAB_ORDER.includes(tab as MajorTabId);
+}
+
+export type TabGestureCommitPlan =
+  | { kind: "ignore" }
+  | { kind: "navigate"; path: string }
+  | { kind: "enter-create" }
+  | { kind: "request-leave"; path: string };
+
+/**
+ * One completed swipe commits once. Create entry and Create leave go through
+ * the existing gate and leave dialog. Anything else is a single navigate.
+ */
+export function planTabGestureCommit(input: {
+  phase: "drag" | "settle" | "commit";
+  from: MajorTabId;
+  to: MajorTabId;
+  path: string;
+  currentTab: string;
+}): TabGestureCommitPlan {
+  if (input.phase !== "commit") return { kind: "ignore" };
+  if (input.currentTab === input.to) return { kind: "ignore" };
+  if (input.to === "create") return { kind: "enter-create" };
+  if (input.from === "create") return { kind: "request-leave", path: input.path };
+  return { kind: "navigate", path: input.path };
 }
 
 export function adjacentMajorTab(

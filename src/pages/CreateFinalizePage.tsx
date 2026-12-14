@@ -9,6 +9,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
@@ -20,17 +21,29 @@ import { useAppSelector } from "../app/hooks";
 import { setAuthModal } from "../reducers/modalReducer";
 
 import CreateFinalizeComposerShell from "../components/create/CreateFinalizeComposerShell";
+import { useCreateFlowActivation } from "../lib/createFlowActivation";
+import { getCreatePaneSlot, subscribeCreatePaneSlot } from "../lib/createPaneSlot";
 import { CreateFinalizeMediaChromeProvider } from "../components/create/CreateFinalizeMediaChromeContext";
 import CreateFlowTopBar from "../components/create/CreateFlowTopBar";
 import { useCreateFlowNotices } from "../components/create/CreateFlowNoticeContext";
 import CreateFlowKeyboardShell from "../components/create/CreateFlowKeyboardShell";
 import { finalizeMetaStackGapClass } from "../lib/createFlowFinalizeMetaSurface";
-import { FINALIZE_COMPOSER_CANVAS_COLUMN_CLASS } from "../lib/createFlowChrome";
+import { FINALIZE_COMPOSER_CANVAS_COLUMN_CLASS, FINALIZE_COMPOSER_CHROME_COLUMN_CLASS } from "../lib/createFlowChrome";
 import { finalizeComposerFooterPadCss } from "../lib/createFlowFinalizeFooterPad";
 import CreateFinalizeMetadataRow from "../components/create/CreateFinalizeMetadataRow";
 import CreateFinalizeCaptionMetaActions, {
   CreateFinalizeAddSectionTrigger,
 } from "../components/create/CreateFinalizeCaptionMetaActions";
+import {
+  cityPickFollowUp,
+  contentLocationUiVisible,
+  devicePlaceSuggestion,
+  getComposerPlaceView,
+  hydrateComposerPlace,
+  type ContentPlaceSelection,
+} from "../lib/contentLocation";
+import { getDiscoveryLocationState, subscribeDiscoveryLocation } from "../lib/discoveryLocation";
+import { ContentCityCanvasCue } from "../components/create/ContentCityField";
 import CreateFinalizeLocationSheet from "../components/create/CreateFinalizeLocationSheet";
 import CreateFinalizeScheduleSheet from "../components/create/CreateFinalizeScheduleSheet";
 import CreateFinalizeSettingsSheet from "../components/create/CreateFinalizeSettingsSheet";
@@ -492,6 +505,23 @@ function readFinalizeInitialDraft(postType: "experience" | "hangout"): {
   };
 }
 
+function blankFinalizeDraft(
+  postType: "experience" | "hangout",
+): ReturnType<typeof readFinalizeInitialDraft> {
+  return {
+    tags: [],
+    visibility: "public",
+    selectedDates: [],
+    isRecurring: false,
+    recurrenceDays: [],
+    pendingStartTime: null,
+    rsvpCapacity: 5,
+    rsvpEnabled: false,
+    historicalRsvpCapacity: null,
+    ratingEnabled: defaultRatingEnabledForPostType(postType),
+  };
+}
+
 function readInitialPostAuthor(
   editData: {
     returnState?: { initialPost?: unknown };
@@ -515,6 +545,12 @@ function readInitialPostAuthor(
 }
 
 export default function CreateFinalizePage() {
+  const presenting = useCreateFlowActivation() === "presentation";
+  const createPaneSlot = useSyncExternalStore(
+    subscribeCreatePaneSlot,
+    getCreatePaneSlot,
+    () => null,
+  );
   const nav = useNavigate();
   const location = useLocation();
   const dispatch = useDispatch();
@@ -582,28 +618,35 @@ export default function CreateFinalizePage() {
     string | null
   >(null);
 
-  const editData = useMemo(() => read<any>("editPostData", null), []);
+  const editData = useMemo(
+    () => (presenting ? null : read<any>("editPostData", null)),
+    [presenting],
+  );
   const isEditMode = editData !== null;
 
   useEffect(() => {
-    if (!isEditMode) markCreateFlowSessionActive();
-  }, [isEditMode]);
+    if (presenting || isEditMode) return;
+    markCreateFlowSessionActive();
+  }, [isEditMode, presenting]);
 
   const resumeDraft =
     q.get(RESUME_DRAFT_SEARCH_PARAM) === RESUME_DRAFT_SEARCH_VALUE;
 
   /** Cold/deep link with `resumeDraft=1`: match Activities page session flag for leave-dialog copy. */
   useEffect(() => {
-    if (!isEditMode && resumeDraft) {
-      markCreateFlowResumedLocalDraft();
-    }
-  }, [isEditMode, resumeDraft]);
+    if (presenting || isEditMode || !resumeDraft) return;
+    markCreateFlowResumedLocalDraft();
+  }, [isEditMode, presenting, resumeDraft]);
 
   const publishActionLabel = isEditMode ? "Republish" : "Publish";
 
   const [createPostType, setCreatePostType] = useState<
     "experience" | "hangout"
-  >(() => readInitialCreatePostType(q.get("type"), resumeDraft));
+  >(() =>
+    presenting
+      ? "experience"
+      : readInitialCreatePostType(q.get("type"), resumeDraft),
+  );
 
   const postType = isEditMode
     ? normalizeCreatePostType(editData.type || "experience")
@@ -624,7 +667,7 @@ export default function CreateFinalizePage() {
   const {
     activities: draftActivitiesState,
     setActivities: setDraftActivitiesState,
-  } = useCreateDraftActivitiesState(isEditMode);
+  } = useCreateDraftActivitiesState(isEditMode, { persist: !presenting });
 
   const activitiesRef = useRef(draftActivitiesState);
   activitiesRef.current = draftActivitiesState;
@@ -641,11 +684,14 @@ export default function CreateFinalizePage() {
   const [finalizeHeroSlideIndex, setFinalizeHeroSlideIndex] = useState(0);
 
   const initialDraft = useMemo(
-    () => readFinalizeInitialDraft(postType),
-    [postType],
+    () =>
+      presenting ? blankFinalizeDraft(postType) : readFinalizeInitialDraft(postType),
+    [postType, presenting],
   );
 
-  const [caption, setCaption] = useState(() => readInitialCaption());
+  const [caption, setCaption] = useState(() =>
+    presenting ? "" : readInitialCaption(),
+  );
   const captionRef = useRef(caption);
   captionRef.current = caption;
 
@@ -914,6 +960,7 @@ export default function CreateFinalizePage() {
    */
   const didEnsureFreshLeaveBaselineRef = useRef(false);
   useLayoutEffect(() => {
+    if (presenting) return;
     if (didEnsureFreshLeaveBaselineRef.current) return;
     didEnsureFreshLeaveBaselineRef.current = true;
     if (isEditMode) return;
@@ -934,6 +981,7 @@ export default function CreateFinalizePage() {
     isEditMode,
     ratingEnabled,
     resumeDraft,
+    presenting,
     rsvpEnabled,
     visibility,
   ]);
@@ -941,6 +989,28 @@ export default function CreateFinalizePage() {
   const [scheduleSheetOpen, setScheduleSheetOpen] = useState(false);
   const [locationSheetOpen, setLocationSheetOpen] = useState(false);
   const [settingsSheetOpen, setSettingsSheetOpen] = useState(false);
+  const [settingsStartOnCity, setSettingsStartOnCity] = useState(false);
+  const [dismissedRemotePlaceId, setDismissedRemotePlaceId] = useState<number | null>(() => {
+    if (presenting || isEditMode) return null;
+    try {
+      const raw = localStorage.getItem("draftMeta");
+      if (!raw) return null;
+      const id = (JSON.parse(raw) as { remoteEventDismissedPlaceId?: unknown }).remoteEventDismissedPlaceId;
+      return typeof id === "number" ? id : null;
+    } catch {
+      return null;
+    }
+  });
+  const contentKind = postType === "hangout" ? "event" : "post";
+  useEffect(() => {
+    if (presenting || !contentLocationUiVisible()) return;
+    hydrateComposerPlace(contentKind, isEditMode);
+    return subscribeDiscoveryLocation(() => {
+      const current = getComposerPlaceView();
+      if (current.source === "explicit" || current.source === "kept") return;
+      hydrateComposerPlace(contentKind, isEditMode);
+    });
+  }, [contentKind, isEditMode, presenting]);
   /** Star deep-link only — advisory highlight on Settings Ratings section. */
   const [settingsHighlightRatings, setSettingsHighlightRatings] =
     useState(false);
@@ -961,6 +1031,7 @@ export default function CreateFinalizePage() {
 
   const closeSettingsSheet = useCallback(() => {
     setSettingsSheetOpen(false);
+    setSettingsStartOnCity(false);
     clearSettingsRatingsHighlight();
   }, [clearSettingsRatingsHighlight]);
 
@@ -1312,13 +1383,13 @@ export default function CreateFinalizePage() {
 
   const didSyncCreateTypeUrlRef = useRef(false);
   useLayoutEffect(() => {
-    if (isEditMode || didSyncCreateTypeUrlRef.current) return;
+    if (presenting || isEditMode || didSyncCreateTypeUrlRef.current) return;
     didSyncCreateTypeUrlRef.current = true;
     const urlNormalized = normalizeCreatePostType(q.get("type"));
     if (urlNormalized !== createPostType) {
       syncCreatePostTypeUrl(createPostType);
     }
-  }, [createPostType, isEditMode, q, syncCreatePostTypeUrl]);
+  }, [createPostType, isEditMode, presenting, q, syncCreatePostTypeUrl]);
 
   const persistDraftMetaPatch = useCallback((patch: Partial<DraftMeta>) => {
     try {
@@ -1372,6 +1443,40 @@ export default function CreateFinalizePage() {
     applyPlaceToEventConversion();
     openDateSheetDirect();
   }, [applyPlaceToEventConversion, openDateSheetDirect]);
+
+  const openContentCityFromCanvas = useCallback(() => {
+    setSettingsStartOnCity(true);
+    setSettingsSheetOpen(true);
+  }, []);
+
+  const handleContentCityPicked = useCallback((place: ContentPlaceSelection) => {
+    const follow = cityPickFollowUp({
+      kind: contentKind,
+      placeId: place.geonameId,
+      devicePlaceId: devicePlaceSuggestion(getDiscoveryLocationState())?.geonameId ?? null,
+      hasSchedule: hasValidSavedStructuredSchedule({
+        selectedDatesLength: selectedDates.length,
+        recurrenceDaysLength: recurrenceDays.length,
+        isRecurring,
+      }),
+      editing: isEditMode,
+    });
+    if (follow === "date") {
+      openDateSheetDirect();
+      return;
+    }
+    if (follow !== "suggest-event") return;
+    setDismissedRemotePlaceId((current) => {
+      if (current === place.geonameId) return current;
+      persistDraftMetaPatch({ remoteEventDismissedPlaceId: null });
+      return null;
+    });
+  }, [contentKind, isEditMode, isRecurring, openDateSheetDirect, persistDraftMetaPatch, recurrenceDays.length, selectedDates.length]);
+
+  const keepRemotePost = useCallback((placeId: number) => {
+    setDismissedRemotePlaceId(placeId);
+    persistDraftMetaPatch({ remoteEventDismissedPlaceId: placeId });
+  }, [persistDraftMetaPatch]);
 
   const handleEventToPlaceConfirmClose = useCallback(() => {
     setEventToPlaceConfirmOpen(false);
@@ -2099,6 +2204,7 @@ export default function CreateFinalizePage() {
 
   /** Persist caption + metadata (same shape as CreateCategoryPage). */
   useEffect(() => {
+    if (presenting) return;
     try {
       const selectedIso = selectedDates.map((d) => d.toISOString());
       if (isEditMode) {
@@ -2154,6 +2260,7 @@ export default function CreateFinalizePage() {
     pendingStartTime,
     isEditMode,
     createPostType,
+    presenting,
   ]);
 
   useEffect(() => {
@@ -2164,6 +2271,7 @@ export default function CreateFinalizePage() {
   }, [caption, removeNotice, clearCaptionRequiredVisual]);
 
   useEffect(() => {
+    if (presenting) return;
     const getCurrentUserProfile = async () => {
       const {
         data: { session },
@@ -2223,13 +2331,14 @@ export default function CreateFinalizePage() {
    * CreateFinalizeComposerShell's scroll-to-top on mount (avoids fighting it).
    */
   useEffect(() => {
+    if (presenting) return;
     const t = window.setTimeout(() => {
       document
         .getElementById("create-finalize-caption-anchor")
         ?.scrollIntoView({ behavior: "smooth", block: "center" });
     }, 120);
     return () => clearTimeout(t);
-  }, []);
+  }, [presenting]);
 
   useEffect(() => {
     const t1 = window.setTimeout(() => {
@@ -2256,6 +2365,7 @@ export default function CreateFinalizePage() {
   }, []);
 
   useEffect(() => {
+    if (presenting) return;
     const t = window.setTimeout(() => {
       if (!window.matchMedia("(pointer: fine)").matches) return;
       const ta = document.getElementById("create-finalize-caption");
@@ -2264,7 +2374,7 @@ export default function CreateFinalizePage() {
       }
     }, FINALIZE_DESKTOP_CAPTION_FOCUS_MS);
     return () => window.clearTimeout(t);
-  }, []);
+  }, [presenting]);
 
   const previewPost: DetailPost = {
     id: "draft",
@@ -2332,6 +2442,15 @@ export default function CreateFinalizePage() {
       removeNotice(CREATE_FLOW_CAPTION_REQUIRED_NOTICE_ID);
       activateCaptionRequiredVisual();
       scrollCaptionIntoView({ focus: false });
+      return;
+    }
+    if (contentLocationUiVisible() && getComposerPlaceView().source === "required") {
+      setSettingsSheetOpen(true);
+      return;
+    }
+    if (!isEditMode && postType === "hangout" && !hasSchedule) {
+      toast.error("Add a date before publishing this event.");
+      openDateSheetDirect();
       return;
     }
     if (isEditMode) {
@@ -2441,6 +2560,13 @@ export default function CreateFinalizePage() {
       if (!session?.user) {
         dispatch(setAuthModal(true));
         toast.error("Please sign in to continue");
+        return;
+      }
+
+      if (!isEditMode && postType === "hangout" && !hasSchedule) {
+        setPublishModalOpen(false);
+        toast.error("Add a date before publishing this event.");
+        openDateSheetDirect();
         return;
       }
 
@@ -3137,7 +3263,10 @@ export default function CreateFinalizePage() {
 
   return (
     <CreateFinalizeMediaChromeProvider>
-    <CreateFinalizeComposerShell exiting={isExiting}>
+    <CreateFinalizeComposerShell
+      exiting={isExiting}
+      contained={presenting || createPaneSlot != null}
+    >
       <CreateFlowTopBar
         variant="v4Composer"
         layout="anchor"
@@ -3201,6 +3330,10 @@ export default function CreateFinalizePage() {
           ratingEnabled={ratingEnabled}
           onRatingToggle={() => setRatingEnabled((v) => !v)}
           highlightRatings={settingsHighlightRatings}
+          contentKind={contentKind}
+          editing={isEditMode}
+          startOnCity={settingsStartOnCity}
+          onContentCityPicked={handleContentCityPicked}
         />
         <CreateFinalizeKeyInfoRoot
           values={keyInfoValues}
@@ -3373,6 +3506,16 @@ export default function CreateFinalizePage() {
                   )`,
                 }}
               />
+              <div className={`pointer-events-none relative z-[38] mx-auto ${FINALIZE_COMPOSER_CHROME_COLUMN_CLASS}`}>
+                <ContentCityCanvasCue
+                  kind={contentKind}
+                  editing={isEditMode}
+                  dismissedPlaceId={dismissedRemotePlaceId}
+                  onEdit={openContentCityFromCanvas}
+                  onCreateEvent={handlePlaceToEventConfirm}
+                  onKeepPost={keepRemotePost}
+                />
+              </div>
               <CreateFinalizeMetadataRow
                 {...bottomToolbarHistoryProps}
                 onSettingsClick={() => {

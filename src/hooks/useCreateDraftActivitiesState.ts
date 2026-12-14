@@ -90,12 +90,17 @@ function readInitialActivities(isEditMode: boolean): ActivityType[] {
   }
 }
 
-export function useCreateDraftActivitiesState(isEditMode: boolean) {
+export function useCreateDraftActivitiesState(
+  isEditMode: boolean,
+  options?: { persist?: boolean },
+) {
+  const persist = options?.persist !== false;
   const [activities, setActivities] = useState<ActivityType[]>(() =>
-    readInitialActivities(isEditMode)
+    persist ? readInitialActivities(isEditMode) : [{ ...SEED_ACTIVITY }],
   );
 
   useEffect(() => {
+    if (!persist) return;
     const onMerged = (e: Event) => {
       const ce = e as CustomEvent<CreateFlowPostImageMergedDetail>;
       const detail = ce.detail;
@@ -120,9 +125,10 @@ export function useCreateDraftActivitiesState(isEditMode: boolean) {
         CREATE_FLOW_POST_IMAGE_MERGED_EVENT,
         onMerged as EventListener
       );
-  }, []);
+  }, [persist]);
 
   useEffect(() => {
+    if (!persist) return;
     try {
       if (isEditMode) {
         const raw = localStorage.getItem(EDIT_POST_DATA_KEY);
@@ -140,7 +146,7 @@ export function useCreateDraftActivitiesState(isEditMode: boolean) {
     } catch {
       /* ignore persistence errors */
     }
-  }, [activities, isEditMode]);
+  }, [activities, isEditMode, persist]);
 
   const totalPostImages = useMemo(
     () => activities.reduce((n, a) => n + (a.images?.length ?? 0), 0),

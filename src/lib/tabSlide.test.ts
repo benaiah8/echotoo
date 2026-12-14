@@ -5,6 +5,7 @@ import {
   cancelTabSlide,
   completeTabSlide,
   interactiveTab,
+  planTabGestureCommit,
   presentedTabs,
   settledTabSlide,
   tabSlideDirection,
@@ -47,8 +48,51 @@ describe("tab slide", () => {
     expect(adjacentMajorTab("home", "back")).toBeNull();
     expect(adjacentMajorTab("people", "back")).toBe("home");
     expect(adjacentMajorTab("profile", "forward")).toBeNull();
-    expect(adjacentMajorTab("people", "forward")).toBe("messages");
+    expect(adjacentMajorTab("people", "forward")).toBe("create");
+    expect(adjacentMajorTab("create", "forward")).toBe("messages");
+    expect(adjacentMajorTab("create", "back")).toBe("people");
+    expect(adjacentMajorTab("messages", "back")).toBe("create");
     expect(adjacentMajorTab("home", "forward")).not.toBe("messages");
+    expect(adjacentMajorTab("people", "forward")).not.toBe("messages");
+  });
+
+  it("sends a completed Create swipe through the entry gate and a leave through the dialog", () => {
+    expect(
+      planTabGestureCommit({
+        phase: "commit",
+        from: "people",
+        to: "create",
+        path: "/create",
+        currentTab: "people",
+      }),
+    ).toEqual({ kind: "enter-create" });
+    expect(
+      planTabGestureCommit({
+        phase: "commit",
+        from: "create",
+        to: "messages",
+        path: "/messages",
+        currentTab: "create",
+      }),
+    ).toEqual({ kind: "request-leave", path: "/messages" });
+    expect(
+      planTabGestureCommit({
+        phase: "commit",
+        from: "home",
+        to: "people",
+        path: "/people",
+        currentTab: "people",
+      }),
+    ).toEqual({ kind: "ignore" });
+    expect(
+      planTabGestureCommit({
+        phase: "drag",
+        from: "people",
+        to: "create",
+        path: "/create",
+        currentTab: "people",
+      }),
+    ).toEqual({ kind: "ignore" });
   });
 
   it("ignores a slide to the tab that is already committed", () => {

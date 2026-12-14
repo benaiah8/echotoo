@@ -17,21 +17,25 @@ const FINALIZE_TOP_FADE_BELOW_SAFE_PX = 20;
 export default function CreateFinalizeComposerShell({
   children,
   exiting = false,
+  contained = false,
 }: {
   children: ReactNode;
   exiting?: boolean;
+  /** Fill the Create pane instead of the viewport. No document scroll or lock. */
+  contained?: boolean;
 }) {
   useLayoutEffect(() => {
-    if (exiting) return;
+    if (exiting || contained) return;
     window.scrollTo(0, 0);
-  }, [exiting]);
+  }, [contained, exiting]);
 
-  usePageBackgroundScrollLock(true);
+  usePageBackgroundScrollLock(!contained);
 
   return (
     <div
       className={[
-        "fixed inset-0 flex min-h-0 w-full flex-col overflow-hidden bg-[var(--bg)] text-[var(--text)]",
+        contained ? "absolute" : "fixed",
+        "inset-0 flex min-h-0 w-full flex-col overflow-hidden bg-[var(--bg)] text-[var(--text)]",
         CREATE_FINALIZE_SHELL_Z_CLASS,
         exiting
           ? "pointer-events-none invisible opacity-0 !transition-none"

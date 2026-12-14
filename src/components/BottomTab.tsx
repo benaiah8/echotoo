@@ -51,6 +51,7 @@ import { useCreateChooser } from "../context/CreateChooserContext";
 import {
   CREATE_FLOW_LEAVE_DIALOG_DISMISS_EVENT,
   CREATE_FLOW_REQUEST_LEAVE_EVENT,
+  dispatchCreateFlowLeaveDialogDismiss,
   dispatchCreateFlowPublishRequest,
   setCreateFlowIntentionalLeaveBypass,
   setCreateFlowLeaveDialogOpen,
@@ -1457,6 +1458,7 @@ function BottomTab() {
         onClose={() => {
           setLeaveOpen(false);
           navTargetRef.current = null;
+          dispatchCreateFlowLeaveDialogDismiss();
         }}
         title={
           isEditMode
@@ -1481,6 +1483,7 @@ function BottomTab() {
                 setLeaveOpen(false);
                 navTargetRef.current = null;
                 dispatchCreateFlowPublishRequest();
+                dispatchCreateFlowLeaveDialogDismiss();
               },
               secondaryVariant: "primary" as const,
               confirmLabel: (

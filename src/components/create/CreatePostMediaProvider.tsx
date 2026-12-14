@@ -300,9 +300,19 @@ function revokeJobLocalPoster(job: PostVideoUploadJob | null): void {
   revokeVideoPosterObjectUrl(job?.localPosterUrl);
 }
 
-export function CreatePostMediaProvider({ children }: { children: ReactNode }) {
+export function CreatePostMediaProvider({
+  children,
+  activation = "operational",
+}: {
+  children: ReactNode;
+  activation?: "presentation" | "operational";
+}) {
+  const operational = activation !== "presentation";
+  const operationalRef = useRef(operational);
+  operationalRef.current = operational;
   const [jobs, setJobs] = useState<PostImageUploadJob[]>([]);
   const [videoJob, setVideoJob] = useState<PostVideoUploadJob | null>(() => {
+    if (!operational) return null;
     const ref = readEditPublishedVideoReference();
     return ref ? mapPublishedVideoReferenceToJob(ref) : null;
   });
@@ -315,10 +325,11 @@ export function CreatePostMediaProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const videoPreparing = useMemo(() => {
+    if (!operational) return false;
     void preparationEpoch;
     const draft = loadDraftVideo();
     return draft?.preparationStatus === "preparing";
-  }, [preparationEpoch, videoJob?.localId]);
+  }, [operational, preparationEpoch, videoJob?.localId]);
 
   const preparationCallbacks = useMemo(
     () => ({
@@ -388,7 +399,7 @@ export function CreatePostMediaProvider({ children }: { children: ReactNode }) {
   );
 
   const [mediaOrder, setMediaOrder] = useState<DraftMediaOrderItem[]>(() =>
-    ensureDraftMediaOrderPersisted(),
+    operational ? ensureDraftMediaOrderPersisted() : [],
   );
 
   const reconcileMediaOrder = useCallback(
@@ -433,10 +444,12 @@ export function CreatePostMediaProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    if (!operationalRef.current) return;
     reconcileMediaOrder();
   }, [reconcileMediaOrder]);
 
   useEffect(() => {
+    if (!operationalRef.current) return;
     const onPostImageMerged = (e: Event) => {
       const detail = (e as CustomEvent<CreateFlowPostImageMergedDetail>).detail;
       if (!detail || !Array.isArray(detail.images)) return;
@@ -966,6 +979,7 @@ export function CreatePostMediaProvider({ children }: { children: ReactNode }) {
   ]);
 
   useEffect(() => {
+    if (!operationalRef.current) return;
     providerGenerationRef.current += 1;
     const generationAtMount = providerGenerationRef.current;
     void hydrateVideoFromDraft();
@@ -994,6 +1008,7 @@ export function CreatePostMediaProvider({ children }: { children: ReactNode }) {
   }, [schedulePostMediaPoll, videoJob]);
 
   const startPostVideoUpload = useCallback(async (input: StartPostVideoUploadInput) => {
+    if (!operationalRef.current) return;
     const { file, nativeSourceUri, sizeBytes, durationSeconds: inputDuration } = input;
     const currentJob = videoJobRef.current;
     const previousDraft = loadDraftVideo();
@@ -1505,6 +1520,7 @@ export function CreatePostMediaProvider({ children }: { children: ReactNode }) {
     | { ok: true; mediaId: string | null }
     | { ok: false; error: string }
   > => {
+    if (!operationalRef.current) return { ok: false, error: "presentation" };
     const job = videoJobRef.current;
     if (!job || !needsPublishTimeVideoUpload(job)) {
       const draftRemote =
@@ -1820,6 +1836,7 @@ export function CreatePostMediaProvider({ children }: { children: ReactNode }) {
   );
 
   const removePostVideo = useCallback(async (): Promise<boolean> => {
+    if (!operationalRef.current) return false;
     const job = videoJobRef.current;
     if (!job || job.status === "removing") return false;
 
@@ -1909,6 +1926,7 @@ export function CreatePostMediaProvider({ children }: { children: ReactNode }) {
 
   const startPostImageUploads = useCallback(
     async (files: File[], activityIndex: number) => {
+      if (!operationalRef.current) return;
       const toUpload = Array.from(files).filter((f) =>
         isProbablyPostImageFile(f),
       );

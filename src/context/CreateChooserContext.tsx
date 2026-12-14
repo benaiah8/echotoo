@@ -10,6 +10,7 @@ import { useLocation } from "react-router-dom";
 import CreateChooserOverlay from "../components/create/CreateChooserOverlay";
 import CreateDraftEntryDialog from "../components/create/CreateDraftEntryDialog";
 import { useCreateDraftEntryGate } from "../hooks/useCreateDraftEntryGate";
+import { CREATE_SWIPE_ENTRY_DISMISSED_EVENT } from "../lib/tabSlideSession";
 import { subscribeAndroidHardwareBack } from "../lib/androidPostDetailModalBack";
 
 type CreateChooserContextValue = {
@@ -81,13 +82,18 @@ export function CreateChooserProvider({
     setOpen(false);
   }, [location.pathname]);
 
+  const dismissEntryGate = useCallback(() => {
+    draftEntryDialogProps.onDismiss();
+    window.dispatchEvent(new CustomEvent(CREATE_SWIPE_ENTRY_DISMISSED_EVENT));
+  }, [draftEntryDialogProps.onDismiss]);
+
   // Draft dialog can open without the chooser overlay (direct + / /create entry).
   useEffect(() => {
     if (!draftEntryDialogProps.open) return;
     return subscribeAndroidHardwareBack(() => {
-      draftEntryDialogProps.onDismiss();
+      dismissEntryGate();
     });
-  }, [draftEntryDialogProps.open, draftEntryDialogProps.onDismiss]);
+  }, [dismissEntryGate, draftEntryDialogProps.open]);
 
   const value = useMemo(
     () => ({
@@ -114,9 +120,12 @@ export function CreateChooserProvider({
         onClose={closeChooser}
         onPickerContinue={onPickerContinue}
         draftGateOpen={draftEntryDialogProps.open}
-        onDismissDraftGate={draftEntryDialogProps.onDismiss}
+        onDismissDraftGate={dismissEntryGate}
       />
-      <CreateDraftEntryDialog {...draftEntryDialogProps} />
+      <CreateDraftEntryDialog
+        {...draftEntryDialogProps}
+        onDismiss={dismissEntryGate}
+      />
     </CreateChooserContext.Provider>
   );
 }

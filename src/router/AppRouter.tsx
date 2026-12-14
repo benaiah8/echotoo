@@ -237,10 +237,7 @@ export default function AppRouter({
         !showLanding &&
         (isTabRoute || !!effectiveBackground || isCreateRoute) && (
         <PersistentTabContainer
-          backgroundPath={
-            effectiveBackground?.pathname ??
-            (isCreateRoute ? appHomePath() : undefined)
-          }
+          backgroundPath={effectiveBackground?.pathname}
           tabsCovered={isCreateRoute}
           mountHomeTab={contentReady && accountSurfacesReady}
           accountSurfacesReady={accountSurfacesReady}

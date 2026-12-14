@@ -100,6 +100,9 @@ export function paintTabGesture(next: number, animate: boolean): void {
   paintAll(progress, animate);
 }
 
+/** Fired when the Create entry dialog closes without opening Create. */
+export const CREATE_SWIPE_ENTRY_DISMISSED_EVENT = "create-swipe-entry-dismissed";
+
 export function commitTabGesture(id: number): void {
   const current = gesture;
   if (!current || current.id !== id || current.phase === "commit") return;
@@ -115,6 +118,18 @@ export function clearTabGesture(id: number): void {
   gesture = null;
   progress = 0;
   emit();
+}
+
+/**
+ * The route did not change. Slide back to the source. Commit phase is allowed
+ * here only so a declined Create entry or leave can return without a history write.
+ */
+export function retreatTabGesture(id: number): void {
+  if (!gesture || gesture.id !== id || gesture.phase !== "commit") return;
+  gesture = { ...gesture, phase: "settle" };
+  progress = 0;
+  emit();
+  paintAll(0, !prefersReducedMotion());
 }
 
 export function cancelTabGesture(id: number): void {

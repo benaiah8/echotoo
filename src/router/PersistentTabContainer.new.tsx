@@ -38,25 +38,37 @@ import {
 import {
   adjacentMajorTab,
   isMajorTab,
+  MAJOR_TAB_ORDER,
+  planTabGestureCommit,
   presentedTabs,
   settledTabSlide,
   type MajorTabId,
 } from "../lib/tabSlide";
 import {
+  armTabGestureSettle,
+  beginTabGesture,
   cancelTabGesture,
   clearTabGesture,
   clearTabSlideForAccountChange,
   commitTabGesture,
+  CREATE_SWIPE_ENTRY_DISMISSED_EVENT,
   getTabGestureProgress,
   getTabSlide,
   paintTabGesture,
   prefersReducedMotion,
   registerTabGesturePainter,
   registerTabSlideCommitter,
+  retreatTabGesture,
   subscribeTabSlide,
-  armTabGestureSettle,
-  beginTabGesture,
 } from "../lib/tabSlideSession";
+import { registerCreatePaneSlot } from "../lib/createPaneSlot";
+import {
+  CREATE_FLOW_LEAVE_DIALOG_DISMISS_EVENT,
+  dispatchCreateFlowLeaveRequest,
+} from "../lib/createFlowLeaveRequest";
+import { useCreateChooser } from "../context/CreateChooserContext";
+import CreateFlowLayout from "../components/create/CreateFlowLayout";
+import CreateFinalizePage from "../pages/CreateFinalizePage";
 import {
   TAB_SWIPE_EASING,
   TAB_SWIPE_EDGE_PX,
@@ -114,6 +126,10 @@ export function getTabFromPath(path: string): TabId {
     return "messages";
   }
 
+  if (path === "/create" || path.startsWith("/create/")) {
+    return "create";
+  }
+
   if (path.startsWith("/messages/")) {
     return "messages";
   }
@@ -141,6 +157,7 @@ export function getTabFromPath(path: string): TabId {
 export type TabId =
   | "home"
   | "people"
+  | "create"
   | "messages"
   | "profile"
   | "notifications"
@@ -364,6 +381,7 @@ export function PersistentTabContainer({
   const displayTab: TabId = activeTab;
   const lifecycleSuspended = false;
   const gesture = useSyncExternalStore(subscribeTabSlide, getTabSlide, getTabSlide);
+  const { enterCreateAsDefaultPost } = useCreateChooser();
   const paneRefs = useRef<Partial<Record<MajorTabId, HTMLDivElement | null>>>({});
   const hostRef = useRef<HTMLDivElement | null>(null);
   const gestureWidthRef = useRef(0);
@@ -411,12 +429,22 @@ export function PersistentTabContainer({
   }
 
   const tabVisible = useCallback(
-    (tab: TabId) =>
-      !tabsCovered &&
-      (presentedTabs(settledTabSlide(displayTab)).includes(tab) ||
-        gesture?.from === tab ||
-        gesture?.to === tab),
-    [tabsCovered, displayTab, gesture],
+    (tab: TabId) => {
+      if (tab === "create") {
+        return (
+          activeTab === "create" ||
+          gesture?.from === "create" ||
+          gesture?.to === "create"
+        );
+      }
+      return (
+        !tabsCovered &&
+        (presentedTabs(settledTabSlide(displayTab)).includes(tab) ||
+          gesture?.from === tab ||
+          gesture?.to === tab)
+      );
+    },
+    [activeTab, tabsCovered, displayTab, gesture],
   );
 
   const applyGesturePaint = useCallback((next: number, animate: boolean) => {
@@ -440,7 +468,7 @@ export function PersistentTabContainer({
   }, []);
 
   const clearPaneMotion = useCallback(() => {
-    for (const tab of ["home", "people", "messages", "profile"] as const) {
+    for (const tab of MAJOR_TAB_ORDER) {
       const el = paneRefs.current[tab];
       if (!el) continue;
       el.style.transition = "";
@@ -456,12 +484,44 @@ export function PersistentTabContainer({
   useEffect(() => {
     registerTabSlideCommitter((path) => {
       const current = getTabSlide();
-      if (!current || current.phase !== "commit") return;
-      if (getTabFromPath(window.location.pathname) === current.to) return;
-      navigate(path);
+      if (!current) return;
+      const plan = planTabGestureCommit({
+        phase: current.phase,
+        from: current.from,
+        to: current.to,
+        path,
+        currentTab: getTabFromPath(window.location.pathname),
+      });
+      if (plan.kind === "enter-create") {
+        enterCreateAsDefaultPost();
+        return;
+      }
+      if (plan.kind === "request-leave") {
+        dispatchCreateFlowLeaveRequest(() => navigate(plan.path));
+        return;
+      }
+      if (plan.kind === "navigate") navigate(plan.path);
     });
     return () => registerTabSlideCommitter(null);
-  }, [navigate]);
+  }, [enterCreateAsDefaultPost, navigate]);
+
+  useEffect(() => {
+    const retreat = () => {
+      const current = getTabSlide();
+      if (!current || current.phase !== "commit") return;
+      if (getTabFromPath(window.location.pathname) === current.to) return;
+      retreatTabGesture(current.id);
+      window.setTimeout(() => {
+        if (getTabSlide()?.id === current.id) cancelTabGesture(current.id);
+      }, prefersReducedMotion() ? 0 : TAB_SWIPE_SETTLE_MS + 40);
+    };
+    window.addEventListener(CREATE_SWIPE_ENTRY_DISMISSED_EVENT, retreat);
+    window.addEventListener(CREATE_FLOW_LEAVE_DIALOG_DISMISS_EVENT, retreat);
+    return () => {
+      window.removeEventListener(CREATE_SWIPE_ENTRY_DISMISSED_EVENT, retreat);
+      window.removeEventListener(CREATE_FLOW_LEAVE_DIALOG_DISMISS_EVENT, retreat);
+    };
+  }, []);
 
   useLayoutEffect(() => {
     if (!gesture) {
@@ -470,7 +530,15 @@ export function PersistentTabContainer({
       clearPaneMotion();
       return;
     }
-    if (activeTab === gesture.to || tabsCovered || activeTab !== gesture.from) {
+    if (activeTab === gesture.to) {
+      clearTabGesture(gesture.id);
+      return;
+    }
+    if (tabsCovered && gesture.from !== "create") {
+      clearTabGesture(gesture.id);
+      return;
+    }
+    if (activeTab !== gesture.from) {
       clearTabGesture(gesture.id);
       return;
     }
@@ -497,7 +565,8 @@ export function PersistentTabContainer({
     return () => document.removeEventListener("visibilitychange", onHide);
   }, []);
 
-  const majorViewport = isMajorTab(activeTab) && !tabsCovered;
+  const majorViewport =
+    (isMajorTab(activeTab) && !tabsCovered) || activeTab === "create";
 
   useEffect(() => {
     const host = hostRef.current;
@@ -550,7 +619,7 @@ export function PersistentTabContainer({
 
   const onGesturePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!event.isPrimary || event.button !== 0) return;
-    if (tabsCovered || getTabSlide()) return;
+    if ((tabsCovered && activeTab !== "create") || getTabSlide()) return;
     if (!isMajorTab(activeTab)) return;
     if (event.clientX <= TAB_SWIPE_EDGE_PX) return;
     if (tabSwipeBlockedByTarget(event.target)) return;
@@ -599,9 +668,11 @@ export function PersistentTabContainer({
             ? appHomePath()
             : to === "people"
               ? Paths.people
-              : to === "messages"
-                ? Paths.messages
-                : Paths.profileMe,
+              : to === "create"
+                ? Paths.create
+                : to === "messages"
+                  ? Paths.messages
+                  : Paths.profileMe,
         sign: direction === "forward" ? 1 : -1,
       });
       try {
@@ -813,7 +884,8 @@ export function PersistentTabContainer({
           left: 0,
           overflow: "hidden",
           touchAction: "pan-y",
-          pointerEvents: tabsCovered ? "none" : "auto",
+          pointerEvents:
+            tabsCovered && activeTab !== "create" ? "none" : "auto",
         }}
       >
         {/* Home Tab */}
@@ -840,6 +912,24 @@ export function PersistentTabContainer({
             <RequireAuthRoute enforceRedirect={tabVisible("people")}>
               <PeoplePage key={ownerKey} />
             </RequireAuthRoute>
+          ) : null}
+        </div>
+
+        {/* Create — shown while swiping or while the route is committed. Not retained. */}
+        <div
+          data-tab="create"
+          ref={(node) => {
+            paneRefs.current.create = node;
+            registerCreatePaneSlot(node);
+          }}
+          style={paneStyle("create")}
+        >
+          {gesture?.to === "create" && activeTab !== "create" ? (
+            <div style={{ height: "100%", pointerEvents: "none" }}>
+              <CreateFlowLayout activation="presentation">
+                <CreateFinalizePage />
+              </CreateFlowLayout>
+            </div>
           ) : null}
         </div>
 
