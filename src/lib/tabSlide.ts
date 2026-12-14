@@ -109,3 +109,23 @@ export function adjacentMajorTab(
   const next = direction === "forward" ? index + 1 : index - 1;
   return MAJOR_TAB_ORDER[next] ?? null;
 }
+
+/**
+ * Which retained pane is on screen. Create covers the other tabs, but a swipe
+ * that starts on Create still has to show the neighbor it is moving toward.
+ */
+export function isMajorPaneShown(input: {
+  tab: MajorTabId;
+  activeTab: string;
+  covered: boolean;
+  gesture: { from: MajorTabId; to: MajorTabId } | null;
+}): boolean {
+  const from = input.gesture?.from ?? null;
+  const to = input.gesture?.to ?? null;
+  if (input.tab === "create") {
+    return input.activeTab === "create" || from === "create" || to === "create";
+  }
+  const inGesture = from === input.tab || to === input.tab;
+  if (input.covered && !(from === "create" && inGesture)) return false;
+  return input.activeTab === input.tab || inGesture;
+}

@@ -5,6 +5,7 @@ import {
   cancelTabSlide,
   completeTabSlide,
   interactiveTab,
+  isMajorPaneShown,
   planTabGestureCommit,
   presentedTabs,
   settledTabSlide,
@@ -93,6 +94,42 @@ describe("tab slide", () => {
         currentTab: "people",
       }),
     ).toEqual({ kind: "ignore" });
+  });
+
+  it("shows the neighbor while a covered Create swipe is in progress", () => {
+    const leaving = { from: "create" as const, to: "people" as const };
+    expect(
+      isMajorPaneShown({
+        tab: "people",
+        activeTab: "create",
+        covered: true,
+        gesture: leaving,
+      }),
+    ).toBe(true);
+    expect(
+      isMajorPaneShown({
+        tab: "messages",
+        activeTab: "create",
+        covered: true,
+        gesture: leaving,
+      }),
+    ).toBe(false);
+    expect(
+      isMajorPaneShown({
+        tab: "home",
+        activeTab: "create",
+        covered: true,
+        gesture: null,
+      }),
+    ).toBe(false);
+    expect(
+      isMajorPaneShown({
+        tab: "create",
+        activeTab: "create",
+        covered: true,
+        gesture: null,
+      }),
+    ).toBe(true);
   });
 
   it("ignores a slide to the tab that is already committed", () => {
