@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   clampElementScrollTop,
+  tabSwipeCreateImmersion,
+  tabSwipeFilledOpacity,
   tabSwipeIconClip,
   tabSwipeIndicatorBox,
   tabSwipeSharedPaneBox,
@@ -71,6 +73,18 @@ describe("tab swipe", () => {
       left: 50,
       right: 0,
     });
+  });
+
+  it("crossfades filled icons with gesture progress and retracts the tab for Create", () => {
+    expect(tabSwipeFilledOpacity("home", "home", "people", 0)).toBe(1);
+    expect(tabSwipeFilledOpacity("home", "home", "people", 0.25)).toBe(0.75);
+    expect(tabSwipeFilledOpacity("people", "home", "people", 0.25)).toBe(0.25);
+    expect(tabSwipeFilledOpacity("messages", "home", "people", 0.5)).toBe(0);
+    expect(tabSwipeFilledOpacity("home", "home", "people", 1)).toBe(0);
+    expect(tabSwipeFilledOpacity("people", "people", "home", 0.4)).toBe(0.6);
+    expect(tabSwipeCreateImmersion("people", "create", 0.4)).toBe(0.4);
+    expect(tabSwipeCreateImmersion("create", "messages", 0.4)).toBe(0.6);
+    expect(tabSwipeCreateImmersion("home", "people", 1)).toBe(0);
   });
 
   it("moves the source and the incoming pane together", () => {

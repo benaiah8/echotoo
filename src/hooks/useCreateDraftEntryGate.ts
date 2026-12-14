@@ -31,6 +31,14 @@ import {
   runCreateEntryDraftCleanup,
 } from "../lib/drafts";
 import { supabase } from "../lib/supabaseClient";
+import { getSessionGeneration, sessionStillOwns } from "../lib/sessionOwnership";
+
+let createEntryEpoch = 0;
+
+/** Drop a Create entry that has not navigated yet. */
+export function invalidateCreateEntryNavigation(): void {
+  createEntryEpoch += 1;
+}
 
 const EXPIRED_DRAFT_TOAST = "Draft expired; starting fresh.";
 
@@ -121,7 +129,10 @@ export function useCreateDraftEntryGate(
 
       closeChooserOverlay?.();
       const returnLoc = captureCreateReturnLocation(location);
+      const epoch = createEntryEpoch;
+      const generation = getSessionGeneration();
       window.setTimeout(() => {
+        if (epoch !== createEntryEpoch || !sessionStillOwns(generation)) return;
         navigate(buildCreateFinalizeUrl(resolvedType, { resumeDraft }), {
           state: returnLoc
             ? { [CREATE_RETURN_LOCATION_STATE_KEY]: returnLoc }
@@ -136,7 +147,12 @@ export function useCreateDraftEntryGate(
   const onPickerContinue = useCallback(
     (type: PickerType) => {
       runCleanupAndToast();
+      const epoch = createEntryEpoch;
+      const generation = getSessionGeneration();
       void resolveAuthUserId().then((userId) => {
+        if (epoch !== createEntryEpoch || !sessionStillOwns(generation)) {
+          return;
+        }
         if (userId && isLocalCreateDraftOwnedBy(userId)) {
           // Owned scaffolding (publish id / type only) is not a real draft.
           if (!shouldOfferCreateDraftEntryDialog()) {
@@ -165,7 +181,9 @@ export function useCreateDraftEntryGate(
   const onContinueDraft = useCallback(() => {
     if (!pendingType) return;
     const t = readDraftCreatePostType() ?? pendingType;
+    const generation = getSessionGeneration();
     void resolveAuthUserId().then((userId) => {
+      if (!sessionStillOwns(generation)) return;
       if (!userId || !isLocalCreateDraftOwnedBy(userId)) {
         setGateOpen(false);
         setPendingType(null);
@@ -180,7 +198,9 @@ export function useCreateDraftEntryGate(
   const onStartNew = useCallback(() => {
     if (!pendingType) return;
     const t = pendingType;
+    const generation = getSessionGeneration();
     void resolveAuthUserId().then((userId) => {
+      if (!sessionStillOwns(generation)) return;
       setGateOpen(false);
       setPendingType(null);
       navigateToCreatePost(t, false, userId);

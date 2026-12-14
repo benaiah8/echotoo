@@ -3345,7 +3345,7 @@ export default function CreateFinalizePage() {
           <div className="flex min-h-0 w-full flex-1 flex-col">
             <div
               data-create-finalize-editing-canvas
-              className="min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-hide [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain scroll-hide [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
               style={{
                 paddingTop:
                   "var(--create-flow-top-bar-total, calc(var(--safe-area-top-layout) + 52px))",

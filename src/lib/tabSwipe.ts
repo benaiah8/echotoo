@@ -100,6 +100,31 @@ export function clampElementScrollTop(
   return Math.min(requested, max);
 }
 
+/** 1 = filled artwork. The outgoing icon fades toward outline; the incoming icon fades toward fill. */
+export function tabSwipeFilledOpacity(
+  slot: string,
+  from: string,
+  to: string,
+  progress: number,
+): number {
+  const clamped = Math.min(1, Math.max(0, progress));
+  if (slot === from) return 1 - clamped;
+  if (slot === to) return clamped;
+  return 0;
+}
+
+/** 1 = BottomTab fully retracted because Create is the destination being shown. */
+export function tabSwipeCreateImmersion(
+  from: string,
+  to: string,
+  progress: number,
+): number {
+  const clamped = Math.min(1, Math.max(0, progress));
+  if (to === "create") return clamped;
+  if (from === "create") return 1 - clamped;
+  return 0;
+}
+
 /** Forward moves the source left. Incoming sits one column toward the finger. */
 export function tabSwipeTranslateX(
   role: "source" | "incoming",

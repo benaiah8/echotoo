@@ -50,11 +50,14 @@ export default function BottomTabPeekOwl({
   activeIconIndex,
   createChooserOpen,
   gestureTucked = false,
+  immersed = false,
 }: {
   location: Location;
   activeIconIndex: number | null;
   createChooserOpen: boolean;
   gestureTucked?: boolean;
+  /** Settled Create hides the owl with the tab bar. A gesture paints over this. */
+  immersed?: boolean;
 }) {
   const { openOwlMessage } = useOwlMessageModal();
   const hasUnreadCompanyAnnouncement = useCompanyAnnouncementsHaveUnread();
@@ -308,7 +311,12 @@ export default function BottomTabPeekOwl({
 
   return (
     <div
-      className="fixed pointer-events-none z-[39] overflow-hidden"
+      data-bottom-tab-chrome=""
+      inert={immersed || undefined}
+      className={[
+        "fixed pointer-events-none z-[39] overflow-hidden",
+        immersed ? "translate-y-full opacity-0" : "",
+      ].join(" ")}
       style={{
         /* Keep owl centered on the tab; announcement icon room extends right only. */
         left: centerX - clipContentW / 2,

@@ -67,6 +67,7 @@ import {
   dispatchCreateFlowLeaveRequest,
 } from "../lib/createFlowLeaveRequest";
 import { useCreateChooser } from "../context/CreateChooserContext";
+import { invalidateCreateEntryNavigation } from "../hooks/useCreateDraftEntryGate";
 import CreateFlowLayout from "../components/create/CreateFlowLayout";
 import CreateFinalizePage from "../pages/CreateFinalizePage";
 import {
@@ -510,6 +511,7 @@ export function PersistentTabContainer({
       const current = getTabSlide();
       if (!current || current.phase !== "commit") return;
       if (getTabFromPath(window.location.pathname) === current.to) return;
+      invalidateCreateEntryNavigation();
       retreatTabGesture(current.id);
       window.setTimeout(() => {
         if (getTabSlide()?.id === current.id) cancelTabGesture(current.id);
@@ -584,6 +586,7 @@ export function PersistentTabContainer({
     if (ownerSlideRef.current === ownerKey) return;
     ownerSlideRef.current = ownerKey;
     clearTabSlideForAccountChange();
+    invalidateCreateEntryNavigation();
     pointerRef.current = null;
   }, [ownerKey]);
 

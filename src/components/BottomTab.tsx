@@ -1,10 +1,12 @@
 import {
   PiChatCircle,
   PiChatCircleFill,
+  PiHouse,
   PiHouseFill,
   PiPlusBold,
   PiPlusSquareFill,
   PiSignOut,
+  PiUserCircle,
   PiUserCircleFill,
   PiUsers,
   PiUsersFill,
@@ -16,14 +18,13 @@ import AuthModal from "./modal/AuthModal";
 import { useDispatch, useSelector } from "react-redux";
 import { setAuthModal } from "../reducers/modalReducer";
 import {
-  cloneElement,
-  isValidElement,
   useCallback,
   useEffect,
   useLayoutEffect,
   useState,
   useRef,
   useSyncExternalStore,
+  type ReactNode,
 } from "react";
 import {
   getPeopleTabSuccessPulseEpoch,
@@ -95,7 +96,13 @@ import {
   registerTabChromePainter,
   subscribeTabSlide,
 } from "../lib/tabSlideSession";
-import { scrollRetainedPaneToTop, tabSwipeIconClip, tabSwipeIndicatorBox } from "../lib/tabSwipe";
+import {
+  scrollRetainedPaneToTop,
+  tabSwipeCreateImmersion,
+  tabSwipeFilledOpacity,
+  tabSwipeIconClip,
+  tabSwipeIndicatorBox,
+} from "../lib/tabSwipe";
 import { clearOwnProfileTabScrollPosition } from "../lib/ownProfileTabScrollPosition";
 
 /**
@@ -116,6 +123,37 @@ function isGuestPromptEligiblePath(pathname: string): boolean {
   if (pathname.startsWith("/hangout/")) return true;
   if (pathname.startsWith("/u/") && pathname !== "/u/me") return true;
   return false;
+}
+
+function TabIconPair({
+  filled,
+  fill,
+  outline,
+}: {
+  filled: boolean;
+  fill: ReactNode;
+  outline: ReactNode;
+}) {
+  return (
+    <>
+      <span
+        data-tab-variant="outline"
+        data-rest-opacity={filled ? "0" : "1"}
+        className="pointer-events-none relative flex items-center justify-center"
+        style={{ opacity: filled ? 0 : 1 }}
+      >
+        {outline}
+      </span>
+      <span
+        data-tab-variant="fill"
+        data-rest-opacity={filled ? "1" : "0"}
+        className="pointer-events-none absolute inset-0 flex items-center justify-center"
+        style={{ opacity: filled ? 1 : 0 }}
+      >
+        {fill}
+      </span>
+    </>
+  );
 }
 
 function BottomTab() {
@@ -689,6 +727,9 @@ function BottomTab() {
     id: number;
     faces: Record<string, { left: number; width: number }>;
   } | null>(null);
+  const tabChromeNodesRef = useRef<{ id: number; nodes: HTMLElement[] } | null>(
+    null,
+  );
 
   const placeTabPill = useCallback((progress: number, animate: boolean) => {
     const current = getTabSlide();
@@ -729,6 +770,43 @@ function BottomTab() {
       ink.style.transition = clipTransition;
       ink.style.clipPath = `inset(0 ${clip.right}% 0 ${clip.left}%)`;
     }
+    const opacityTransition = animate
+      ? "opacity 220ms cubic-bezier(0.33, 1, 0.68, 1)"
+      : "none";
+    for (const [id, el] of Object.entries(tabFaceRef.current)) {
+      if (!el || el.querySelector("[data-tab-avatar]")) continue;
+      const filled = tabSwipeFilledOpacity(id, current.from, current.to, progress);
+      el.querySelectorAll<HTMLElement>("[data-tab-variant]").forEach((node) => {
+        node.style.transition = opacityTransition;
+        node.style.opacity =
+          node.getAttribute("data-tab-variant") === "fill"
+            ? String(filled)
+            : String(1 - filled);
+      });
+    }
+    const chromeNodes = document.querySelectorAll<HTMLElement>(
+      "[data-bottom-tab-chrome]",
+    );
+    if (
+      tabChromeNodesRef.current?.id !== current.id ||
+      tabChromeNodesRef.current.nodes.length !== chromeNodes.length
+    ) {
+      tabChromeNodesRef.current = {
+        id: current.id,
+        nodes: Array.from(chromeNodes),
+      };
+    }
+    const immersion = tabSwipeCreateImmersion(current.from, current.to, progress);
+    const chromeTransition = animate
+      ? "transform 220ms cubic-bezier(0.33, 1, 0.68, 1), opacity 220ms cubic-bezier(0.33, 1, 0.68, 1)"
+      : "none";
+    for (const node of tabChromeNodesRef.current.nodes) {
+      node.style.transition = chromeTransition;
+      node.style.transform = `translateY(${immersion * 110}%)`;
+      node.style.opacity = String(1 - immersion);
+      if (immersion >= 0.99) node.setAttribute("inert", "");
+      else node.removeAttribute("inert");
+    }
   }, []);
 
   useEffect(() => {
@@ -744,7 +822,18 @@ function BottomTab() {
           ink.style.transition = "none";
           ink.style.clipPath = "inset(0 100% 0 0)";
         }
+        el?.querySelectorAll<HTMLElement>("[data-tab-variant]").forEach((node) => {
+          node.style.transition = "none";
+          node.style.opacity = node.getAttribute("data-rest-opacity") ?? "";
+        });
       }
+      for (const node of tabChromeNodesRef.current?.nodes ?? []) {
+        node.style.transition = "none";
+        node.style.transform = "";
+        node.style.opacity = "";
+        node.removeAttribute("inert");
+      }
+      tabChromeNodesRef.current = null;
       return;
     }
     placeTabPill(getTabGestureProgress(), tabGesture.phase === "settle");
@@ -826,9 +915,12 @@ function BottomTab() {
     };
   }, []);
 
+  const leaveGenerationRef = useRef(0);
+
   const tryNavigateAwayFromCreate = useCallback(
     (go: () => void) => {
       const inCreate = location.pathname.startsWith("/create");
+      leaveGenerationRef.current = getSessionGeneration();
 
       if (inCreate && shouldConfirmCreateFlowLeave()) {
         setIsEditMode(localStorage.getItem(EDIT_POST_DATA_KEY) !== null);
@@ -845,6 +937,10 @@ function BottomTab() {
   );
 
   const runStashedLeaveNavigation = useCallback(() => {
+    if (!sessionStillOwns(leaveGenerationRef.current)) {
+      navTargetRef.current = null;
+      return;
+    }
     setCreateFlowIntentionalLeaveBypass(true);
     const go = navTargetRef.current;
     navTargetRef.current = null;
@@ -1058,7 +1154,8 @@ function BottomTab() {
    * Immersive People dock was removed — do not hide chrome on /people.
    */
   const hidePeopleNav = false;
-  /** Create finalize covers the tab via shell z-index — do not hide chrome for Create. */
+  /** Settled Create is immersive. A gesture drives the same chrome with progress. */
+  const createImmersive = inCreate && tabGesture == null;
   const hideTabChrome = hidePeopleNav || hideHomeSearchNav;
 
   /**
@@ -1067,9 +1164,9 @@ function BottomTab() {
    * No-op when chrome stays visible or focus is elsewhere.
    */
   useLayoutEffect(() => {
-    if (!hideTabChrome) return;
+    if (!hideTabChrome && !createImmersive) return;
     blurFocusedDescendant(tabChromeHideRootRef.current);
-  }, [hideTabChrome]);
+  }, [createImmersive, hideTabChrome]);
 
   /**
    * People entry glitch: BottomTab uses `transition-all` (show ease ~300ms).
@@ -1092,12 +1189,15 @@ function BottomTab() {
           activeIconIndex={activeIconIndex}
           createChooserOpen={createChooserOpen}
           gestureTucked={tabGesture != null}
+          immersed={createImmersive}
         />
       )}
       {/* Gradient: flush with physical screen bottom (1px overlap to eliminate subpixel gap) */}
       <div
+        data-bottom-tab-chrome=""
         className={[
           "fixed left-0 right-0 z-[35] pointer-events-none",
+          createImmersive ? "translate-y-full opacity-0 !transition-none" : "",
           `transition-all ${transitionClass}`,
           transformClass,
           composerNavHideClass,
@@ -1111,8 +1211,10 @@ function BottomTab() {
       />
       {/* System nav / home-indicator strip: theme fade so content does not read through buttons */}
       <div
+        data-bottom-tab-chrome=""
         className={[
           "fixed left-0 right-0 z-[37] pointer-events-none",
+          createImmersive ? "translate-y-full opacity-0 !transition-none" : "",
           `transition-all ${transitionClass}`,
           transformClass,
           composerNavHideClass,
@@ -1129,11 +1231,13 @@ function BottomTab() {
         ref={tabChromeHideRootRef}
         className={[
           "fixed left-0 right-0 bottom-0 z-40 min-h-[80px] pointer-events-none flex flex-col justify-end",
+          createImmersive ? "translate-y-full opacity-0 !transition-none" : "",
           `transition-all ${transitionClass}`,
           transformClass,
           composerNavHideClass,
         ].join(" ")}
-        aria-hidden={hideTabChrome}
+        data-bottom-tab-chrome=""
+        aria-hidden={hideTabChrome || createImmersive}
       >
         {/* Tab pill: content-sized, full rounded pill, visible outline */}
         <div
@@ -1141,7 +1245,9 @@ function BottomTab() {
           data-bottomtab
           className={[
             "absolute left-1/2 -translate-x-1/2 z-40",
-            hideTabChrome ? "pointer-events-none" : "pointer-events-auto",
+            hideTabChrome || createImmersive
+              ? "pointer-events-none"
+              : "pointer-events-auto",
             "rounded-full",
             "bg-[var(--glass-bg)] backdrop-blur-[var(--glass-blur)]",
             /* Transparent 1px border keeps inner layout identical to before; ring is outside via shadow */
@@ -1350,68 +1456,78 @@ function BottomTab() {
                       className="relative z-10 flex items-center justify-center w-full h-full"
                     >
                       {index === 4 && shouldShowAvatar ? (
-                        <div className="bottom-tab-avatar-wrapper bottom-tab-profile-avatar flex items-center justify-center w-full h-full">
+                        <div
+                          data-tab-avatar=""
+                          className="bottom-tab-avatar-wrapper bottom-tab-profile-avatar flex items-center justify-center w-full h-full"
+                        >
                           {item.icon}
                         </div>
-                      ) : index === 2 ? (
-                        /* Create: route /create = inverted pill + bold plus; overlay open = same frosted pill as Home + bold plus.
-                         * Entry pending keeps the same + / white-pill treatment (pulse on pill, never a spinner). */
-                        <div
-                          className={`flex items-center justify-center [&_svg]:w-[28px] [&_svg]:h-[28px] [&_svg]:shrink-0 [&_svg]:origin-center transition-transform duration-200 ease-out ${
-                            isCreateEntryPending ||
-                            (isActive && createRouteActive)
-                              ? "text-[var(--bottom-tab-create-active-fg)] scale-[1.07]"
-                              : isActive
-                              ? "text-[var(--text)] scale-[1.05]"
-                              : "text-[var(--text)] scale-[0.93]"
-                          }`}
-                        >
-                          {isCreateEntryPending || isActive ? (
-                            <PiPlusBold />
-                          ) : (
-                            <PiPlusSquareFill />
-                          )}
+                      ) : index === 1 && peopleSuccessPulseActive ? (
+                        <div className="flex items-center justify-center text-[var(--brand-ink)] [&_svg]:h-[28px] [&_svg]:w-[28px] [&_svg]:shrink-0">
+                          <span
+                            className="people-tab-success-icon people-tab-success-icon--pulse inline-flex items-center justify-center"
+                            aria-hidden
+                          >
+                            <PiUsersFill />
+                          </span>
                         </div>
                       ) : (
                         <div
                           className={[
-                            "flex items-center justify-center [&_svg]:w-[28px] [&_svg]:h-[28px] [&_svg]:shrink-0",
-                            index === 1 && peopleSuccessPulseActive
-                              ? "text-[var(--brand-ink)]"
+                            "relative flex h-full w-full items-center justify-center [&_svg]:h-[28px] [&_svg]:w-[28px] [&_svg]:shrink-0",
+                            index === 2
+                              ? "[&_svg]:origin-center transition-transform duration-200 ease-out"
                               : "",
-                            !(index === 1 && peopleSuccessPulseActive) &&
+                            index === 2 &&
+                            (isCreateEntryPending || (isActive && createRouteActive))
+                              ? "text-[var(--bottom-tab-create-active-fg)] scale-[1.07]"
+                              : index === 2 && isActive
+                                ? "text-[var(--text)] scale-[1.05]"
+                                : index === 2
+                                  ? "text-[var(--text)] scale-[0.93]"
+                                  : "",
+                            index !== 2 &&
                             isActive &&
-                            tabGesture == null &&
-                            (index === 0 || index === 1 || index === 3)
+                            tabGesture == null
                               ? "text-[var(--bottom-tab-feed-notif-active-fg)]"
                               : "",
                           ]
                             .filter(Boolean)
                             .join(" ")}
                         >
-                          {index === 1 ? (
-                            <span
-                              className={[
-                                "people-tab-success-icon",
-                                "inline-flex items-center justify-center",
-                                peopleSuccessPulseActive
-                                  ? "people-tab-success-icon--pulse"
-                                  : "",
-                              ]
-                                .filter(Boolean)
-                                .join(" ")}
-                              aria-hidden
-                            >
-                              {/* Pulse-only filled glyph; normal tab still uses item.icon. */}
-                              {peopleSuccessPulseActive ? (
+                          <TabIconPair
+                            filled={
+                              index === 2
+                                ? isCreateEntryPending || isActive
+                                : isActive
+                            }
+                            fill={
+                              index === 0 ? (
+                                <PiHouseFill />
+                              ) : index === 1 ? (
                                 <PiUsersFill />
+                              ) : index === 2 ? (
+                                <PiPlusBold />
+                              ) : index === 3 ? (
+                                <PiChatCircleFill />
                               ) : (
-                                item.icon
-                              )}
-                            </span>
-                          ) : (
-                            item.icon
-                          )}
+                                <PiUserCircleFill />
+                              )
+                            }
+                            outline={
+                              index === 0 ? (
+                                <PiHouse />
+                              ) : index === 1 ? (
+                                <PiUsers />
+                              ) : index === 2 ? (
+                                <PiPlusSquareFill />
+                              ) : index === 3 ? (
+                                <PiChatCircle />
+                              ) : (
+                                <PiUserCircle />
+                              )
+                            }
+                          />
                         </div>
                       )}
                     </div>
@@ -1425,18 +1541,42 @@ function BottomTab() {
                           clipPath: "inset(0 100% 0 0)",
                         }}
                       >
-                        {index === 2 ? (
-                          isCreateEntryPending || isActive ? (
-                            <PiPlusBold />
-                          ) : (
-                            <PiPlusSquareFill />
-                          )
-                        ) : index === 1 && peopleSuccessPulseActive ? (
+                        {index === 1 && peopleSuccessPulseActive ? (
                           <PiUsersFill />
-                        ) : isValidElement(item.icon) ? (
-                          cloneElement(item.icon)
                         ) : (
-                          item.icon
+                          <TabIconPair
+                            filled={
+                              index === 2
+                                ? isCreateEntryPending || isActive
+                                : isActive
+                            }
+                            fill={
+                              index === 0 ? (
+                                <PiHouseFill />
+                              ) : index === 1 ? (
+                                <PiUsersFill />
+                              ) : index === 2 ? (
+                                <PiPlusBold />
+                              ) : index === 3 ? (
+                                <PiChatCircleFill />
+                              ) : (
+                                <PiUserCircleFill />
+                              )
+                            }
+                            outline={
+                              index === 0 ? (
+                                <PiHouse />
+                              ) : index === 1 ? (
+                                <PiUsers />
+                              ) : index === 2 ? (
+                                <PiPlusSquareFill />
+                              ) : index === 3 ? (
+                                <PiChatCircle />
+                              ) : (
+                                <PiUserCircle />
+                              )
+                            }
+                          />
                         )}
                       </div>
                     )}
