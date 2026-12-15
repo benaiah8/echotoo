@@ -102,6 +102,7 @@ import {
   tabSwipeFilledOpacity,
   tabSwipeIconClip,
   tabSwipeIndicatorBox,
+  tabSwipeSettledPillChrome,
 } from "../lib/tabSwipe";
 import { clearOwnProfileTabScrollPosition } from "../lib/ownProfileTabScrollPosition";
 
@@ -720,6 +721,9 @@ function BottomTab() {
   /** When the create chooser overlay is open (still on e.g. Home), highlight Create — not Home + Create both “active”. */
   const activeIconIndex = createChooserOpen ? 2 : getActiveIconIndex();
   const tabGesture = useSyncExternalStore(subscribeTabSlide, getTabSlide, getTabSlide);
+  const hadGestureRef = useRef(false);
+  const suppressSettledFaceTransition =
+    hadGestureRef.current && tabGesture == null;
   const tabBarRef = useRef<HTMLDivElement | null>(null);
   const tabPillRef = useRef<HTMLSpanElement | null>(null);
   const tabFaceRef = useRef<Partial<Record<string, HTMLElement | null>>>({});
@@ -758,6 +762,11 @@ function BottomTab() {
       : "none";
     pill.style.width = `${box.width}px`;
     pill.style.transform = `translate3d(${box.left}px, 0, 0)`;
+    const settledChrome =
+      current.phase === "commit" ? tabSwipeSettledPillChrome(current.to) : null;
+    pill.style.backgroundColor = settledChrome?.background ?? "";
+    pill.style.borderColor = settledChrome?.borderColor ?? "";
+    pill.style.boxShadow = settledChrome?.boxShadow ?? "";
     const clipTransition = animate
       ? "clip-path 220ms cubic-bezier(0.33, 1, 0.68, 1)"
       : "none";
@@ -814,8 +823,15 @@ function BottomTab() {
   }, [placeTabPill]);
 
   useLayoutEffect(() => {
+    hadGestureRef.current = tabGesture != null;
     if (!tabGesture) {
       tabFaceBoxRef.current = null;
+      const pill = tabPillRef.current;
+      if (pill) {
+        pill.style.backgroundColor = "";
+        pill.style.borderColor = "";
+        pill.style.boxShadow = "";
+      }
       for (const el of Object.values(tabFaceRef.current)) {
         const ink = el?.querySelector("[data-tab-glyph-ink]") as HTMLElement | null;
         if (ink) {
@@ -1265,7 +1281,8 @@ function BottomTab() {
             <span
               ref={tabPillRef}
               aria-hidden
-              className="pointer-events-none absolute top-[5px] left-0 z-0 h-10 rounded-full bg-[var(--bottom-tab-feed-notif-active-bg)] shadow-[var(--bottom-tab-feed-notif-active-shadow)]"
+              data-tab-pill=""
+              className="pointer-events-none absolute top-[5px] left-0 z-0 box-border h-10 rounded-full border border-solid border-[var(--bottom-tab-feed-notif-active-border)] bg-[var(--bottom-tab-feed-notif-active-bg)] shadow-[var(--bottom-tab-feed-notif-active-shadow)]"
               style={{
                 width: 0,
                 opacity: tabGesture ? 1 : 0,
@@ -1417,7 +1434,9 @@ function BottomTab() {
                         ? "overflow-visible"
                         : "overflow-hidden"
                     } ${
-                      index === 2 ? "transition-none" : "transition-colors"
+                      index === 2 || suppressSettledFaceTransition
+                        ? "transition-none"
+                        : "transition-colors"
                     } ${faceClass}${
                       isCreateEntryPending
                         ? " bottom-tab-create-entry-pending"

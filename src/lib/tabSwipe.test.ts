@@ -8,6 +8,7 @@ import {
   tabSwipeSharedPaneBox,
   tabSwipeShouldClaim,
   tabSwipeShouldComplete,
+  tabSwipeSettledPillChrome,
   tabSwipeShouldYieldToScroll,
   tabSwipeTranslateX,
 } from "./tabSwipe";
@@ -85,6 +86,19 @@ describe("tab swipe", () => {
     expect(tabSwipeCreateImmersion("people", "create", 0.4)).toBe(0.4);
     expect(tabSwipeCreateImmersion("create", "messages", 0.4)).toBe(0.6);
     expect(tabSwipeCreateImmersion("home", "people", 1)).toBe(0);
+  });
+
+  it("matches the resting selection chrome on the commit frame", () => {
+    const feed = tabSwipeSettledPillChrome("people");
+    expect(feed).toEqual(tabSwipeSettledPillChrome("home"));
+    expect(feed).toEqual(tabSwipeSettledPillChrome("messages"));
+    expect(feed).toEqual(tabSwipeSettledPillChrome("profile"));
+    expect(feed.borderColor).toBe("var(--bottom-tab-feed-notif-active-border)");
+    expect(tabSwipeSettledPillChrome("create")).toEqual({
+      background: "var(--bottom-tab-create-active-bg)",
+      borderColor: "var(--bottom-tab-create-active-bg)",
+      boxShadow: "var(--glass-active-shadow)",
+    });
   });
 
   it("moves the source and the incoming pane together", () => {

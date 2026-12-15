@@ -500,6 +500,73 @@ export function __setTabTransitionDebugEnabledForTests(
   enabledOverride = value;
 }
 
+export type TabSwipeSettleHint = {
+  id: number;
+  from: string;
+  to: string;
+  progress: number;
+};
+
+/**
+ * One sample around swipe settlement. No-op unless DEV and
+ * localStorage DBG_TAB_TRANSITION=1. Not called from the pointer-move path.
+ *
+ * Physical Android: load the Vite dev server in the WebView (a release
+ * bundle keeps this off), then in the WebView console run
+ * localStorage.setItem("DBG_TAB_TRANSITION", "1") and reload. Complete one
+ * swipe. The console prints [TabTransition] settle lines for animated-end,
+ * final-paint, destination-active, before-cleanup, after-cleanup, and
+ * resting-frame. Remove the key to stop.
+ */
+export function noteTabSwipeSettlement(
+  stage: string,
+  hint: TabSwipeSettleHint | null,
+): void {
+  if (!ON() || !hint || typeof document === "undefined") return;
+  const readPane = (tab: string) => {
+    const el = document.querySelector(`[data-tab="${tab}"]`);
+    if (!(el instanceof HTMLElement)) return null;
+    const style = getComputedStyle(el);
+    const box = el.getBoundingClientRect();
+    return {
+      x: Math.round(box.x),
+      y: Math.round(box.y),
+      w: Math.round(box.width),
+      h: Math.round(box.height),
+      transform: style.transform,
+      z: style.zIndex,
+      display: style.display,
+      overflow: style.overflow,
+      scrollTop: el.scrollTop,
+    };
+  };
+  const readBox = (selector: string) => {
+    const el = document.querySelector(selector);
+    if (!(el instanceof HTMLElement)) return null;
+    const style = getComputedStyle(el);
+    const box = el.getBoundingClientRect();
+    return {
+      x: Math.round(box.x),
+      y: Math.round(box.y),
+      w: Math.round(box.width),
+      h: Math.round(box.height),
+      bg: style.backgroundColor,
+      border: style.border,
+      shadow: style.boxShadow,
+      transition: style.transitionProperty,
+      opacity: style.opacity,
+    };
+  };
+  logLine(
+    `settle ${stage} id=${hint.id} ${hint.from}->${hint.to} p=${hint.progress.toFixed(3)} t=${fmtMs(nowMs())} ${JSON.stringify({
+      source: readPane(hint.from),
+      destination: readPane(hint.to),
+      pill: readBox("[data-tab-pill]"),
+      face: readBox(`[data-tab-slot="${hint.to}"]`),
+    })}`,
+  );
+}
+
 export function __resetTabTransitionDebugForTests(): void {
   cancelCurrentPaint();
   current = null;

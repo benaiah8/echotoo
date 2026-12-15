@@ -77,6 +77,8 @@ import {
 } from "../lib/tabHostPointers";
 import { appHomePath } from "../lib/webAppRouting";
 import {
+  isTabTransitionDebugEnabled,
+  noteTabSwipeSettlement,
   tabTransitionNoteActive,
   tabTransitionNoteLayout,
   tabTransitionNoteWarmCachedContentVisible,
@@ -470,6 +472,12 @@ export function PersistentTabContainer({
     registerTabSlideCommitter((path) => {
       const current = getTabSlide();
       if (!current) return;
+      noteTabSwipeSettlement("final-paint", {
+        id: current.id,
+        from: current.from,
+        to: current.to,
+        progress: getTabGestureProgress(),
+      });
       const plan = planTabGestureCommit({
         phase: current.phase,
         from: current.from,
@@ -509,14 +517,39 @@ export function PersistentTabContainer({
     };
   }, []);
 
+  const settleHintRef = useRef<{
+    id: number;
+    from: MajorTabId;
+    to: MajorTabId;
+    progress: number;
+  } | null>(null);
+
   useLayoutEffect(() => {
+    if (gesture) {
+      settleHintRef.current = {
+        id: gesture.id,
+        from: gesture.from,
+        to: gesture.to,
+        progress: getTabGestureProgress(),
+      };
+    }
     if (!gesture) {
       animatedSettleRef.current = null;
       fingerProgressRef.current = 0;
+      const hint = settleHintRef.current;
+      if (hint) noteTabSwipeSettlement("before-cleanup", hint);
       clearPaneMotion();
+      if (hint) {
+        noteTabSwipeSettlement("after-cleanup", hint);
+        if (isTabTransitionDebugEnabled()) {
+          requestAnimationFrame(() => noteTabSwipeSettlement("resting-frame", hint));
+        }
+        settleHintRef.current = null;
+      }
       return;
     }
     if (activeTab === gesture.to) {
+      noteTabSwipeSettlement("destination-active", settleHintRef.current);
       clearTabGesture(gesture.id);
       return;
     }
@@ -580,7 +613,14 @@ export function PersistentTabContainer({
     const reduced = prefersReducedMotion();
     armTabGestureSettle(id, complete ? 1 : 0);
     const done = () => {
-      if (getTabSlide()?.id !== id) return;
+      const current = getTabSlide();
+      if (!current || current.id !== id) return;
+      noteTabSwipeSettlement("animated-end", {
+        id: current.id,
+        from: current.from,
+        to: current.to,
+        progress: getTabGestureProgress(),
+      });
       if (complete) commitTabGesture(id);
       else cancelTabGesture(id);
     };

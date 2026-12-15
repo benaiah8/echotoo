@@ -113,6 +113,38 @@ export function tabSwipeFilledOpacity(
   return 0;
 }
 
+export type TabSwipePillChrome = {
+  background: string;
+  borderColor: string;
+  boxShadow: string;
+};
+
+const FEED_PILL_CHROME: TabSwipePillChrome = {
+  background: "var(--bottom-tab-feed-notif-active-bg)",
+  borderColor: "var(--bottom-tab-feed-notif-active-border)",
+  boxShadow: "var(--bottom-tab-feed-notif-active-shadow)",
+};
+
+/**
+ * Chrome for the commit frame, while the traveling pill is still the visible
+ * selection. Home, People, and Messages match their resting face, including
+ * the 1px border. Create matches its own resting face. Profile keeps the
+ * traveling chip until that face takes over, so the avatar is not given a
+ * solid chip and is not left with a blank frame.
+ */
+export function tabSwipeSettledPillChrome(
+  destination: string,
+): TabSwipePillChrome {
+  if (destination === "create") {
+    return {
+      background: "var(--bottom-tab-create-active-bg)",
+      borderColor: "var(--bottom-tab-create-active-bg)",
+      boxShadow: "var(--glass-active-shadow)",
+    };
+  }
+  return FEED_PILL_CHROME;
+}
+
 /** 1 = BottomTab fully retracted because Create is the destination being shown. */
 export function tabSwipeCreateImmersion(
   from: string,

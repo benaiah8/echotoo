@@ -14,6 +14,7 @@ import {
   tabTransitionNoteRetainedRender,
   tabTransitionNotePointerTap,
   tabTransitionNoteWarmCachedContentVisible,
+  noteTabSwipeSettlement,
 } from "./tabTransitionDebug";
 
 function installRafHarness() {
@@ -232,5 +233,17 @@ describe("tabTransitionDebug (N1c)", () => {
     tabTransitionNoteLayout("people");
     const joined = log.mock.calls.map((c) => String(c[0])).join("\n");
     expect(joined).toContain("renders=h1/p1/m0/pr0");
+  });
+
+  it("10. swipe settlement trace stays silent unless the flag is on", () => {
+    __setTabTransitionDebugEnabledForTests(false);
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    noteTabSwipeSettlement("resting-frame", {
+      id: 1,
+      from: "home",
+      to: "people",
+      progress: 1,
+    });
+    expect(log).not.toHaveBeenCalled();
   });
 });
