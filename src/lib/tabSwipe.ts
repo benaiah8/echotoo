@@ -207,7 +207,20 @@ export function tabSwipeSettleEase(t: number): number {
   return 3 * inv * inv * guess * cy1 + 3 * inv * guess * guess * cy2 + guess * guess * guess;
 }
 
-/** Directional alpha mask. Stops are pixels so the gradient does not depend on calc(). */
+/**
+ * Outgoing page scale. Layout size stays the same; only the painted page
+ * contracts, from the edge that meets the incoming page.
+ * 0 → 1, 0.5 → about 0.96, 1 → about 0.945.
+ */
+export function tabSwipeOutgoingScale(progress: number): number {
+  const clamped = Math.min(1, Math.max(0, progress));
+  return 1 - 0.055 * Math.pow(clamped, 0.45);
+}
+
+/** The edge of the outgoing page that faces the incoming page. */
+export function tabSwipeOutgoingOrigin(sign: 1 | -1): string {
+  return sign === 1 ? "right center" : "left center";
+}
 export function tabSwipeEdgeMask(
   sign: 1 | -1,
   featherPx: number,

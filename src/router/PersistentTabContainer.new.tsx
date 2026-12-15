@@ -74,6 +74,8 @@ import {
   tabSwipeEdgeFeatherPx,
   tabSwipeEdgeMask,
   tabSwipeOutgoingOpacity,
+  tabSwipeOutgoingOrigin,
+  tabSwipeOutgoingScale,
   tabSwipeTranslateX,
 } from "../lib/tabSwipe";
 import {
@@ -446,19 +448,22 @@ export function PersistentTabContainer({
     const width = gestureWidthRef.current || hostRef.current?.clientWidth || window.innerWidth;
     const transition = "none";
     const feather = tabSwipeEdgeFeatherPx(next);
+    const scale = tabSwipeOutgoingScale(next);
     const mask = tabSwipeEdgeMask(current.sign, feather, width);
     const source = paneRefs.current[current.from];
     const incoming = paneRefs.current[current.to];
     if (source) {
       source.style.transition = transition;
-      source.style.transform = `translate3d(${tabSwipeTranslateX("source", current.sign, next, width)}px, 0, 0)`;
+      source.style.transformOrigin = tabSwipeOutgoingOrigin(current.sign);
+      source.style.transform = `translate3d(${tabSwipeTranslateX("source", current.sign, next, width)}px, 0, 0) scale(${scale})`;
       source.style.opacity = String(tabSwipeOutgoingOpacity(next));
       source.style.maskImage = mask;
       source.style.setProperty("-webkit-mask-image", mask);
     }
     if (incoming) {
       incoming.style.transition = transition;
-      incoming.style.transform = `translate3d(${tabSwipeTranslateX("incoming", current.sign, next, width, feather)}px, 0, 0)`;
+      incoming.style.transformOrigin = "center center";
+      incoming.style.transform = `translate3d(${tabSwipeTranslateX("incoming", current.sign, next, width)}px, 0, 0)`;
       incoming.style.opacity = "1";
       incoming.style.maskImage = "";
       incoming.style.setProperty("-webkit-mask-image", "");
@@ -471,6 +476,7 @@ export function PersistentTabContainer({
       if (!el) continue;
       el.style.transition = "";
       el.style.transform = "";
+      el.style.transformOrigin = "";
       el.style.opacity = "";
       el.style.maskImage = "";
       el.style.setProperty("-webkit-mask-image", "");

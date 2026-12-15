@@ -13,6 +13,8 @@ import {
   tabSwipeEdgeFeatherPx,
   tabSwipeEdgeMask,
   tabSwipeOutgoingOpacity,
+  tabSwipeOutgoingOrigin,
+  tabSwipeOutgoingScale,
   tabSwipeSettleEase,
   tabSwipeTranslateX,
 } from "./tabSwipe";
@@ -134,10 +136,15 @@ describe("tab swipe", () => {
     expect(tabSwipeEdgeMask(1, 34, 366)).toContain("rgba(0,0,0,1) 332.0px");
     expect(tabSwipeEdgeMask(-1, 34, 366)).toContain("to left");
     expect(tabSwipeEdgeMask(1, 34, 366)).not.toContain("calc(");
-    const forward = tabSwipeTranslateX("incoming", 1, 0.5, 200, 34);
-    const back = tabSwipeTranslateX("incoming", -1, 0.5, 200, 34);
-    expect(forward).toBe(66);
-    expect(back).toBe(-66);
+    expect(tabSwipeOutgoingScale(0)).toBe(1);
+    expect(tabSwipeOutgoingScale(0.5)).toBeGreaterThan(0.94);
+    expect(tabSwipeOutgoingScale(0.5)).toBeLessThan(0.97);
+    expect(tabSwipeOutgoingScale(1)).toBeGreaterThan(0.94);
+    expect(tabSwipeOutgoingScale(1)).toBeLessThan(0.96);
+    expect(tabSwipeOutgoingOrigin(1)).toBe("right center");
+    expect(tabSwipeOutgoingOrigin(-1)).toBe("left center");
+    expect(tabSwipeTranslateX("incoming", 1, 0.5, 200)).toBe(100);
+    expect(tabSwipeTranslateX("source", 1, 0.5, 200)).toBe(-100);
     expect(tabSwipeTranslateX("incoming", 1, 0, 200, 0)).toBe(200);
     expect(tabSwipeTranslateX("incoming", 1, 1, 200, 0)).toBe(0);
     expect(tabSwipeTranslateX("source", 1, 0.5, 200, 34)).toBe(-100);
