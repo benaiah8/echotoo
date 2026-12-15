@@ -730,7 +730,9 @@ export default function OtherProfilePage({
     const handleScroll = () => {
       if (!ticking.current) {
         requestAnimationFrame(() => {
-          const current = window.scrollY;
+          const pane = document.querySelector('[data-tab="other-profile"]');
+          const current =
+            pane instanceof HTMLElement ? pane.scrollTop : window.scrollY;
           const next = nextProfileHeaderHiddenFromScroll({
             scrollY: current,
             lastScrollY: lastY.current,
@@ -746,8 +748,11 @@ export default function OtherProfilePage({
       }
     };
 
-    window.addEventListener("scroll", handleScroll);
-    return () => window.removeEventListener("scroll", handleScroll);
+    const pane = document.querySelector('[data-tab="other-profile"]');
+    const target: HTMLElement | Window =
+      pane instanceof HTMLElement ? pane : window;
+    target.addEventListener("scroll", handleScroll);
+    return () => target.removeEventListener("scroll", handleScroll);
   }, []);
 
   // Handle logo click

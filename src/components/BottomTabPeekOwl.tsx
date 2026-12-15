@@ -102,11 +102,14 @@ export default function BottomTabPeekOwl({
     createChooserOpen,
   });
 
+  const peekByTabRef = useRef<Partial<Record<string, boolean>>>({});
+
   useEffect(() => {
     const onPeek = (e: Event) => {
       const ce = e as CustomEvent<BottomTabPeekDetail>;
       const d = ce.detail;
       if (!d) return;
+      peekByTabRef.current[d.tab] = d.hidden;
       if (d.tab !== getTabFromPath(pathname)) return;
       setPeekHidden(d.hidden);
     };
@@ -119,7 +122,8 @@ export default function BottomTabPeekOwl({
   }, [pathname]);
 
   useEffect(() => {
-    setPeekHidden(false);
+    const tab = getTabFromPath(pathname);
+    setPeekHidden(peekByTabRef.current[tab] ?? false);
   }, [pathname]);
 
   const clearTimers = useCallback(() => {

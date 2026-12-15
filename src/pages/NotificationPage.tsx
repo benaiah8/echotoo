@@ -3,12 +3,15 @@ import PrimaryPageContainer from "../components/container/PrimaryPageContainer";
 import NotificationList from "../components/notifications/NotificationList";
 import { useTabActive } from "../router/PersistentTabContainer.new";
 import useScrollDirection from "../hooks/useScrollDirection";
+import { retainedPaneElement } from "../lib/tabSwipe";
 import { dispatchBottomTabPeek } from "../lib/bottomTabPeek";
 
 function NotificationPage() {
   // [FIX] Use parent tab active status - only fetch when Notifications tab is visible
   const isNotificationsVisible = useTabActive("notifications");
-  const scrollDir = useScrollDirection();
+  const scrollDir = useScrollDirection({
+    scrollElement: () => retainedPaneElement("notifications"),
+  });
 
   useEffect(() => {
     if (!isNotificationsVisible) return;

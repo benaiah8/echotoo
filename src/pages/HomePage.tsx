@@ -444,6 +444,7 @@ function HomePage() {
   const scrollDir = useScrollDirection({
     ...HOME_SCROLL_CHROME_OPTS,
     enabled: isHomeTabActive,
+    scrollElement: () => retainedPaneElement("home"),
   });
   const isHidden = scrollDir === "down";
 
