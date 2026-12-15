@@ -158,28 +158,66 @@ export function tabSwipeCreateImmersion(
 }
 
 /** Forward moves the source left. Incoming sits one column toward the finger. */
-/** Maximum fade of the outgoing page. The incoming page stays at full opacity. */
-export const TAB_SWIPE_OUTGOING_OPACITY_DROP = 0.3;
-/** Soft edge on the outgoing page. Zero at both gesture endpoints. */
-export const TAB_SWIPE_EDGE_FEATHER_PX = 18;
+/** Maximum feather on the outgoing edge. Zero at both gesture endpoints. */
+export const TAB_SWIPE_EDGE_FEATHER_PX = 34;
 
+/**
+ * Outgoing page alpha. Steep enough that both pages are still on screen
+ * when the outgoing page is already clearly quieter.
+ * 0 → 1, 0.25 → ~0.67, 0.5 → ~0.52, 0.75 → ~0.40, 1 → 0.30.
+ */
 export function tabSwipeOutgoingOpacity(progress: number): number {
   const clamped = Math.min(1, Math.max(0, progress));
-  return 1 - TAB_SWIPE_OUTGOING_OPACITY_DROP * clamped;
+  return 1 - 0.7 * Math.pow(clamped, 0.55);
 }
 
+/** Full width by about 22% of the drag, held while both pages share the viewport. */
 export function tabSwipeEdgeFeatherPx(progress: number): number {
   const clamped = Math.min(1, Math.max(0, progress));
-  const px = TAB_SWIPE_EDGE_FEATHER_PX * Math.sin(Math.PI * clamped);
+  if (clamped <= 0 || clamped >= 1) return 0;
+  const rise = Math.min(1, clamped / 0.22);
+  const fall = Math.min(1, (1 - clamped) / 0.12);
+  const px = TAB_SWIPE_EDGE_FEATHER_PX * rise * fall;
   return px < 0.5 ? 0 : px;
 }
 
-/** Directional alpha mask for the outgoing edge that faces the incoming page. */
-export function tabSwipeEdgeMask(sign: 1 | -1, featherPx: number): string {
-  if (featherPx < 0.5) return "";
-  const edge = `${featherPx.toFixed(2)}px`;
+/**
+ * Maps linear time to the same curve the pill used to transition with.
+ * Settlement samples this once per frame for every painted property.
+ */
+export function tabSwipeSettleEase(t: number): number {
+  const x = Math.min(1, Math.max(0, t));
+  const cx1 = 0.33;
+  const cx2 = 0.68;
+  let guess = x;
+  for (let i = 0; i < 6; i += 1) {
+    const inv = 1 - guess;
+    const bezX =
+      3 * inv * inv * guess * cx1 + 3 * inv * guess * guess * cx2 + guess * guess * guess;
+    const dx =
+      3 * inv * inv * cx1 +
+      6 * inv * guess * (cx2 - cx1) +
+      3 * guess * guess * (1 - cx2);
+    if (Math.abs(dx) < 1e-5) break;
+    guess = Math.min(1, Math.max(0, guess - (bezX - x) / dx));
+  }
+  const inv = 1 - guess;
+  const cy1 = 1;
+  const cy2 = 1;
+  return 3 * inv * inv * guess * cy1 + 3 * inv * guess * guess * cy2 + guess * guess * guess;
+}
+
+/** Directional alpha mask. Stops are pixels so the gradient does not depend on calc(). */
+export function tabSwipeEdgeMask(
+  sign: 1 | -1,
+  featherPx: number,
+  widthPx: number,
+): string {
+  if (featherPx < 0.5 || widthPx < 1) return "";
+  const edge = Math.min(widthPx, featherPx);
+  const solid = Math.max(0, widthPx - edge);
   const direction = sign === 1 ? "to right" : "to left";
-  return `linear-gradient(${direction}, #000 calc(100% - ${edge}), transparent)`;
+  return `linear-gradient(${direction}, rgba(0,0,0,1) ${solid.toFixed(1)}px, rgba(0,0,0,0) ${widthPx.toFixed(1)}px)`;
 }
 
 export function tabSwipeTranslateX(

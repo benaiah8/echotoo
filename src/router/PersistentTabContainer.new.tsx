@@ -37,13 +37,16 @@ import {
 } from "../lib/retainedTabMount";
 import {
   isMajorTab,
+  adjacentMajorTab,
   isMajorPaneShown,
   MAJOR_TAB_ORDER,
   planTabGestureCommit,
   type MajorTabId,
 } from "../lib/tabSlide";
 import {
-  armTabGestureSettle,
+  settleTabGesture,
+  beginTabGesture,
+  paintTabGesture,
   cancelTabGesture,
   clearTabGesture,
   clearTabSlideForAccountChange,
@@ -67,7 +70,6 @@ import { invalidateCreateEntryNavigation } from "../hooks/useCreateDraftEntryGat
 import CreateFlowLayout from "../components/create/CreateFlowLayout";
 import CreateFinalizePage from "../pages/CreateFinalizePage";
 import {
-  TAB_SWIPE_EASING,
   TAB_SWIPE_SETTLE_MS,
   tabSwipeEdgeFeatherPx,
   tabSwipeEdgeMask,
@@ -390,7 +392,6 @@ export function PersistentTabContainer({
   > | null>(null);
   const gestureWidthRef = useRef(0);
   const fingerProgressRef = useRef(0);
-  const animatedSettleRef = useRef<number | null>(null);
   const authUserId = useSelector(
     (s: { auth?: { user?: { id?: string } | null } }) =>
       s.auth?.user?.id ?? null,
@@ -437,16 +438,15 @@ export function PersistentTabContainer({
     [activeTab, tabsCovered, gesture],
   );
 
-  const applyGesturePaint = useCallback((next: number, animate: boolean) => {
+  const applyGesturePaint = useCallback((next: number, _animate: boolean) => {
+    void _animate;
     const current = getTabSlide();
     if (!current) return;
     fingerProgressRef.current = next;
     const width = gestureWidthRef.current || hostRef.current?.clientWidth || window.innerWidth;
-    const transition = animate
-      ? `transform ${TAB_SWIPE_SETTLE_MS}ms ${TAB_SWIPE_EASING}, opacity ${TAB_SWIPE_SETTLE_MS}ms ${TAB_SWIPE_EASING}`
-      : "none";
+    const transition = "none";
     const feather = tabSwipeEdgeFeatherPx(next);
-    const mask = tabSwipeEdgeMask(current.sign, feather);
+    const mask = tabSwipeEdgeMask(current.sign, feather, width);
     const source = paneRefs.current[current.from];
     const incoming = paneRefs.current[current.to];
     if (source) {
@@ -481,6 +481,65 @@ export function PersistentTabContainer({
     registerTabGesturePainter(applyGesturePaint);
     return () => registerTabGesturePainter(null);
   }, [applyGesturePaint]);
+
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    const sample = async () => {
+      const from = gestureInputRef.current.activeTab;
+      if (!isMajorTab(from)) return { error: "not-a-major-tab" };
+      const forward = adjacentMajorTab(from, "forward");
+      const back = adjacentMajorTab(from, "back");
+      const to = forward ?? back;
+      if (!to) return { error: "no-neighbor" };
+      const sign: 1 | -1 = forward ? 1 : -1;
+      const started = beginTabGesture({
+        from,
+        to,
+        path: window.location.pathname,
+        sign,
+      });
+      const read = (tab: string) => {
+        const el = document.querySelector(`[data-tab="${tab}"]`);
+        if (!(el instanceof HTMLElement)) return null;
+        const style = getComputedStyle(el);
+        const box = el.getBoundingClientRect();
+        return {
+          opacity: style.opacity,
+          mask: style.maskImage,
+          webkitMask: style.webkitMaskImage,
+          transform: style.transform,
+          z: style.zIndex,
+          x: Math.round(box.x),
+          w: Math.round(box.width),
+        };
+      };
+      const points = [0, 0.25, 0.5, 0.75, 1];
+      const samples = [];
+      for (const progress of points) {
+        paintTabGesture(progress, false);
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        samples.push({
+          progress,
+          outgoing: read(from),
+          incoming: read(to),
+        });
+      }
+      cancelTabGesture(started.id);
+      return { from, to, samples };
+    };
+    (
+      window as Window & {
+        __echoSampleTabPresentation?: () => Promise<unknown>;
+      }
+    ).__echoSampleTabPresentation = sample;
+    return () => {
+      delete (
+        window as Window & {
+          __echoSampleTabPresentation?: () => Promise<unknown>;
+        }
+      ).__echoSampleTabPresentation;
+    };
+  }, []);
 
   useEffect(() => {
     registerTabSlideCommitter((path) => {
@@ -548,7 +607,6 @@ export function PersistentTabContainer({
       };
     }
     if (!gesture) {
-      animatedSettleRef.current = null;
       fingerProgressRef.current = 0;
       const hint = settleHintRef.current;
       if (hint) noteTabSwipeSettlement("before-cleanup", hint);
@@ -579,12 +637,7 @@ export function PersistentTabContainer({
       applyGesturePaint(fingerProgressRef.current, false);
       return;
     }
-    if (animatedSettleRef.current === gesture.id) return;
-    animatedSettleRef.current = gesture.id;
-    applyGesturePaint(
-      getTabGestureProgress(),
-      gesture.phase === "settle" && !prefersReducedMotion(),
-    );
+    if (gesture.phase === "settle") return;
   }, [gesture, activeTab, tabsCovered, applyGesturePaint, clearPaneMotion]);
 
   useEffect(() => {
@@ -624,38 +677,18 @@ export function PersistentTabContainer({
   const finishGesture = useCallback((id: number, complete: boolean) => {
     const current = getTabSlide();
     if (!current || current.id !== id || current.phase === "commit") return;
-    const reduced = prefersReducedMotion();
-    armTabGestureSettle(id, complete ? 1 : 0);
-    const done = () => {
-      const current = getTabSlide();
-      if (!current || current.id !== id) return;
+    settleTabGesture(id, complete ? 1 : 0, () => {
+      const live = getTabSlide();
+      if (!live || live.id !== id) return;
       noteTabSwipeSettlement("animated-end", {
-        id: current.id,
-        from: current.from,
-        to: current.to,
+        id: live.id,
+        from: live.from,
+        to: live.to,
         progress: getTabGestureProgress(),
       });
       if (complete) commitTabGesture(id);
       else cancelTabGesture(id);
-    };
-    if (reduced) {
-      done();
-      return;
-    }
-    const source = paneRefs.current[current.from];
-    let settled = false;
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      done();
-    };
-    const onEnd = (event: TransitionEvent) => {
-      if (event.propertyName !== "transform") return;
-      source?.removeEventListener("transitionend", onEnd);
-      finish();
-    };
-    source?.addEventListener("transitionend", onEnd);
-    window.setTimeout(finish, TAB_SWIPE_SETTLE_MS + 40);
+    });
   }, []);
 
   const gestureInputRef = useRef({

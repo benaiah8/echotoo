@@ -6,11 +6,13 @@ import {
   clearTabGesture,
   clearTabSlideForAccountChange,
   commitTabGesture,
+  getTabGestureProgress,
   getTabSlide,
   paintTabGesture,
   registerTabChromePainter,
   registerTabGesturePainter,
   registerTabSlideCommitter,
+  settleTabGesture,
 } from "./tabSlideSession";
 
 afterEach(() => {
@@ -18,6 +20,28 @@ afterEach(() => {
 });
 
 describe("tab gesture session", () => {
+  it("settles to the target on one paint when animation frames are unavailable", () => {
+    const paint = vi.fn();
+    const done = vi.fn();
+    const raf = globalThis.requestAnimationFrame;
+    // @ts-expect-error test the no-frame path
+    delete globalThis.requestAnimationFrame;
+    registerTabGesturePainter(paint);
+    const started = beginTabGesture({
+      from: "home",
+      to: "people",
+      path: "/people",
+      sign: 1,
+    });
+    paintTabGesture(0.4, false);
+    settleTabGesture(started.id, 1, done);
+    globalThis.requestAnimationFrame = raf;
+    expect(done).toHaveBeenCalledTimes(1);
+    expect(getTabGestureProgress()).toBe(1);
+    expect(paint).toHaveBeenLastCalledWith(1, false);
+    expect(getTabSlide()?.phase).toBe("settle");
+  });
+
   it("paints progress without asking the router to navigate", () => {
     const commit = vi.fn();
     const paint = vi.fn();
