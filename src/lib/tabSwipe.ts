@@ -158,15 +158,41 @@ export function tabSwipeCreateImmersion(
 }
 
 /** Forward moves the source left. Incoming sits one column toward the finger. */
+/** Maximum fade of the outgoing page. The incoming page stays at full opacity. */
+export const TAB_SWIPE_OUTGOING_OPACITY_DROP = 0.3;
+/** Soft edge on the outgoing page. Zero at both gesture endpoints. */
+export const TAB_SWIPE_EDGE_FEATHER_PX = 18;
+
+export function tabSwipeOutgoingOpacity(progress: number): number {
+  const clamped = Math.min(1, Math.max(0, progress));
+  return 1 - TAB_SWIPE_OUTGOING_OPACITY_DROP * clamped;
+}
+
+export function tabSwipeEdgeFeatherPx(progress: number): number {
+  const clamped = Math.min(1, Math.max(0, progress));
+  const px = TAB_SWIPE_EDGE_FEATHER_PX * Math.sin(Math.PI * clamped);
+  return px < 0.5 ? 0 : px;
+}
+
+/** Directional alpha mask for the outgoing edge that faces the incoming page. */
+export function tabSwipeEdgeMask(sign: 1 | -1, featherPx: number): string {
+  if (featherPx < 0.5) return "";
+  const edge = `${featherPx.toFixed(2)}px`;
+  const direction = sign === 1 ? "to right" : "to left";
+  return `linear-gradient(${direction}, #000 calc(100% - ${edge}), transparent)`;
+}
+
 export function tabSwipeTranslateX(
   role: "source" | "incoming",
   sign: 1 | -1,
   progress: number,
   width: number,
+  overlapPx = 0,
 ): number {
   const clamped = Math.min(1, Math.max(0, progress));
   if (role === "source") return -sign * clamped * width;
-  return sign * width * (1 - clamped);
+  const overlap = overlapPx > 0 ? overlapPx : 0;
+  return sign * width * (1 - clamped) - sign * overlap;
 }
 
 const HORIZONTAL_OWNER =

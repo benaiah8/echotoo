@@ -10,6 +10,9 @@ import {
   tabSwipeShouldComplete,
   tabSwipeSettledPillChrome,
   tabSwipeShouldYieldToScroll,
+  tabSwipeEdgeFeatherPx,
+  tabSwipeEdgeMask,
+  tabSwipeOutgoingOpacity,
   tabSwipeTranslateX,
 } from "./tabSwipe";
 
@@ -107,5 +110,25 @@ describe("tab swipe", () => {
     expect(tabSwipeTranslateX("incoming", 1, 1, 200)).toBe(0);
     expect(tabSwipeTranslateX("source", -1, 1, 200)).toBe(200);
     expect(tabSwipeTranslateX("incoming", -1, 0, 200)).toBe(-200);
+  });
+
+  it("fades only the outgoing page and feathers its facing edge", () => {
+    expect(tabSwipeOutgoingOpacity(0)).toBe(1);
+    expect(tabSwipeOutgoingOpacity(1)).toBeCloseTo(0.7);
+    expect(tabSwipeOutgoingOpacity(0.5)).toBeCloseTo(0.85);
+    expect(tabSwipeEdgeFeatherPx(0)).toBe(0);
+    expect(tabSwipeEdgeFeatherPx(1)).toBe(0);
+    expect(tabSwipeEdgeFeatherPx(0.5)).toBeCloseTo(18);
+    expect(tabSwipeEdgeMask(1, 0)).toBe("");
+    expect(tabSwipeEdgeMask(1, 18)).toContain("to right");
+    expect(tabSwipeEdgeMask(-1, 18)).toContain("to left");
+    expect(tabSwipeEdgeMask(1, 18)).not.toContain("#0000");
+    const forward = tabSwipeTranslateX("incoming", 1, 0.5, 200, 18);
+    const back = tabSwipeTranslateX("incoming", -1, 0.5, 200, 18);
+    expect(forward).toBe(82);
+    expect(back).toBe(-82);
+    expect(tabSwipeTranslateX("incoming", 1, 0, 200, 0)).toBe(200);
+    expect(tabSwipeTranslateX("incoming", 1, 1, 200, 0)).toBe(0);
+    expect(tabSwipeTranslateX("source", 1, 0.5, 200, 18)).toBe(-100);
   });
 });

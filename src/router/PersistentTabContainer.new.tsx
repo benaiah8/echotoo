@@ -69,6 +69,9 @@ import CreateFinalizePage from "../pages/CreateFinalizePage";
 import {
   TAB_SWIPE_EASING,
   TAB_SWIPE_SETTLE_MS,
+  tabSwipeEdgeFeatherPx,
+  tabSwipeEdgeMask,
+  tabSwipeOutgoingOpacity,
   tabSwipeTranslateX,
 } from "../lib/tabSwipe";
 import {
@@ -440,17 +443,25 @@ export function PersistentTabContainer({
     fingerProgressRef.current = next;
     const width = gestureWidthRef.current || hostRef.current?.clientWidth || window.innerWidth;
     const transition = animate
-      ? `transform ${TAB_SWIPE_SETTLE_MS}ms ${TAB_SWIPE_EASING}`
+      ? `transform ${TAB_SWIPE_SETTLE_MS}ms ${TAB_SWIPE_EASING}, opacity ${TAB_SWIPE_SETTLE_MS}ms ${TAB_SWIPE_EASING}`
       : "none";
+    const feather = tabSwipeEdgeFeatherPx(next);
+    const mask = tabSwipeEdgeMask(current.sign, feather);
     const source = paneRefs.current[current.from];
     const incoming = paneRefs.current[current.to];
     if (source) {
       source.style.transition = transition;
       source.style.transform = `translate3d(${tabSwipeTranslateX("source", current.sign, next, width)}px, 0, 0)`;
+      source.style.opacity = String(tabSwipeOutgoingOpacity(next));
+      source.style.maskImage = mask;
+      source.style.setProperty("-webkit-mask-image", mask);
     }
     if (incoming) {
       incoming.style.transition = transition;
-      incoming.style.transform = `translate3d(${tabSwipeTranslateX("incoming", current.sign, next, width)}px, 0, 0)`;
+      incoming.style.transform = `translate3d(${tabSwipeTranslateX("incoming", current.sign, next, width, feather)}px, 0, 0)`;
+      incoming.style.opacity = "1";
+      incoming.style.maskImage = "";
+      incoming.style.setProperty("-webkit-mask-image", "");
     }
   }, []);
 
@@ -460,6 +471,9 @@ export function PersistentTabContainer({
       if (!el) continue;
       el.style.transition = "";
       el.style.transform = "";
+      el.style.opacity = "";
+      el.style.maskImage = "";
+      el.style.setProperty("-webkit-mask-image", "");
     }
   }, []);
 
@@ -820,7 +834,7 @@ export function PersistentTabContainer({
     overflowY: "auto",
     scrollbarWidth: "none",
     background: "var(--bg)",
-    zIndex: gesture?.to === tab ? 2 : gesture?.from === tab ? 1 : 0,
+    zIndex: gesture?.from === tab ? 2 : gesture?.to === tab ? 1 : 0,
     pointerEvents: gesture?.from === tab || gesture?.to === tab ? "none" : undefined,
   });
 
@@ -852,6 +866,7 @@ export function PersistentTabContainer({
           bottom: 0,
           left: 0,
           overflow: "hidden",
+          background: "var(--bg)",
           touchAction: "pan-y",
           pointerEvents:
             tabsCovered && activeTab !== "create" ? "none" : "auto",
