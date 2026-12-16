@@ -42,7 +42,9 @@ describe("Phase 4B Combined loading efficiency (source)", () => {
     expect(api).toContain("fromCache: true");
     expect(api).toContain("combinedDiscoverRankingCacheKey");
     expect(hook).toContain("force: true");
-    expect(hook).toContain("force: false");
+    expect(hook).toContain(
+      "discoverScopeChangeBypassesCache(previousScope, discoveryScope)"
+    );
     expect(hook).toContain("isCombinedDiscoverDeckSoftStale");
     expect(hook).toContain("invalidateCombinedDiscoverDeck");
   });

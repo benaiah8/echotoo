@@ -7,10 +7,16 @@ import {
   combinedDiscoverRankingCacheKey,
   listCombinedDiscoverCandidates,
 } from "../api/services/discoverCombined";
+import { appendCombinedDiscoverItems } from "../lib/people/combinedDiscoverPresentation";
 import {
-  appendCombinedDiscoverItems,
-  uniqueCombinedDiscoverItems,
-} from "../lib/people/combinedDiscoverPresentation";
+  classifyDiscoverIdentityBump,
+  combinedDiscoverDeckFilterKey,
+  combinedDiscoverReplaceFailure,
+  discoverScopeChangeBypassesCache,
+  nextCombinedDiscoverContinuation,
+  planCombinedDiscoverPageZero,
+  type DiscoverIdentityParts,
+} from "../lib/people/combinedDiscoverContinuation";
 import {
   invalidateCombinedDiscoverDeck,
   isCombinedDiscoverDeckSoftStale,
@@ -34,6 +40,12 @@ import {
 } from "../lib/people/discoverLoadPresentationDebug";
 import { scheduleAfterPeopleFirstPaint } from "../lib/peopleActivationPaint";
 import { useTabActive } from "../router/PersistentTabContainer.new";
+import { discoveryRequestScope } from "../lib/discoveryRequest";
+import {
+  hiddenDiscoveryPresentation,
+  useBrowsingDiscoveryScope,
+  useLiveDiscoveryScope,
+} from "../lib/useBrowsingDiscoveryScope";
 import { supabase } from "../lib/supabaseClient";
 import type { CombinedDiscoverItem } from "../lib/people/types";
 
@@ -95,9 +107,15 @@ export function useCombinedDiscoverCandidates(options?: {
   limit?: number;
   enabled?: boolean;
   filter?: PeopleListFilter | null;
+  followBrowsing?: boolean;
 }): UseCombinedDiscoverCandidatesResult {
   const limit = options?.limit ?? 20;
   const enabled = options?.enabled === true;
+  const followBrowsing = options?.followBrowsing === true;
+  const followBrowsingRef = useRef(followBrowsing);
+  followBrowsingRef.current = followBrowsing;
+  const browsingScope = useBrowsingDiscoveryScope(followBrowsing);
+  const liveScope = useLiveDiscoveryScope();
   const filterKey = peopleListFilterCacheKey(options?.filter);
   const filterRef = useRef(options?.filter ?? null);
   filterRef.current = options?.filter ?? null;
@@ -107,6 +125,8 @@ export function useCombinedDiscoverCandidates(options?: {
   peopleActiveRef.current = peopleActive;
 
   const [items, setItems] = useState<CombinedDiscoverItem[]>([]);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(false);
   const [isValidating, setIsValidating] = useState(false);
@@ -131,6 +151,49 @@ export function useCombinedDiscoverCandidates(options?: {
   const enabledRef = useRef(enabled);
   enabledRef.current = enabled;
   const softRefreshInFlightRef = useRef(false);
+  /** True after a continuation page has been accepted for this identity. */
+  const continuationAcceptedRef = useRef(false);
+  /** Bumps when a population replace or a continuation commits. */
+  const feedEpochRef = useRef(0);
+  const noGrowthRetriesRef = useRef(0);
+  const continuationPauseRef = useRef(false);
+  const identityPartsRef = useRef<DiscoverIdentityParts | null>(null);
+  const resetContinuation = () => {
+    continuationAcceptedRef.current = false;
+    continuationPauseRef.current = false;
+    noGrowthRetriesRef.current = 0;
+    feedEpochRef.current += 1;
+  };
+  const [paintedScope, setPaintedScope] = useState(browsingScope);
+  const hiddenRows = hiddenDiscoveryPresentation({
+    follow: followBrowsing,
+    liveScope,
+    heldScope: browsingScope,
+    hasPaintedRows: items.length > 0,
+  });
+  if (hiddenRows.dropPaintedRows) {
+    loadedIdentityRef.current = null;
+    hasLoadedRef.current = false;
+    resetContinuation();
+    setItems([]);
+    setHasMore(false);
+    setNextCursor(null);
+    setHasLoaded(false);
+    setLoading(false);
+    setError(null);
+  }
+  if (followBrowsing && paintedScope !== browsingScope) {
+    setPaintedScope(browsingScope);
+    loadedIdentityRef.current = null;
+    hasLoadedRef.current = false;
+    resetContinuation();
+    setItems([]);
+    setHasMore(false);
+    setNextCursor(null);
+    setHasLoaded(false);
+    setLoading(true);
+    setError(null);
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -164,6 +227,10 @@ export function useCombinedDiscoverCandidates(options?: {
       generation: number;
       reason: "cold" | "soft_revalidate" | "filter" | "hard_refresh" | "load_more";
       attemptId?: string;
+      /** Identity this response is allowed to mark as loaded. */
+      acceptIdentity?: string;
+      /** Explicit refresh or a new identity. Same-identity revalidation reconciles. */
+      forceReplace?: boolean;
     }) => {
       if (!enabledRef.current) return;
       const uid = userIdRef.current;
@@ -171,8 +238,11 @@ export function useCombinedDiscoverCandidates(options?: {
       if (opts.advanceWindow && peopleActiveRef.current) {
         windowRef.current = nextDiscoverWindow(windowRef.current);
       }
+      const epochAtStart = feedEpochRef.current;
       const owns = () =>
-        listGenerationRef.current === opts.generation && enabledRef.current;
+        listGenerationRef.current === opts.generation &&
+        enabledRef.current &&
+        feedEpochRef.current === epochAtStart;
 
       const attemptId =
         opts.attemptId ||
@@ -223,32 +293,96 @@ export function useCombinedDiscoverCandidates(options?: {
             hasMore: page.has_more,
             ok: true,
           });
-          noteDiscoverLoadCandidatesAccepted({
-            attemptId,
-            generation: opts.generation,
-            candidateCount: page.candidates.length,
-            source:
-              opts.reason === "hard_refresh"
-                ? "hard_refresh"
-                : opts.reason === "load_more"
-                  ? "load_more"
-                  : "rpc",
-          });
         }
 
         setError(null);
-        setHasMore(page.has_more);
-        setNextCursor(page.next_cursor);
-        setItems((prev) =>
-          opts.replace
-            ? uniqueCombinedDiscoverItems(page.candidates)
-            : appendCombinedDiscoverItems(prev, page.candidates)
-        );
-        setHasLoaded(true);
         if (opts.replace) {
-          loadedIdentityRef.current = `${uid}|${peopleListFilterCacheKey(filterRef.current)}`;
+          if (!owns()) {
+            noteDiscoverLoadCandidatesDiscarded({
+              attemptId,
+              generation: opts.generation,
+              reason: "superseded_continuation",
+            });
+            return;
+          }
+          const plan = planCombinedDiscoverPageZero({
+            current: itemsRef.current,
+            incoming: page.candidates,
+            continued: continuationAcceptedRef.current,
+            forceReplace: opts.forceReplace === true,
+            headLimit: limit,
+          });
+          if (plan.action === "keep") {
+            noteDiscoverLoadCandidatesDiscarded({
+              attemptId,
+              generation: opts.generation,
+              reason: "superseded_continuation",
+            });
+            if (opts.acceptIdentity) loadedIdentityRef.current = opts.acceptIdentity;
+            setHasLoaded(true);
+            return;
+          }
+          itemsRef.current = plan.items;
+          setItems(plan.items);
+          if (plan.action === "replace") {
+            setHasMore(page.has_more);
+            setNextCursor(page.next_cursor);
+            continuationAcceptedRef.current = false;
+            noGrowthRetriesRef.current = 0;
+            continuationPauseRef.current = false;
+            feedEpochRef.current += 1;
+          }
+          noteDiscoverLoadCandidatesAccepted({
+            attemptId,
+            generation: opts.generation,
+            candidateCount: plan.items.length,
+            source:
+              opts.reason === "hard_refresh"
+                ? "hard_refresh"
+                : fromCache
+                  ? "cache"
+                  : "rpc",
+            softTailPreserved: plan.action === "refresh_head",
+          });
+          if (opts.acceptIdentity) loadedIdentityRef.current = opts.acceptIdentity;
+        } else {
+          if (!owns()) {
+            noteDiscoverLoadCandidatesDiscarded({
+              attemptId,
+              generation: opts.generation,
+              reason: "superseded_continuation",
+            });
+            return;
+          }
+          const previous = itemsRef.current;
+          const previousCursor = nextCursorRef.current;
+          const nextItems = appendCombinedDiscoverItems(previous, page.candidates);
+          const growth = nextCombinedDiscoverContinuation({
+            previousCount: previous.length,
+            nextCount: nextItems.length,
+            hasMore: page.has_more,
+            retries: noGrowthRetriesRef.current,
+          });
+          noGrowthRetriesRef.current = growth.retries;
+          continuationPauseRef.current = growth.pause;
+          itemsRef.current = nextItems;
+          setItems(nextItems);
+          setHasMore(page.has_more);
+          setNextCursor(page.next_cursor);
+          if (nextItems.length > previous.length || page.next_cursor !== previousCursor) {
+            continuationAcceptedRef.current = true;
+          }
+          feedEpochRef.current += 1;
+          noteDiscoverLoadCandidatesAccepted({
+            attemptId,
+            generation: opts.generation,
+            candidateCount: nextItems.length,
+            source: "load_more",
+          });
         }
+        setHasLoaded(true);
       } catch (err) {
+        if (err instanceof Error && err.message === "discovery-superseded") return;
         if (!owns()) {
           noteDiscoverLoadCandidatesDiscarded({
             attemptId,
@@ -265,10 +399,15 @@ export function useCombinedDiscoverCandidates(options?: {
           ok: false,
         });
         setError(toError(err));
-        if (opts.replace) {
+        if (
+          opts.replace &&
+          combinedDiscoverReplaceFailure(itemsRef.current.length) === "clear_unloaded"
+        ) {
+          itemsRef.current = [];
           setItems([]);
           setHasMore(false);
           setNextCursor(null);
+          continuationAcceptedRef.current = false;
         }
       }
     },
@@ -287,14 +426,17 @@ export function useCombinedDiscoverCandidates(options?: {
         advanceWindow: false,
         generation,
         reason: "soft_revalidate",
+        forceReplace: false,
+        acceptIdentity: `${userId}|${peopleListFilterCacheKey(filterRef.current)}${browsingScope}`,
       });
     } finally {
       if (listGenerationRef.current === generation) setIsValidating(false);
     }
-  }, [enabled, userId, fetchPage]);
+  }, [enabled, userId, browsingScope, fetchPage]);
 
   const hardRefresh = useCallback(async () => {
     if (!enabled || !userId) return;
+    resetContinuation();
     listGenerationRef.current += 1;
     const generation = listGenerationRef.current;
     noteDiscoverLoadAttemptStart({
@@ -319,16 +461,19 @@ export function useCombinedDiscoverCandidates(options?: {
         advanceWindow: true,
         generation,
         reason: "hard_refresh",
+        forceReplace: true,
+        acceptIdentity: `${userId}|${peopleListFilterCacheKey(filterRef.current)}${browsingScope}`,
       });
     } finally {
       if (listGenerationRef.current === generation) setLoading(false);
     }
-  }, [enabled, userId, fetchPage]);
+  }, [enabled, userId, browsingScope, fetchPage]);
 
   const loadMore = useCallback(async () => {
     if (!enabled || !userId) return;
     if (!peopleActiveRef.current) return;
     if (!hasMoreRef.current || !nextCursorRef.current) return;
+    if (continuationPauseRef.current) return;
     if (loadMoreInFlightRef.current) return;
     loadMoreInFlightRef.current = true;
     const generation = listGenerationRef.current;
@@ -344,7 +489,7 @@ export function useCombinedDiscoverCandidates(options?: {
     } finally {
       loadMoreInFlightRef.current = false;
     }
-  }, [enabled, userId, fetchPage]);
+  }, [enabled, userId, browsingScope, fetchPage]);
 
   const patchPlanStatus = useCallback(
     (opportunityId: string, status: "pending" | null) => {
@@ -374,6 +519,9 @@ export function useCombinedDiscoverCandidates(options?: {
     if (!enabled || userId == null) return;
     if (userId === null) {
       loadedIdentityRef.current = null;
+      identityPartsRef.current = null;
+      itemsRef.current = [];
+      resetContinuation();
       invalidateCombinedDiscoverDeck();
       setItems([]);
       setHasMore(false);
@@ -383,9 +531,10 @@ export function useCombinedDiscoverCandidates(options?: {
       setError(null);
       return;
     }
-    const identity = `${userId}|${filterKey}`;
-    if (!peopleActive) {
-      if (loadedIdentityRef.current !== identity || !hasLoadedRef.current) {
+    const discoveryScope = browsingScope;
+    const identity = `${userId}|${filterKey}${discoveryScope}`;
+    if (!peopleActive || !followBrowsingRef.current) {
+      if (!peopleActive && (loadedIdentityRef.current !== identity || !hasLoadedRef.current)) {
         noteDiscoverLoadCandidatesDiscarded({
           generation: listGenerationRef.current,
           reason: "people_inactive",
@@ -400,9 +549,13 @@ export function useCombinedDiscoverCandidates(options?: {
       listGenerationRef.current === generation &&
       enabledRef.current;
 
+    const deckFilterKey = combinedDiscoverDeckFilterKey(
+      filterKey,
+      discoveryRequestScope()
+    );
     if (loadedIdentityRef.current === identity && hasLoadedRef.current) {
       const rankingKey = combinedDiscoverRankingCacheKey(windowRef.current);
-      if (!isCombinedDiscoverDeckSoftStale(userId, filterKey, rankingKey)) return;
+      if (!isCombinedDiscoverDeckSoftStale(userId, deckFilterKey, rankingKey)) return;
       if (softRefreshInFlightRef.current) return;
       const generation = listGenerationRef.current;
       let cancelled = false;
@@ -427,6 +580,8 @@ export function useCombinedDiscoverCandidates(options?: {
             advanceWindow: false,
             generation,
             reason: "soft_revalidate",
+            forceReplace: false,
+            acceptIdentity: identity,
           }).finally(() => {
             softRefreshInFlightRef.current = false;
             if (listGenerationRef.current === generation) setIsValidating(false);
@@ -442,13 +597,25 @@ export function useCombinedDiscoverCandidates(options?: {
       };
     }
 
+    const nextParts = { userId, filterKey, scope: discoveryScope };
+    const previousScope = identityPartsRef.current?.scope ?? null;
+    const bumpReason = classifyDiscoverIdentityBump(
+      identityPartsRef.current,
+      nextParts
+    );
+    identityPartsRef.current = nextParts;
+    resetContinuation();
     listGenerationRef.current += 1;
     const generation = listGenerationRef.current;
     noteDiscoverLoadGenerationBump({
       attemptId: "",
       generation,
-      reason: "filter",
+      reason: bumpReason,
     });
+    itemsRef.current = [];
+    setItems([]);
+    setHasMore(false);
+    setNextCursor(null);
     setLoading(true);
     setError(null);
     let cancelled = false;
@@ -467,15 +634,17 @@ export function useCombinedDiscoverCandidates(options?: {
         void fetchPage({
           cursor: null,
           replace: true,
-          force: false,
+          force: discoverScopeChangeBypassesCache(previousScope, discoveryScope),
           advanceWindow: false,
           generation,
           reason: "cold",
+          forceReplace: true,
+          acceptIdentity: identity,
         })
           .then(() => {
             if (!stillCurrent(generation, () => cancelled)) return;
             const rankingKey = combinedDiscoverRankingCacheKey(windowRef.current);
-            if (!isCombinedDiscoverDeckSoftStale(userId, filterKey, rankingKey)) return;
+            if (!isCombinedDiscoverDeckSoftStale(userId, deckFilterKey, rankingKey)) return;
             if (softRefreshInFlightRef.current) return;
             softRefreshInFlightRef.current = true;
             setIsValidating(true);
@@ -486,6 +655,8 @@ export function useCombinedDiscoverCandidates(options?: {
               advanceWindow: false,
               generation,
               reason: "soft_revalidate",
+              forceReplace: false,
+              acceptIdentity: identity,
             }).finally(() => {
               softRefreshInFlightRef.current = false;
               if (listGenerationRef.current === generation) setIsValidating(false);
@@ -506,7 +677,7 @@ export function useCombinedDiscoverCandidates(options?: {
         setLoading(false);
       }
     };
-  }, [enabled, userId, filterKey, fetchPage, peopleActive]);
+  }, [enabled, userId, filterKey, fetchPage, peopleActive, followBrowsing, browsingScope]);
 
   return {
     items,

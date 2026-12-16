@@ -336,7 +336,8 @@ export function noteDiscoverLoadCandidatesDiscarded(input: {
     | "user_changed"
     | "window_changed"
     | "people_inactive"
-    | "disabled";
+    | "disabled"
+    | "superseded_continuation";
   surface?: DiscoverLoadPresentSurface;
 }): void {
   if (!isDiscoverLoadPresentDebugEnabled()) return;
@@ -507,7 +508,7 @@ export function noteDiscoverLoadTabVisibility(input: {
 export function noteDiscoverLoadGenerationBump(input: {
   attemptId?: string;
   generation: number;
-  reason: "filter" | "hard_refresh" | "account" | "other";
+  reason: "filter" | "hard_refresh" | "account" | "scope" | "initial" | "other";
   surface?: DiscoverLoadPresentSurface;
 }): void {
   if (!isDiscoverLoadPresentDebugEnabled()) return;
