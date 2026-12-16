@@ -10,6 +10,14 @@ export type PairUpProfileUpdateDisposition =
   | "defer"
   | "ignore";
 
+/**
+ * The standalone Discover pair-up list is on screen for Events and Plans.
+ * Combined and Today paint other bodies, so this deck must not fetch for them.
+ */
+export function discoverPairUpDeckOwnsPresentation(feed: string): boolean {
+  return feed === "events" || feed === "plans";
+}
+
 /** The deck is the surface that should apply a profile update now. */
 export function pairUpSurfaceActive(opts: {
   peopleActive: boolean;

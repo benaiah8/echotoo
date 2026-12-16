@@ -17,6 +17,8 @@ import {
 } from "../../lib/people/openPlanRequestNoteComposerBackGuard";
 import { syncAppSafeAreaBottom } from "../../lib/appSafeAreaBottom";
 import { PAIR_UP_DECK_KIND_DISCOVER } from "../../lib/pairUpCache";
+import { discoverPairUpDeckOwnsPresentation } from "../../lib/people/pairUpProfileRefresh";
+import type { DiscoverVisibleFeed } from "../../lib/people/peopleDiscoverToday";
 import { useCombinedDiscoverCandidates } from "../../hooks/useCombinedDiscoverCandidates";
 import { useOpenPlanCandidates } from "../../hooks/useOpenPlanCandidates";
 import { useGroupUpCandidates } from "../../hooks/useGroupUpCandidates";
@@ -65,6 +67,12 @@ function PeoplePage() {
   const [discoverOpened, setDiscoverOpened] = useState(
     () => !PEOPLE_COMBINED_DISCOVER_RPC_ENABLED
   );
+  /** Combined is the cold Discover body. The overlay reports the painted feed. */
+  const [discoverPaintedFeed, setDiscoverPaintedFeed] =
+    useState<DiscoverVisibleFeed>("combined");
+  const onDiscoverPaintedFeed = useCallback((feed: DiscoverVisibleFeed) => {
+    setDiscoverPaintedFeed((prev) => (prev === feed ? prev : feed));
+  }, []);
   const [openPlansOpened, setOpenPlansOpened] = useState(false);
   const [groupUpsOpened, setGroupUpsOpened] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -146,6 +154,11 @@ function PeoplePage() {
     kind: PAIR_UP_DECK_KIND_DISCOVER,
     enabled: discoverOpened,
     filter: appliedFilters.discover,
+    presentationActive:
+      isPeopleVisible &&
+      listTarget.mode === "p2p" &&
+      listTarget.scope === "discover" &&
+      discoverPairUpDeckOwnsPresentation(discoverPaintedFeed),
   });
   const combinedDiscover = useCombinedDiscoverCandidates({
     enabled: PEOPLE_COMBINED_DISCOVER_RPC_ENABLED,
@@ -229,6 +242,7 @@ function PeoplePage() {
           openPlans={openPlansOpened ? openPlans : null}
           groupUps={groupUpsOpened ? groupUps : null}
           onRequestDiscoverMount={onRequestDiscoverMount}
+          onDiscoverPaintedFeed={onDiscoverPaintedFeed}
           onRequestOpenPlansMount={onRequestOpenPlansMount}
           onRequestGroupUpsMount={onRequestGroupUpsMount}
           onClose={closePeople}

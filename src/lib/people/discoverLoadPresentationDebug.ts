@@ -604,6 +604,8 @@ export function noteDiscoverStagedComplete(input: {
     acceptedCount: input.acceptedCount,
     presentedCount: input.presentedCount,
     surface: surface ?? null,
+    // Same turn as setPresentedRows. Consumers read the batched render, not this note.
+    signal: "batched_with_row_update",
   });
 }
 

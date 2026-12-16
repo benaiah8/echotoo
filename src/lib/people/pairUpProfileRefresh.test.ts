@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  discoverPairUpDeckOwnsPresentation,
   pairUpActivationShouldForceProfileRefresh,
   pairUpProfileUpdateDisposition,
   pairUpSurfaceActive,
@@ -71,6 +72,15 @@ describe("pairUp profile update ownership", () => {
         surfaceActive: true,
       })
     ).toBe("ignore");
+  });
+
+  it("treats only the standalone Events and Plans lists as this deck", () => {
+    expect(discoverPairUpDeckOwnsPresentation("events")).toBe(true);
+    expect(discoverPairUpDeckOwnsPresentation("plans")).toBe(true);
+    expect(discoverPairUpDeckOwnsPresentation("combined")).toBe(false);
+    expect(discoverPairUpDeckOwnsPresentation("today-events")).toBe(false);
+    expect(discoverPairUpDeckOwnsPresentation("today-both")).toBe(false);
+    expect(discoverPairUpDeckOwnsPresentation("today-plans")).toBe(false);
   });
 
   it("resets local state when own discover is disabled, without a fetch", () => {

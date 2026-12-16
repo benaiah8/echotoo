@@ -602,6 +602,7 @@ export default function MatchDeckOverlay({
   openPlans,
   groupUps,
   onRequestDiscoverMount,
+  onDiscoverPaintedFeed,
   onRequestOpenPlansMount,
   onRequestGroupUpsMount,
   onClose,
@@ -627,6 +628,8 @@ export default function MatchDeckOverlay({
   /** Null until Group Up has been opened at least once this mount. */
   groupUps: UseGroupUpCandidatesResult | null;
   onRequestDiscoverMount: () => void;
+  /** Painted Discover body. Combined and Today do not own the Events deck. */
+  onDiscoverPaintedFeed?: (feed: DiscoverVisibleFeed) => void;
   onRequestOpenPlansMount: () => void;
   onRequestGroupUpsMount: () => void;
   searchQuery?: string;
@@ -1319,6 +1322,9 @@ export default function MatchDeckOverlay({
   const todaySegmentActiveRef = useRef(false);
   const discoverFeedRef = useRef(discoverFeed);
   discoverFeedRef.current = discoverFeed;
+  useEffect(() => {
+    onDiscoverPaintedFeed?.(discoverFeed);
+  }, [discoverFeed, onDiscoverPaintedFeed]);
   todaySegmentActiveRef.current =
     mode === "p2p" &&
     (activeScope === "discover" || activeScope === "open_plans") &&

@@ -312,11 +312,19 @@ export function usePairUpCandidates(options?: {
    */
   enabled?: boolean;
   filter?: PeopleListFilter | null;
+  /**
+   * When false, this deck is mounted but another Discover body owns the screen.
+   * Defaults true so My Plans and callers that omit it keep their current fetch.
+   */
+  presentationActive?: boolean;
 }): UsePairUpCandidatesResult {
   const sourcePostId = options?.sourcePostId ?? null;
   const limit = options?.limit ?? 20;
   const kind = options?.kind ?? PAIR_UP_DECK_KIND_MY_PLANS;
   const enabled = options?.enabled !== false;
+  const presentationActive = options?.presentationActive !== false;
+  const presentationActiveRef = useRef(presentationActive);
+  presentationActiveRef.current = presentationActive;
   const filter = options?.filter ?? null;
   const filterKey = peopleListFilterCacheKey(filter);
   const filterRef = useRef(filter);
@@ -988,6 +996,7 @@ export function usePairUpCandidates(options?: {
     if (userId === undefined) return;
     if (!userId) return;
     if (!peopleActive) return;
+    if (isDiscover && !presentationActiveRef.current) return;
 
     if (isDiscover && isOwnP2pDiscoverDisabled(userId)) {
       resetDeckLocalState({ hasLoaded: true });
@@ -999,7 +1008,7 @@ export function usePairUpCandidates(options?: {
     const surfaceActive = pairUpSurfaceActive({
       peopleActive: true,
       enabled: true,
-      followBrowsing: true,
+      followBrowsing: presentationActiveRef.current,
     });
 
     if (seenFilterKeyRef.current !== listIdentity) {
@@ -1117,13 +1126,16 @@ export function usePairUpCandidates(options?: {
       cancelDeferred = scheduleAfterPeopleFirstPaint(
         () => {
           if (!peopleActiveRef.current || !enabledRef.current) return;
+          if (isDiscoverRef.current && !presentationActiveRef.current) return;
           if (!userIdRef.current) return;
           fired = true;
           void revalidate(true);
         },
         {
           isStillCurrent: () =>
-            peopleActiveRef.current === true && enabledRef.current === true,
+            peopleActiveRef.current === true &&
+            enabledRef.current === true &&
+            presentationActiveRef.current === true,
         }
       );
       return () => {
@@ -1141,6 +1153,7 @@ export function usePairUpCandidates(options?: {
     userId,
     sourcePostId,
     peopleActive,
+    presentationActive,
     kind,
     isDiscover,
     revalidate,
@@ -1229,7 +1242,7 @@ export function usePairUpCandidates(options?: {
         surfaceActive: pairUpSurfaceActive({
           peopleActive: peopleActiveRef.current,
           enabled: enabledRef.current,
-          followBrowsing: true,
+          followBrowsing: presentationActiveRef.current,
         }),
       });
       if (disposition === "reset") {

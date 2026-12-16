@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { requestManager } from "./requestManager";
 import {
   claimFeedLoadingLease,
   clearFeedLoadingLease,
@@ -26,7 +27,7 @@ describe("ProgressiveFeed pagination deadlock (S2R-C source)", () => {
   const home = read("pages/HomePage.tsx");
   const section = read("sections/home/HomePostsSection.tsx");
   const recovery = read("lib/homeFeedRecovery.ts");
-  const requestManager = read("lib/requestManager.ts");
+  const requestManagerSource = read("lib/requestManager.ts");
 
   it("1. soft refresh supersedes active load-more lease before bumping generation", () => {
     expect(feed).toContain("clearFeedLoadingLease(loadingLeaseRef.current)");
@@ -115,14 +116,25 @@ describe("ProgressiveFeed pagination deadlock (S2R-C source)", () => {
     expect(feed).toContain("commitHasMore(true)");
   });
 
-  it("7. concurrent requests cannot duplicate an offset", () => {
+  it("7. concurrent requests cannot duplicate an offset", async () => {
     expect(feed).toContain("inFlightOffsetsRef.current.has(dedupeKey)");
     expect(feed).toContain("claimInFlightOffset");
     expect(feed).toContain("releaseInFlightOffsetIfOwner");
-    expect(requestManager).toContain("pendingRequests");
-    expect(requestManager).toContain(
-      "Request already in flight - return the same promise"
-    );
+    expect(requestManagerSource).toContain("pendingRequests");
+    expect(requestManagerSource).toContain("existingPromise");
+    const key = "s2rc-offset-dedupe";
+    let calls = 0;
+    const first = requestManager.execute(key, async () => {
+      calls += 1;
+      return "same";
+    });
+    const second = requestManager.execute(key, async () => {
+      calls += 1;
+      return "other";
+    });
+    expect(second).toBe(first);
+    await expect(first).resolves.toEqual({ data: "same", error: null });
+    expect(calls).toBe(1);
   });
 
   it("8. initial page loads with a generation-scoped lease", () => {

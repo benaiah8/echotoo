@@ -281,7 +281,25 @@ describe("progressiveFeedStagedPresentation", () => {
     expect(mod).not.toContain("DBG_HOME_FEED_STAGED_PRESENT");
   });
 
-  it("13. N3a: staged append applies only when token+visibility+mounted match", () => {
+  it("13. a queued stale chunk does not modify a newer population", () => {
+    const newer = ["n1", "n2"];
+    const applyQueuedChunk = (prev: readonly string[]) => {
+      if (
+        !shouldApplyStagedItemsAppend({
+          sessionToken: 1,
+          activeToken: 2,
+          visible: true,
+          mounted: true,
+        })
+      ) {
+        return prev;
+      }
+      return prev.concat(["stale"]);
+    };
+    expect(applyQueuedChunk(newer)).toBe(newer);
+  });
+
+  it("14. N3a: staged append applies only when token+visibility+mounted match", () => {
     expect(
       shouldApplyStagedItemsAppend({
         sessionToken: 3,
