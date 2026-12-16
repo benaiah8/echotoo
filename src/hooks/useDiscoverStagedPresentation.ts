@@ -48,6 +48,17 @@ export type UseDiscoverStagedPresentationResult<T> = {
 
 type RowWithId = { opportunity_id: string };
 
+function presentedIdsMatch(
+  presented: readonly RowWithId[],
+  immediate: readonly RowWithId[]
+): boolean {
+  if (presented.length !== immediate.length) return false;
+  for (let i = 0; i < presented.length; i += 1) {
+    if (presented[i]!.opportunity_id !== immediate[i]!.opportunity_id) return false;
+  }
+  return true;
+}
+
 /**
  * @param cancelKey Stable key: `${accountId}|${filter}|${scrollReset}` —
  *   changes cancel pending presentation (account / filter / refresh).
@@ -296,7 +307,12 @@ export function useDiscoverStagedPresentation<T extends RowWithId>(opts: {
         presentedRef.current = plan.immediate;
         setPresentedRows(plan.immediate);
       } else if (plan.mode === "keep_prefix") {
-        applyPresentedContentRefresh(presented, accepted);
+        if (presentedIdsMatch(presented, plan.immediate)) {
+          applyPresentedContentRefresh(presented, accepted);
+        } else {
+          presentedRef.current = plan.immediate;
+          setPresentedRows(plan.immediate);
+        }
       }
       activeSignatureRef.current = signature;
       return;
@@ -305,7 +321,12 @@ export function useDiscoverStagedPresentation<T extends RowWithId>(opts: {
     // keep_prefix structural continue (e.g. pagination): refresh presented
     // prefix from latest accepted objects before pumping the tail.
     if (plan.mode === "keep_prefix") {
-      applyPresentedContentRefresh(presented, accepted);
+      if (presentedIdsMatch(presented, plan.immediate)) {
+        applyPresentedContentRefresh(presented, accepted);
+      } else {
+        presentedRef.current = plan.immediate;
+        setPresentedRows(plan.immediate);
+      }
     }
 
     // New generation for this pump chain. Effect cleanup invalidates it

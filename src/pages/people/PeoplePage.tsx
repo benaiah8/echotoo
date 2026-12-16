@@ -207,7 +207,6 @@ function PeoplePage() {
       className={[
         "people-route-surface flex h-full max-h-full w-full flex-col overflow-x-hidden overflow-y-hidden bg-[var(--app-canvas)] text-[var(--text)]",
         "[scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden",
-        isPeopleVisible ? "people-route-surface--active" : "",
       ].join(" ")}
       data-people-route-surface
       data-people-route-active={isPeopleVisible ? "true" : "false"}
@@ -243,17 +242,6 @@ function PeoplePage() {
           onPeopleListTargetChange={setListTarget}
         />
       </div>
-      <style>{`
-        @media (prefers-reduced-motion: no-preference) {
-          .people-route-surface--active {
-            animation: peopleRouteEnter 180ms ease-out;
-          }
-          @keyframes peopleRouteEnter {
-            from { opacity: 0.96; }
-            to { opacity: 1; }
-          }
-        }
-      `}</style>
     </div>
   );
 }

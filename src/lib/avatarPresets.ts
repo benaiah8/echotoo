@@ -24,36 +24,16 @@ export function presetIdSortComparator(a: string, b: string): number {
 const owlUrlById: Record<string, string> = (() => {
   const map: Record<string, string> = {};
 
-  const merge = (modules: Record<string, string>) => {
+  const merge = (modules: Record<string, string>, onlyIfMissing = false) => {
     for (const [modulePath, url] of Object.entries(modules)) {
       const id = presetIdFromModulePath(modulePath);
-      if (id && url) {
-        map[id] = url;
-      }
+      if (!id || !url) continue;
+      if (onlyIfMissing && map[id]) continue;
+      map[id] = url;
     }
   };
 
-  merge(
-    import.meta.glob<string>("../assets/avatar-presets/owls/*.png", {
-      eager: true,
-      query: "?url",
-      import: "default",
-    }),
-  );
-  merge(
-    import.meta.glob<string>("../assets/avatar-presets/owls/*.jpg", {
-      eager: true,
-      query: "?url",
-      import: "default",
-    }),
-  );
-  merge(
-    import.meta.glob<string>("../assets/avatar-presets/owls/*.jpeg", {
-      eager: true,
-      query: "?url",
-      import: "default",
-    }),
-  );
+  // Shipped circle file. The original PNG sits beside it and is not imported.
   merge(
     import.meta.glob<string>("../assets/avatar-presets/owls/*.webp", {
       eager: true,
@@ -67,6 +47,7 @@ const owlUrlById: Record<string, string> = (() => {
       query: "?url",
       import: "default",
     }),
+    true,
   );
 
   return map;

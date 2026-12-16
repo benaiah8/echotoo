@@ -8,6 +8,7 @@ import {
   markActivitiesPending,
   clearActivitiesPending,
   hasCachedActivities,
+  isActivitiesPending,
   type CachedActivity,
 } from "../../lib/activitiesCache";
 
@@ -52,7 +53,9 @@ export async function batchFetchActivitiesForPosts(
   if (ids.length === 0) return;
 
   // Only fetch postIds not already in cache
-  const idsNeedingFetch = ids.filter((id) => !hasCachedActivities(id));
+  const idsNeedingFetch = ids.filter(
+    (id) => !hasCachedActivities(id) && !isActivitiesPending(id)
+  );
   if (idsNeedingFetch.length === 0) return;
 
   for (const id of idsNeedingFetch) {

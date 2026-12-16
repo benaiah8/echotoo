@@ -30,6 +30,7 @@ describe("Phase 4B Combined loading efficiency (source)", () => {
     expect(overlay).toContain(
       "Combined RPC owns its feed — do not warm standalone Events pair-up"
     );
+    expect(overlay).toContain("combinedOwnsColdDiscover");
   });
 
   it("2. Combined page-0 cache mirrors pair-up TTL / force / window keys", () => {

@@ -65,7 +65,8 @@ export type CombinedDiscoverPageZeroPlan<T> =
 /**
  * Decide how a first-page response meets an already accepted list.
  * forceReplace is a new identity or an explicit refresh.
- * Otherwise a continued list keeps its cursor and tail.
+ * Any already accepted page, including a first page with no tail yet,
+ * keeps its cursor. A reorder or a new id does not become a new session.
  */
 export function planCombinedDiscoverPageZero<T extends Row>(input: {
   current: readonly T[];
@@ -76,10 +77,7 @@ export function planCombinedDiscoverPageZero<T extends Row>(input: {
   headLimit: number;
 }): CombinedDiscoverPageZeroPlan<T> {
   const incoming = uniqueRows(input.incoming);
-  if (input.forceReplace || !input.continued) {
-    return { action: "replace", items: incoming };
-  }
-  if (input.current.length === 0) {
+  if (input.forceReplace || input.current.length === 0) {
     return { action: "replace", items: incoming };
   }
   const refreshed = reconcileContinuedHead(input.current, incoming, input.headLimit);

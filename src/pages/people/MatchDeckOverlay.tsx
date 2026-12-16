@@ -990,7 +990,9 @@ export default function MatchDeckOverlay({
   // Session restore remounts prior lazy scopes when needed.
   useEffect(() => {
     const scope = restored?.activeScope ?? "discover";
-    if (scope === "discover" || !restored) {
+    const combinedOwnsColdDiscover =
+      !restored && PEOPLE_COMBINED_DISCOVER_RPC_ENABLED;
+    if ((scope === "discover" || !restored) && !combinedOwnsColdDiscover) {
       onRequestDiscoverMount();
     }
     if (scope === "open_plans" || restored?.activeScope === "open_plans") {

@@ -84,7 +84,7 @@ export function sliceDiscoverPresentationChunks<T>(
  */
 export function isDiscoverPresentedPrefixOfAccepted<
   T extends { opportunity_id: string },
->(presented: T[], accepted: T[]): boolean {
+>(presented: readonly T[], accepted: readonly T[]): boolean {
   if (presented.length === 0) return true;
   if (presented.length > accepted.length) return false;
   for (let i = 0; i < presented.length; i += 1) {
@@ -96,9 +96,37 @@ export function isDiscoverPresentedPrefixOfAccepted<
 }
 
 /**
+ * Presented rows that are still eligible, in their current visual order,
+ * when that order is still a prefix of the accepted list.
+ * A deleted id drops out. A reorder is not a prefix and returns [].
+ */
+function stablePresentedPrefix<T extends { opportunity_id: string }>(
+  presented: readonly T[],
+  accepted: readonly T[]
+): T[] {
+  if (presented.length === 0 || accepted.length === 0) return [];
+  const acceptedById = new Map<string, T>();
+  for (const row of accepted) {
+    if (!acceptedById.has(row.opportunity_id)) {
+      acceptedById.set(row.opportunity_id, row);
+    }
+  }
+  const kept: T[] = [];
+  const seen = new Set<string>();
+  for (const row of presented) {
+    const next = acceptedById.get(row.opportunity_id);
+    if (!next || seen.has(row.opportunity_id)) continue;
+    seen.add(row.opportunity_id);
+    kept.push(next);
+  }
+  if (!isDiscoverPresentedPrefixOfAccepted(kept, accepted)) return [];
+  return kept;
+}
+
+/**
  * Plan the next presentation session from accepted rows vs currently shown.
- * - Stable prefix → keep shown rows; stage only the withheld tail.
- * - Otherwise → full restage from the start (refresh / reorder).
+ * - Stable prefix, including after a deleted id, keeps the rows already shown.
+ * - A reorder or a different population restages from the start.
  */
 export function planDiscoverStagedSession<T extends { opportunity_id: string }>(
   accepted: T[],
@@ -113,15 +141,13 @@ export function planDiscoverStagedSession<T extends { opportunity_id: string }>(
     return { mode: "batch", immediate: [], remaining: [], chunkSizes: [] };
   }
 
-  if (
-    presented.length > 0 &&
-    isDiscoverPresentedPrefixOfAccepted(presented, accepted)
-  ) {
-    const remaining = accepted.slice(presented.length);
+  const stable = stablePresentedPrefix(presented, accepted);
+  if (stable.length > 0) {
+    const remaining = accepted.slice(stable.length);
     if (remaining.length === 0) {
       return {
         mode: "keep_prefix",
-        immediate: presented,
+        immediate: stable,
         remaining: [],
         chunkSizes: [],
       };
@@ -129,7 +155,7 @@ export function planDiscoverStagedSession<T extends { opportunity_id: string }>(
     const sizes = planDiscoverPresentationChunks(remaining.length);
     return {
       mode: "keep_prefix",
-      immediate: presented,
+      immediate: stable,
       remaining,
       chunkSizes: sizes,
     };

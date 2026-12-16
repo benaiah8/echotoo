@@ -48,7 +48,7 @@ describe("combined discover continuation", () => {
     );
   });
 
-  it("replaces a first page that has not continued", () => {
+  it("keeps an accepted first page when revalidation is a different population", () => {
     const plan = planCombinedDiscoverPageZero({
       current: [row("a"), row("b")],
       incoming: [row("c"), row("d")],
@@ -56,8 +56,21 @@ describe("combined discover continuation", () => {
       forceReplace: false,
       headLimit: 20,
     });
-    expect(plan.action).toBe("replace");
-    if (plan.action === "replace") expect(ids(plan.items)).toEqual(["c", "d"]);
+    expect(plan.action).toBe("keep");
+  });
+
+  it("refreshes a first page that is still in order without a continuation tail", () => {
+    const plan = planCombinedDiscoverPageZero({
+      current: [row("a"), row("b"), row("c")],
+      incoming: [row("a"), row("b"), row("c")],
+      continued: false,
+      forceReplace: false,
+      headLimit: 20,
+    });
+    expect(plan.action).toBe("refresh_head");
+    if (plan.action === "refresh_head") {
+      expect(ids(plan.items)).toEqual(["a", "b", "c"]);
+    }
   });
 
   it("keeps a continued tail when the refreshed head is reordered", () => {

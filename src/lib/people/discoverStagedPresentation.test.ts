@@ -128,6 +128,19 @@ describe("discoverStagedPresentation", () => {
     );
   });
 
+  it("6b. a deleted id stays on screen for the rows that remain", () => {
+    const accepted = ["a", "c", "d"].map((id) => ({ opportunity_id: id }));
+    const presented = ["a", "b", "c", "d"].map((id) => ({ opportunity_id: id }));
+    const plan = planDiscoverStagedSession(accepted, presented);
+    expect(plan.mode).toBe("keep_prefix");
+    expect(plan.immediate.map((item) => item.opportunity_id)).toEqual([
+      "a",
+      "c",
+      "d",
+    ]);
+    expect(plan.remaining).toEqual([]);
+  });
+
   it("7. non-prefix accepted forces reset (refresh/reorder)", () => {
     const accepted = rows(10, "n");
     const presented = rows(3, "old");
