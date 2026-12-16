@@ -1151,11 +1151,20 @@ function OwnProfilePage() {
           <div className="relative z-[1] w-full max-w-full min-w-0">
           <div
             className={[
-              "fixed left-0 right-0 top-0 z-40 flex flex-col items-center",
+              // Sticky inside the retained pane, not position:fixed.
+              // The outgoing pane is scaled from its vertical center. A fixed
+              // header keeps the viewport's top edge, so on Android it separates
+              // from the scaled page. Messages chrome is already sticky.
+              "sticky top-0 z-40 flex max-w-none flex-col items-center",
               "transition-transform duration-300",
-              headerHidden ? "-translate-y-[110%]" : "translate-y-0",
+              headerHidden ? "-translate-y-[110%]" : "",
             ].join(" ")}
             style={{
+              marginLeft: "calc(-1 * var(--gutter, 0px))",
+              marginRight: "calc(-1 * var(--gutter, 0px))",
+              width: "calc(100% + 2 * var(--gutter, 0px))",
+              height: "calc(60px + env(safe-area-inset-top, 0px))",
+              marginBottom: "calc(-1 * (60px + env(safe-area-inset-top, 0px)))",
               paddingTop: "calc(8px + env(safe-area-inset-top, 0px))",
             }}
           >
