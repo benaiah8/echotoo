@@ -43,19 +43,42 @@ export function retainedPaneElement(tab: string): HTMLElement | null {
   return el instanceof HTMLElement ? el : null;
 }
 
+function retainedPaneOwnsScroll(pane: HTMLElement): boolean {
+  const overflowY = window.getComputedStyle(pane).overflowY;
+  return overflowY === "auto" || overflowY === "scroll";
+}
+
 /** The retained pane's scrollTop when that pane is the scrolling surface. */
 export function retainedPaneScrollTop(tab: string): number {
   const pane = retainedPaneElement(tab);
-  if (!pane) return typeof window === "undefined" ? 0 : window.scrollY;
-  const overflowY = window.getComputedStyle(pane).overflowY;
-  if (overflowY === "auto" || overflowY === "scroll") return pane.scrollTop;
+  if (!pane || typeof window === "undefined") {
+    return typeof window === "undefined" ? 0 : window.scrollY;
+  }
+  if (retainedPaneOwnsScroll(pane)) return pane.scrollTop;
   return window.scrollY;
 }
 
-export function scrollRetainedPaneToTop(tab: string): void {
+/**
+ * Write the retained pane when it is the scroller.
+ * Window is written only when that pane does not own vertical scroll.
+ */
+export function writeRetainedPaneScrollTop(
+  tab: string,
+  top: number,
+  behavior: ScrollBehavior = "auto"
+): void {
   const pane = retainedPaneElement(tab);
-  if (pane) pane.scrollTo({ top: 0, behavior: "smooth" });
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  const next = Math.max(0, top);
+  if (pane && retainedPaneOwnsScroll(pane)) {
+    if (behavior === "auto") pane.scrollTop = next;
+    else pane.scrollTo({ top: next, behavior });
+    return;
+  }
+  if (typeof window !== "undefined") window.scrollTo({ top: next, behavior });
+}
+
+export function scrollRetainedPaneToTop(tab: string): void {
+  writeRetainedPaneScrollTop(tab, 0, "smooth");
 }
 
 /**
