@@ -19,6 +19,9 @@ import {
   scheduleAfterAnimationFrames,
   shouldApplyStagedItemsAppend,
   shouldUseHomeFeedStagedPresentation,
+  armStagedPresentationFinalEpoch,
+  beginStagedPresentationSettlement,
+  consumeStagedPresentationSettlement,
   sliceItemsIntoPresentationChunks,
   takeStagedCommitsReadyForReactCommit,
 } from "./progressiveFeedStagedPresentation";
@@ -348,5 +351,124 @@ describe("progressiveFeedStagedPresentation", () => {
     expect(opened).toBe(false);
     queue.shift()!(0);
     expect(opened).toBe(true);
+  });
+});
+
+describe("staged presentation settles on the final commit", () => {
+  it("final enqueue arms completion and does not settle", () => {
+    const settlement = beginStagedPresentationSettlement(3);
+    armStagedPresentationFinalEpoch(settlement, 3, 4);
+    expect(settlement.finalEpoch).toBe(4);
+    expect(settlement.settled).toBe(false);
+    expect(
+      consumeStagedPresentationSettlement({
+        settlement,
+        activeToken: 3,
+        presentationEpoch: 3,
+      })
+    ).toBe(false);
+    expect(settlement.settled).toBe(false);
+  });
+
+  it("the matching commit settles once and can publish the committed rows", () => {
+    const settlement = beginStagedPresentationSettlement(3);
+    armStagedPresentationFinalEpoch(settlement, 3, 4);
+    const committed = ["a", "b", "c", "d", "e", "f"];
+    let snapshot: string[] | null = null;
+    let settlements = 0;
+    const finish = (epoch: number) => {
+      const done = consumeStagedPresentationSettlement({
+        settlement,
+        activeToken: 3,
+        presentationEpoch: epoch,
+      });
+      if (!done) return;
+      settlements += 1;
+      snapshot = committed;
+    };
+    finish(4);
+    finish(4);
+    expect(settlements).toBe(1);
+    expect(snapshot).toEqual(committed);
+  });
+
+  it("a superseded token cannot settle the newer session", () => {
+    const newer = beginStagedPresentationSettlement(8);
+    armStagedPresentationFinalEpoch(newer, 8, 2);
+    const stale = beginStagedPresentationSettlement(7);
+    armStagedPresentationFinalEpoch(stale, 7, 2);
+    expect(
+      consumeStagedPresentationSettlement({
+        settlement: stale,
+        activeToken: 8,
+        presentationEpoch: 2,
+      })
+    ).toBe(false);
+    expect(stale.settled).toBe(false);
+    expect(
+      consumeStagedPresentationSettlement({
+        settlement: newer,
+        activeToken: 8,
+        presentationEpoch: 2,
+      })
+    ).toBe(true);
+  });
+
+  it("a cancelled session does not settle and does not stay armed", () => {
+    const settlement = beginStagedPresentationSettlement(1);
+    armStagedPresentationFinalEpoch(settlement, 1, 1);
+    settlement.settled = true;
+    expect(
+      consumeStagedPresentationSettlement({
+        settlement,
+        activeToken: 1,
+        presentationEpoch: 1,
+      })
+    ).toBe(false);
+    expect(
+      consumeStagedPresentationSettlement({
+        settlement: null,
+        activeToken: 2,
+        presentationEpoch: 1,
+      })
+    ).toBe(false);
+  });
+
+  it("an explicit refresh uses a new token and a new epoch", () => {
+    const first = beginStagedPresentationSettlement(1);
+    armStagedPresentationFinalEpoch(first, 1, 1);
+    consumeStagedPresentationSettlement({
+      settlement: first,
+      activeToken: 1,
+      presentationEpoch: 1,
+    });
+    const refresh = beginStagedPresentationSettlement(2);
+    armStagedPresentationFinalEpoch(refresh, 2, 2);
+    expect(
+      consumeStagedPresentationSettlement({
+        settlement: refresh,
+        activeToken: 2,
+        presentationEpoch: 1,
+      })
+    ).toBe(false);
+    expect(
+      consumeStagedPresentationSettlement({
+        settlement: refresh,
+        activeToken: 2,
+        presentationEpoch: 2,
+      })
+    ).toBe(true);
+  });
+
+  it("Home completion is wired to the commit epoch, not the enqueue callback", () => {
+    const feed = readFileSync(
+      join(process.cwd(), "src/components/ProgressiveFeed.tsx"),
+      "utf8"
+    );
+    expect(feed).toContain("armFinalCommit(token)");
+    expect(feed).toContain('signal: "react_commit"');
+    expect(feed).toContain("onPresentationSettled?.(committed)");
+    expect(feed).not.toMatch(/onPresentationSettled\?\.\(\s*\)/);
+    expect(feed).toContain("setCachedItems(committed)");
   });
 });

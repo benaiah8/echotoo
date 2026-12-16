@@ -18,6 +18,11 @@ import {
   subscribePairUpDeckCache,
   type PairUpDeckKind,
 } from "../lib/pairUpCache";
+import {
+  pairUpActivationShouldForceProfileRefresh,
+  pairUpProfileUpdateDisposition,
+  pairUpSurfaceActive,
+} from "../lib/people/pairUpProfileRefresh";
 import { isNativeApp } from "../lib/storage/utils/capacitorDetection";
 import { scheduleAfterPeopleFirstPaint } from "../lib/peopleActivationPaint";
 import { useTabActive } from "../router/PersistentTabContainer.new";
@@ -361,6 +366,8 @@ export function usePairUpCandidates(options?: {
   isDiscoverRef.current = isDiscover;
   const enabledRef = useRef(enabled);
   enabledRef.current = enabled;
+  /** profile:updated while this deck is not the visible surface. */
+  const profileUpdateDirtyRef = useRef(false);
   const candidatesRef = useRef(candidates);
   candidatesRef.current = candidates;
   const hasLoadedRef = useRef(hasLoaded);
@@ -987,6 +994,14 @@ export function usePairUpCandidates(options?: {
       return;
     }
 
+    const deferredProfileUpdate = profileUpdateDirtyRef.current;
+    if (deferredProfileUpdate) profileUpdateDirtyRef.current = false;
+    const surfaceActive = pairUpSurfaceActive({
+      peopleActive: true,
+      enabled: true,
+      followBrowsing: true,
+    });
+
     if (seenFilterKeyRef.current !== listIdentity) {
       const firstFilter = seenFilterKeyRef.current === null;
       seenFilterKeyRef.current = listIdentity;
@@ -1085,19 +1100,25 @@ export function usePairUpCandidates(options?: {
     // N1b: soft-stale refresh is noncritical — paint retained deck first.
     let cancelDeferred: (() => void) | undefined;
     if (
-      isPairUpDeckSoftStale(
-        userId,
-        cacheSourcePostId,
-        0,
-        kind,
-        filterKey,
-        rankingKey
-      )
+      pairUpActivationShouldForceProfileRefresh({
+        deferred: deferredProfileUpdate,
+        surfaceActive,
+        softStale: isPairUpDeckSoftStale(
+          userId,
+          cacheSourcePostId,
+          0,
+          kind,
+          filterKey,
+          rankingKey
+        ),
+      })
     ) {
+      let fired = false;
       cancelDeferred = scheduleAfterPeopleFirstPaint(
         () => {
           if (!peopleActiveRef.current || !enabledRef.current) return;
           if (!userIdRef.current) return;
+          fired = true;
           void revalidate(true);
         },
         {
@@ -1105,6 +1126,12 @@ export function usePairUpCandidates(options?: {
             peopleActiveRef.current === true && enabledRef.current === true,
         }
       );
+      return () => {
+        cancelDeferred?.();
+        if (deferredProfileUpdate && !fired) {
+          profileUpdateDirtyRef.current = true;
+        }
+      };
     }
     return () => {
       cancelDeferred?.();
@@ -1196,13 +1223,28 @@ export function usePairUpCandidates(options?: {
     if (!isDiscover) return;
     const onProfileUpdated = () => {
       const uid = userIdRef.current;
-      if (isOwnP2pDiscoverDisabled(uid)) {
+      const disposition = pairUpProfileUpdateDisposition({
+        hasUser: Boolean(uid),
+        ownDiscoverDisabled: isOwnP2pDiscoverDisabled(uid),
+        surfaceActive: pairUpSurfaceActive({
+          peopleActive: peopleActiveRef.current,
+          enabled: enabledRef.current,
+          followBrowsing: true,
+        }),
+      });
+      if (disposition === "reset") {
+        profileUpdateDirtyRef.current = false;
         resetDeckLocalState({ hasLoaded: true });
         return;
       }
-      if (!peopleActiveRef.current) return;
-      if (!uid) return;
-      void revalidate(true);
+      if (disposition === "defer") {
+        profileUpdateDirtyRef.current = true;
+        return;
+      }
+      if (disposition === "revalidate") {
+        profileUpdateDirtyRef.current = false;
+        void revalidate(true);
+      }
     };
     window.addEventListener("profile:updated", onProfileUpdated);
     return () => {

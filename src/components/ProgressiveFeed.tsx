@@ -134,10 +134,14 @@ import {
   isTabActivationWorkReady,
   planHomeFeedPresentationChunks,
   scheduleAfterAnimationFrames,
+  armStagedPresentationFinalEpoch,
+  beginStagedPresentationSettlement,
+  consumeStagedPresentationSettlement,
   shouldApplyStagedItemsAppend,
   shouldUseHomeFeedStagedPresentation,
   sliceItemsIntoPresentationChunks,
   takeStagedCommitsReadyForReactCommit,
+  type StagedPresentationSettlement,
 } from "../lib/progressiveFeedStagedPresentation";
 import {
   tabTransitionNoteContentVisible,
@@ -709,6 +713,19 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
   const stagedLastCommitLengthRef = useRef(0);
   const stagedPageAcceptedAtRef = useRef(0);
   const stagedSessionBaseLengthRef = useRef(0);
+  /**
+   * Bumped only when the last chunk (or a one-shot page) is scheduled.
+   * The layout effect settles when this epoch commits with the items.
+   */
+  const presentationEpochRef = useRef(0);
+  const [presentationEpoch, setPresentationEpoch] = useState(0);
+  const stagedSettlementRef = useRef<
+    | (StagedPresentationSettlement & {
+        loadGeneration: number;
+        onSettled: (committed: T[]) => void;
+      })
+    | null
+  >(null);
 
   const lastExternalPrependRevisionAppliedRef = useRef(0);
   const lastExternalReplaceRevisionAppliedRef = useRef(0);
@@ -889,6 +906,10 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
       const wasPresenting = stagedPresentingRef.current;
       stagedSessionTokenRef.current += 1;
       stagedPresentingRef.current = false;
+      if (stagedSettlementRef.current) {
+        stagedSettlementRef.current.settled = true;
+      }
+      stagedSettlementRef.current = null;
       for (const id of stagedRafIdsRef.current) {
         cancelAnimationFrame(id);
       }
@@ -986,6 +1007,36 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
   useEffect(() => {
     itemsRef.current = items;
   }, [items]);
+
+  /**
+   * Presentation completion is this commit, not the enqueue that scheduled it.
+   * `items` here is the committed list; the passive itemsRef effect has not run.
+   */
+  useLayoutEffect(() => {
+    const settlement = stagedSettlementRef.current;
+    const committed = consumeStagedPresentationSettlement({
+      settlement,
+      activeToken: stagedSessionTokenRef.current,
+      presentationEpoch,
+    });
+    if (!committed || !settlement) return;
+    stagedPresentingRef.current = false;
+    itemsRef.current = items;
+    if (settlement.loadGeneration !== loadGenerationRef.current) return;
+    if (!mountedRef.current) return;
+    if (import.meta.env.DEV) {
+      echoDebugNote(
+        "presentation_complete",
+        {
+          signal: "react_commit",
+          mountedRows: items.length,
+          staged: true,
+        },
+        logId
+      );
+    }
+    settlement.onSettled(items);
+  }, [items, presentationEpoch, logId]);
 
   // Phase 3A (DEV): page append commit + paint opportunity after batch setItems.
   useLayoutEffect(() => {
@@ -1729,7 +1780,7 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
       attemptId?: string;
       offset?: number;
       releaseLease: () => void;
-      onPresentationSettled?: () => void;
+      onPresentationSettled?: (committedItems: T[]) => void;
     }) => {
       const {
         pageItems,
@@ -1785,6 +1836,16 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
         return true;
       };
 
+      const armFinalCommit = (sessionToken: number) => {
+        const epoch = presentationEpochRef.current + 1;
+        presentationEpochRef.current = epoch;
+        const settlement = stagedSettlementRef.current;
+        if (settlement) {
+          armStagedPresentationFinalEpoch(settlement, sessionToken, epoch);
+        }
+        setPresentationEpoch((current) => (epoch > current ? epoch : current));
+      };
+
       const useStaged = shouldUseHomeFeedStagedPresentation({
         enabled: isHomeFeedStagedPresentationEnabled(),
         errorPresentation,
@@ -1793,6 +1854,7 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
       });
 
       if (!useStaged) {
+        cancelStagedPresentation("batch_page");
         appendChunk(pageItems);
         if (import.meta.env.DEV && pageItems.length > 0) {
           echoDebugNotePageAppendPending(logId, {
@@ -1804,7 +1866,15 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
           });
         }
         releaseLease();
-        onPresentationSettled?.();
+        if (onPresentationSettled) {
+          const token = stagedSessionTokenRef.current;
+          stagedSettlementRef.current = {
+            ...beginStagedPresentationSettlement(token),
+            loadGeneration,
+            onSettled: onPresentationSettled,
+          };
+          armFinalCommit(token);
+        }
         return;
       }
 
@@ -1821,6 +1891,13 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
       stagedSessionBaseLengthRef.current = itemsRef.current.length;
       stagedLastCommitLengthRef.current = itemsRef.current.length;
       stagedPendingCommitsRef.current = [];
+      stagedSettlementRef.current = {
+        ...beginStagedPresentationSettlement(token),
+        loadGeneration,
+        onSettled: (committed) => {
+          onPresentationSettled?.(committed);
+        },
+      };
 
       const noteChunkEnqueued = (
         chunkIndex: number,
@@ -1882,21 +1959,7 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
       releaseLease();
 
       if (chunks.length <= 1) {
-        stagedPresentingRef.current = false;
-        if (import.meta.env.DEV) {
-          echoDebugNote(
-            "presentation_complete",
-            {
-              attemptId,
-              chunks: chunks.length,
-              delivered: pageItems.length,
-              stagedMs: 0,
-              staged: true,
-            },
-            logId
-          );
-        }
-        onPresentationSettled?.();
+        armFinalCommit(token);
         return;
       }
 
@@ -1940,26 +2003,7 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
               enqueuedLengthCursor += chunk.length;
               nextIndex += 1;
               if (nextIndex >= chunks.length) {
-                stagedPresentingRef.current = false;
-                if (import.meta.env.DEV) {
-                  const ended =
-                    typeof performance !== "undefined" &&
-                    typeof performance.now === "function"
-                      ? performance.now()
-                      : Date.now();
-                  echoDebugNote(
-                    "presentation_complete",
-                    {
-                      attemptId,
-                      chunks: chunks.length,
-                      delivered: pageItems.length,
-                      stagedMs: Math.round(ended - startedAt),
-                      staged: true,
-                    },
-                    logId
-                  );
-                }
-                onPresentationSettled?.();
+                armFinalCommit(token);
                 return;
               }
               pump();
@@ -1980,6 +2024,7 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
       applyMountedPrune,
       cancelStagedPresentation,
       commitHasMore,
+      setPresentationEpoch,
       errorPresentation,
       logId,
       maxItems,
@@ -2927,14 +2972,12 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
               });
             }
           },
-          onPresentationSettled: () => {
+          onPresentationSettled: (committed) => {
             scheduleRaf(() => scheduleRaf(tryChain));
-            if (setCachedItems) {
-              scheduleTimeout(() => {
-                if (!mountedRef.current || !isVisibleRef.current) return;
-                setCachedItems(itemsRef.current);
-              }, 0);
-            }
+            if (!setCachedItems) return;
+            if (!mountedRef.current || !isVisibleRef.current) return;
+            if (loadGenerationRef.current !== loadGeneration) return;
+            setCachedItems(committed);
           },
         });
       }
@@ -3394,14 +3437,12 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
                   // Allow remount/retry even if later presentation chunks cancel.
                   initialLoadGuardRef.current = false;
                 },
-                onPresentationSettled: () => {
+                onPresentationSettled: (committed) => {
                   scheduleRaf(() => scheduleRaf(tryChainInitial));
-                  if (setCachedItems) {
-                    scheduleTimeout(() => {
-                      if (!mountedRef.current || !isVisibleRef.current) return;
-                      setCachedItems(itemsRef.current);
-                    }, 0);
-                  }
+                  if (!setCachedItems) return;
+                  if (!mountedRef.current || !isVisibleRef.current) return;
+                  if (loadGenerationRef.current !== loadGeneration) return;
+                  setCachedItems(committed);
                 },
               });
             } else {

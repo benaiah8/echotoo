@@ -299,3 +299,50 @@ export function takeStagedCommitsReadyForReactCommit(
 
   return { ready, nextCommittedLength: committed, remaining };
 }
+
+/**
+ * One accepted page's presentation session.
+ * `finalEpoch` is armed when the last chunk's setState is scheduled.
+ * Completion is a later render whose epoch matches — not that schedule.
+ */
+export type StagedPresentationSettlement = {
+  token: number;
+  finalEpoch: number | null;
+  settled: boolean;
+};
+
+export function beginStagedPresentationSettlement(
+  token: number
+): StagedPresentationSettlement {
+  return { token, finalEpoch: null, settled: false };
+}
+
+/** Record the epoch of the render that will contain the last chunk. */
+export function armStagedPresentationFinalEpoch(
+  settlement: StagedPresentationSettlement,
+  token: number,
+  epoch: number
+): void {
+  if (settlement.settled) return;
+  if (settlement.token !== token) return;
+  settlement.finalEpoch = epoch;
+}
+
+/**
+ * True exactly once, when this render is the active session's final epoch.
+ * A newer token, an earlier epoch, or a second call does not settle.
+ * Null session (cancel / supersede) does not settle and does not stick.
+ */
+export function consumeStagedPresentationSettlement(opts: {
+  settlement: StagedPresentationSettlement | null;
+  activeToken: number;
+  presentationEpoch: number;
+}): boolean {
+  const settlement = opts.settlement;
+  if (!settlement || settlement.settled) return false;
+  if (settlement.token !== opts.activeToken) return false;
+  if (settlement.finalEpoch == null) return false;
+  if (opts.presentationEpoch !== settlement.finalEpoch) return false;
+  settlement.settled = true;
+  return true;
+}
