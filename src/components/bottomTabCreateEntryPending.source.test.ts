@@ -36,6 +36,8 @@ describe("bottomTabCreateEntryPending", () => {
     expect(tab).toContain("isCreateEntryPending");
     expect(tab).toContain("bottom-tab-create-entry-pending");
     expect(tab).toContain("PiPlusBold");
+    expect(tab).toContain("faceActive && createRouteActive");
+    expect(tab).not.toContain("isActive && createRouteActive");
     expect(tab).toContain("PiPlusSquareFill");
     expect(tab).not.toContain("animate-spin");
     expect(tab).not.toMatch(

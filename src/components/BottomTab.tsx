@@ -1311,6 +1311,23 @@ function BottomTab() {
                 "bg-[color-mix(in_oklab,var(--brand)_14%,transparent)] border border-transparent";
               const createActiveFaceClass =
                 "bg-[var(--bottom-tab-create-active-bg)] border border-[var(--bottom-tab-create-active-bg)] shadow-[var(--glass-active-shadow)]";
+              /**
+               * Active Create color and scale belong to the resting face.
+               * During a gesture the shared ink clip carries that foreground,
+               * the same way Home, People, and Messages do.
+               */
+              const createRestingRoute =
+                index === 2 &&
+                (isCreateEntryPending || (faceActive && createRouteActive));
+              const createRestingOverlay =
+                index === 2 && faceActive && !createRestingRoute;
+              const createScaleClass = createRestingRoute
+                ? "scale-[1.07]"
+                : createRestingOverlay
+                  ? "scale-[1.05]"
+                  : index === 2
+                    ? "scale-[0.93]"
+                    : "";
 
               let faceClass: string;
               if (isCreateEntryPending) {
@@ -1494,20 +1511,17 @@ function BottomTab() {
                         <div
                           className={[
                             "relative flex h-full w-full items-center justify-center [&_svg]:h-[28px] [&_svg]:w-[28px] [&_svg]:shrink-0",
-                            index === 2
-                              ? "[&_svg]:origin-center transition-transform duration-200 ease-out"
+                            index === 2 ? "[&_svg]:origin-center" : "",
+                            index === 2 && tabGesture == null
+                              ? "transition-transform duration-200 ease-out"
                               : "",
-                            index === 2 &&
-                            (isCreateEntryPending || (isActive && createRouteActive))
-                              ? "text-[var(--bottom-tab-create-active-fg)] scale-[1.07]"
-                              : index === 2 && isActive
-                                ? "text-[var(--text)] scale-[1.05]"
-                                : index === 2
-                                  ? "text-[var(--text)] scale-[0.93]"
-                                  : "",
-                            index !== 2 &&
-                            isActive &&
-                            tabGesture == null
+                            createScaleClass,
+                            createRestingRoute
+                              ? "text-[var(--bottom-tab-create-active-fg)]"
+                              : index === 2
+                                ? "text-[var(--text)]"
+                                : "",
+                            index !== 2 && faceActive
                               ? "text-[var(--bottom-tab-feed-notif-active-fg)]"
                               : "",
                           ]
@@ -1554,9 +1568,17 @@ function BottomTab() {
                       <div
                         data-tab-glyph-ink=""
                         aria-hidden
-                        className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center [&_svg]:h-[28px] [&_svg]:w-[28px] [&_svg]:shrink-0"
+                        className={[
+                          "pointer-events-none absolute inset-0 z-20 flex items-center justify-center [&_svg]:h-[28px] [&_svg]:w-[28px] [&_svg]:shrink-0 [&_svg]:origin-center",
+                          createScaleClass,
+                        ]
+                          .filter(Boolean)
+                          .join(" ")}
                         style={{
-                          color: "var(--bottom-tab-feed-notif-active-fg)",
+                          color:
+                            index === 2
+                              ? "var(--bottom-tab-create-active-fg)"
+                              : "var(--bottom-tab-feed-notif-active-fg)",
                           clipPath: "inset(0 100% 0 0)",
                         }}
                       >
