@@ -256,6 +256,24 @@ export function tabSwipeEdgeMask(
   return `linear-gradient(${direction}, rgba(0,0,0,1) ${solid.toFixed(1)}px, rgba(0,0,0,0) ${widthPx.toFixed(1)}px)`;
 }
 
+/**
+ * Android WebView flashes black on the first frame this mask is applied to
+ * the outgoing Profile pane. That isolation was physical-device evidence.
+ * Profile on Android keeps translation, opacity, and scale, and skips the
+ * mask. Every other outgoing surface keeps the feather, including Profile
+ * on web and iOS.
+ */
+export function tabSwipeOutgoingEdgeMask(
+  from: string,
+  sign: 1 | -1,
+  featherPx: number,
+  widthPx: number,
+  android: boolean,
+): string {
+  if (android && from === "profile") return "";
+  return tabSwipeEdgeMask(sign, featherPx, widthPx);
+}
+
 export function tabSwipeTranslateX(
   role: "source" | "incoming",
   sign: 1 | -1,

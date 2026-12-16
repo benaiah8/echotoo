@@ -12,6 +12,7 @@ import {
   tabSwipeShouldYieldToScroll,
   tabSwipeEdgeFeatherPx,
   tabSwipeEdgeMask,
+  tabSwipeOutgoingEdgeMask,
   tabSwipeOutgoingOpacity,
   tabSwipeOutgoingOrigin,
   tabSwipeOutgoingScale,
@@ -136,6 +137,10 @@ describe("tab swipe", () => {
     expect(tabSwipeEdgeMask(1, 34, 366)).toContain("rgba(0,0,0,1) 332.0px");
     expect(tabSwipeEdgeMask(-1, 34, 366)).toContain("to left");
     expect(tabSwipeEdgeMask(1, 34, 366)).not.toContain("calc(");
+    expect(tabSwipeOutgoingEdgeMask("profile", -1, 34, 366, true)).toBe("");
+    expect(tabSwipeOutgoingEdgeMask("profile", -1, 34, 366, false)).toContain("to left");
+    expect(tabSwipeOutgoingEdgeMask("messages", 1, 34, 366, true)).toContain("to right");
+    expect(tabSwipeOutgoingEdgeMask("home", -1, 34, 366, true)).toContain("to left");
     expect(tabSwipeOutgoingScale(0)).toBe(1);
     expect(tabSwipeOutgoingScale(0.5)).toBeGreaterThan(0.94);
     expect(tabSwipeOutgoingScale(0.5)).toBeLessThan(0.97);

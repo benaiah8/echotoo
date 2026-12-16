@@ -72,12 +72,13 @@ import CreateFinalizePage from "../pages/CreateFinalizePage";
 import {
   TAB_SWIPE_SETTLE_MS,
   tabSwipeEdgeFeatherPx,
-  tabSwipeEdgeMask,
+  tabSwipeOutgoingEdgeMask,
   tabSwipeOutgoingOpacity,
   tabSwipeOutgoingOrigin,
   tabSwipeOutgoingScale,
   tabSwipeTranslateX,
 } from "../lib/tabSwipe";
+import { isAndroid } from "../lib/storage/utils/capacitorDetection";
 import {
   attachTabHostPointerListeners,
   createTabHostPointerSession,
@@ -449,7 +450,13 @@ export function PersistentTabContainer({
     const transition = "none";
     const feather = tabSwipeEdgeFeatherPx(next);
     const scale = tabSwipeOutgoingScale(next);
-    const mask = tabSwipeEdgeMask(current.sign, feather, width);
+    const mask = tabSwipeOutgoingEdgeMask(
+      current.from,
+      current.sign,
+      feather,
+      width,
+      isAndroid(),
+    );
     const source = paneRefs.current[current.from];
     const incoming = paneRefs.current[current.to];
     if (source) {
