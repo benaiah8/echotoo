@@ -270,6 +270,11 @@ type EchoDebugApi = {
   bundle: () => EchoFeedDebugBundle;
   /** Bounded automatic stall incident history (newest first). */
   incidents: () => EchoFeedDebugIncident[];
+  /**
+   * One explicit sample of pane geometry and image categories.
+   * Does not include URLs, tokens, or personal identifiers.
+   */
+  baseline: () => Record<string, unknown>;
 };
 
 declare global {
@@ -1384,6 +1389,7 @@ function buildApi(): EchoDebugApi {
     },
     bundle: () => getEchoFeedDebugBundle(),
     incidents: () => getEchoFeedDebugIncidents(),
+    baseline: () => collectEchoPresentationBaseline(),
     help: () =>
       [
         "__echoDebug.feed() — active ProgressiveFeed snapshot",
@@ -1395,6 +1401,7 @@ function buildApi(): EchoDebugApi {
         "__echoDebug.perf() — long tasks / filter overlay timing",
         "__echoDebug.bundle() — sanitized panel snapshot (+ incidents)",
         "__echoDebug.incidents() — automatic stall incident history",
+        "__echoDebug.baseline() — one pane, People, and image-category sample (no URLs)",
         "__echoDebug.clear() — clear event/perf buffers (keeps incidents)",
         `Opt-in longtask buffer: localStorage ${ECHO_FEED_PERF_FLAG}=1`,
         "Visual panel (hidden by default): localStorage DBG_FEED_PANEL=1 then reload",
@@ -1405,6 +1412,82 @@ function buildApi(): EchoDebugApi {
         "Home reload scroll (DEV): localStorage DBG_HOME_RELOAD_SCROLL=1 then reload → __echoDebug.reloadScroll()",
         "Discover load present (DEV): localStorage DBG_DISCOVER_LOAD_PRESENT=1 then reload → __echoDebug.discoverLoad()",
       ].join("\n"),
+  };
+}
+
+function imageHostBucket(src: string): string {
+  if (!src) return "empty";
+  if (src.startsWith("data:")) return "data";
+  if (src.startsWith("blob:") || src.startsWith("capacitor:") || src.startsWith("file:")) {
+    return "local";
+  }
+  try {
+    const url = new URL(src, window.location.href);
+    const host = url.hostname;
+    if (host.includes("googleusercontent") || host.includes("ggpht")) return "google";
+    if (host.includes("supabase")) return "storage";
+    if (host.includes("cloudinary")) return "cloudinary";
+    if (host.includes("b-cdn.net")) return "media-cdn";
+    if (host === window.location.hostname) return "app-origin";
+    return "other";
+  } catch {
+    return "unparsed";
+  }
+}
+
+function paneMetrics(el: HTMLElement | null): Record<string, number | null> {
+  if (!el) {
+    return { scrollTop: null, clientHeight: null, scrollHeight: null, remaining: null };
+  }
+  return {
+    scrollTop: Math.round(el.scrollTop),
+    clientHeight: el.clientHeight,
+    scrollHeight: el.scrollHeight,
+    remaining: Math.round(el.scrollHeight - el.scrollTop - el.clientHeight),
+  };
+}
+
+/**
+ * One-shot presentation sample. Called only from __echoDebug.baseline().
+ * Host categories stay. Image URLs do not.
+ */
+export function collectEchoPresentationBaseline(): Record<string, unknown> {
+  const home = document.querySelector('[data-tab="home"]');
+  const homeEl = home instanceof HTMLElement ? home : null;
+  const sentinel = homeEl?.querySelector('[data-pf-sentinel="1"]');
+  const sentinelEl = sentinel instanceof HTMLElement ? sentinel : null;
+  let sentinelBelowPane: number | null = null;
+  if (homeEl && sentinelEl) {
+    sentinelBelowPane = Math.round(
+      sentinelEl.getBoundingClientRect().top - homeEl.getBoundingClientRect().bottom
+    );
+  }
+  const peoplePane = document.querySelector('[data-tab="people"]');
+  const peopleList = document.querySelector('[data-people-feed-list="true"]');
+  const listEl = peopleList instanceof HTMLElement ? peopleList : null;
+  const counts: Record<string, number> = {};
+  const root = homeEl ?? document.body;
+  for (const img of root.querySelectorAll("img")) {
+    const bucket = imageHostBucket(img.currentSrc || img.getAttribute("src") || "");
+    counts[bucket] = (counts[bucket] ?? 0) + 1;
+  }
+  const activeFlag = document.querySelector("[data-people-route-active]");
+  return {
+    capturedAt: new Date().toISOString(),
+    windowScrollY: Math.round(window.scrollY),
+    home: {
+      ...paneMetrics(homeEl),
+      sentinelBelowPane,
+      display: homeEl ? getComputedStyle(homeEl).display : null,
+    },
+    people: {
+      mounted: peoplePane?.getAttribute("data-tab-mounted") ?? null,
+      display: peoplePane instanceof HTMLElement ? getComputedStyle(peoplePane).display : null,
+      routeActive: activeFlag?.getAttribute("data-people-route-active") ?? null,
+      list: paneMetrics(listEl),
+    },
+    imageHostCounts: counts,
+    note: "feed().bottomDistancePx follows window scroll. Compare it with home.remaining and sentinelBelowPane.",
   };
 }
 

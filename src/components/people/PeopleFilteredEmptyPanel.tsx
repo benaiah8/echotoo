@@ -11,6 +11,25 @@ export type PeopleFilteredEmptyPanelProps = {
 };
 
 /** End of a date-filtered list that already showed rows. Same panel, end copy. */
+/** End of an unfiltered Discover list after a successful exhausted response. */
+export function PeopleDiscoverExhaustedFooter() {
+  return (
+    <div
+      className="flex w-full justify-center px-4 py-6"
+      data-people-discover-exhausted="true"
+    >
+      <div className="w-full max-w-[22rem] text-center text-[var(--text)]">
+        <p className="m-0 text-[16px] font-semibold leading-snug">
+          {peopleUiCopy.discoverExhaustedTitle}
+        </p>
+        <p className="m-0 mt-1.5 text-[14px] leading-snug text-[var(--text)]/75">
+          {peopleUiCopy.discoverExhaustedBody}
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export function PeopleFilteredEndFooter({ onClear }: { onClear: () => void }) {
   return (
     <div data-people-filtered-end="true">

@@ -2,6 +2,33 @@
  * Whether a date-filtered People list may show the end-of-results footer.
  * Presentation only. Callers pass signals they already have.
  */
+/**
+ * Unfiltered People Discover has finished a successful page and the server
+ * reports no further continuation. Failures, closed scope, and incomplete
+ * staging stay on their own surfaces.
+ */
+export function shouldShowPeopleDiscoverExhausted(input: {
+  loaded: boolean;
+  visibleCount: number;
+  hasMore: boolean;
+  pending: boolean;
+  refreshing: boolean;
+  error: boolean;
+  presentationComplete: boolean;
+  closedScope?: boolean;
+}): boolean {
+  if (input.closedScope) return false;
+  return (
+    input.loaded &&
+    input.visibleCount > 0 &&
+    !input.hasMore &&
+    !input.pending &&
+    !input.refreshing &&
+    !input.error &&
+    input.presentationComplete
+  );
+}
+
 export function shouldShowPeopleFilteredEnd(input: {
   dateFilterActive: boolean;
   loaded: boolean;

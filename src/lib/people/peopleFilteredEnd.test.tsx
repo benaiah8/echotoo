@@ -19,6 +19,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import PeopleFeedList from "../../components/people/PeopleFeedList";
 import { PeopleFilteredEndFooter } from "../../components/people/PeopleFilteredEmptyPanel";
 import {
+  shouldShowPeopleDiscoverExhausted,
   shouldShowPeopleFilteredEnd,
   shouldShowTodayFilteredEnd,
   type PeopleFilteredEndSection,
@@ -68,6 +69,27 @@ function mount(node: ReactNode) {
   });
   return host;
 }
+
+describe("shouldShowPeopleDiscoverExhausted", () => {
+  it("shows after a successful nonempty exhausted presentation", () => {
+    expect(
+      shouldShowPeopleDiscoverExhausted({
+        ...ready,
+      })
+    ).toBe(true);
+  });
+
+  it("stays hidden for failure, closed scope, empty, and incomplete staging", () => {
+    expect(shouldShowPeopleDiscoverExhausted({ ...ready, error: true })).toBe(false);
+    expect(shouldShowPeopleDiscoverExhausted({ ...ready, closedScope: true })).toBe(false);
+    expect(shouldShowPeopleDiscoverExhausted({ ...ready, visibleCount: 0 })).toBe(false);
+    expect(
+      shouldShowPeopleDiscoverExhausted({ ...ready, presentationComplete: false })
+    ).toBe(false);
+    expect(shouldShowPeopleDiscoverExhausted({ ...ready, hasMore: true })).toBe(false);
+    expect(shouldShowPeopleDiscoverExhausted({ ...ready, pending: true })).toBe(false);
+  });
+});
 
 describe("shouldShowPeopleFilteredEnd", () => {
   it("shows after a loaded, non-empty, exhausted date filter", () => {

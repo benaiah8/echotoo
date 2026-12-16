@@ -128,6 +128,8 @@ export const peopleUiCopy = {
   filteredClearCta: "Clear filter",
   filteredEndTitle: "You're all caught up",
   filteredEndBody: "No more results for your selected date.",
+  discoverExhaustedTitle: "You're all caught up for now.",
+  discoverExhaustedBody: "Check back later to discover more people.",
   todayExploreOtherDates: "See other dates",
   openPlansImDown: "I'm down",
   openPlansRequested: "Requested",

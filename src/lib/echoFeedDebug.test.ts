@@ -9,6 +9,7 @@ import {
   __echoFeedDebugRegistrantCountForTests,
   __resetEchoFeedDebugForTests,
   __setEchoFeedDebugDevForTests,
+  collectEchoPresentationBaseline,
   computeEchoFeedFooterState,
   echoDebugNote,
   echoDebugNoteFilterGesture,
@@ -395,6 +396,28 @@ describe("echoFeedDebug", () => {
         itemsLength: 10,
       })
     ).toBe("no-growth-retry");
+  });
+});
+
+describe("presentation baseline", () => {
+  it("samples pane geometry and image categories without URLs", () => {
+    document.body.innerHTML = `
+      <div data-tab="home" style="height:100px;overflow:auto">
+        <img src="https://lh3.googleusercontent.com/a/secret-token-value" />
+        <img src="https://example.supabase.co/storage/v1/object/public/media/private-photo.jpg?token=abc" />
+        <div data-pf-sentinel="1"></div>
+      </div>
+      <div data-tab="people" data-tab-mounted="false"></div>
+    `;
+    const sample = collectEchoPresentationBaseline();
+    const encoded = JSON.stringify(sample);
+    expect(encoded).not.toContain("secret-token");
+    expect(encoded).not.toContain("private-photo");
+    expect(encoded).not.toContain("googleusercontent");
+    expect(encoded).not.toContain("http");
+    expect(sample.imageHostCounts).toMatchObject({ google: 1, storage: 1 });
+    expect(sample.home).toMatchObject({ sentinelBelowPane: expect.any(Number) });
+    expect(sample.people).toMatchObject({ mounted: "false" });
   });
 });
 
