@@ -37,6 +37,10 @@ import {
 } from "react-icons/pi";
 import { toast } from "react-hot-toast";
 import { getViewerAuthUserId } from "../../api/services/follows";
+import {
+  getSessionGeneration,
+  sessionStillOwns,
+} from "../../lib/sessionOwnership";
 import { getBatchInvitesByIds } from "../../api/services/invites";
 import { setCachedInviteData } from "../../lib/inviteDataCache";
 import { setCachedInviteStatus } from "../../lib/inviteStatusCache";
@@ -141,8 +145,9 @@ function persistNotificationDisplayCache(
     "none" | "pending" | "following" | "friends"
   >
 ) {
+  const generation = getSessionGeneration();
   void getViewerAuthUserId().then((uid) => {
-    if (!uid) return;
+    if (!uid || !sessionStillOwns(generation)) return;
     writeNotificationDisplayCache(
       uid,
       listViewKey,
@@ -398,6 +403,7 @@ const NotificationList = forwardRef<NotificationListHandle, Props>(
     append = false,
     opts?: LoadNotificationsOptions
   ): Promise<boolean> => {
+    const generation = getSessionGeneration();
     const quiet = opts?.quiet ?? false;
     const forceRefresh = opts?.forceRefresh ?? false;
     const listViewForRequest = opts?.listViewForRequest;
@@ -488,6 +494,8 @@ const NotificationList = forwardRef<NotificationListHandle, Props>(
       data = sortInviteNotificationsByLatestActivity(data);
       }
 
+      if (!sessionStillOwns(generation)) return false;
+
       // Incoming follow actions live on Messages → Requests.
       // Activity history uses the notification payload and does not wait on follow status.
       const statusMap: Record<
@@ -552,6 +560,7 @@ const NotificationList = forwardRef<NotificationListHandle, Props>(
       }
       return true;
     } catch (err: any) {
+      if (!sessionStillOwns(generation)) return false;
       console.error("Failed to load notifications:", err);
       if (!quiet) {
         setError(err.message || "Failed to load notifications");

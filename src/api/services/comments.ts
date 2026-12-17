@@ -12,6 +12,7 @@ import {
 } from "../../types/comment";
 import { getViewerAuthUserId } from "./follows";
 import { assertPlainTextAllowedForUgc } from "../../lib/ugcTextPolicy";
+import { getSessionSnapshot } from "../../lib/sessionOwnership";
 
 // Cache configuration
 const COMMENTS_CACHE_KEY = "comments_cache";
@@ -21,6 +22,7 @@ interface CachedComments {
   [postId: string]: {
     data: CommentWithDetails[];
     timestamp: number;
+    viewerId: string | null;
   };
 }
 
@@ -34,6 +36,7 @@ const getCachedComments = (postId: string): CommentWithDetails[] | null => {
     const postCache = parsed[postId];
 
     if (!postCache) return null;
+    if (postCache.viewerId !== getSessionSnapshot().userId) return null;
 
     // Check if cache is still valid
     if (Date.now() - postCache.timestamp > CACHE_DURATION) {
@@ -57,6 +60,7 @@ const setCachedComments = (
     parsed[postId] = {
       data: comments,
       timestamp: Date.now(),
+      viewerId: getSessionSnapshot().userId,
     };
 
     localStorage.setItem(COMMENTS_CACHE_KEY, JSON.stringify(parsed));

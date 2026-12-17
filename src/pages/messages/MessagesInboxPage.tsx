@@ -40,6 +40,10 @@ import {
 } from "../../lib/messages/dismissConversationNav";
 import { getLatestEligibleActivityCreatedAt } from "../../api/services/notifications";
 import { getViewerAuthUserId } from "../../api/services/follows";
+import {
+  getSessionGeneration,
+  sessionStillOwns,
+} from "../../lib/sessionOwnership";
 import { getErrorMessage } from "../../lib/errorHandling";
 import {
   getLastActivitiesVisitedAt,
@@ -619,7 +623,15 @@ function MessagesInboxPage() {
       if (!silent && showLoaderIfEmpty && rowsRef.current.length === 0) {
         setLoading(true);
       }
+      const generation = getSessionGeneration();
       const { data, error: rpcError } = await listMyConversations();
+      if (
+        !sessionStillOwns(generation) ||
+        viewerUserIdRef.current !== viewerId
+      ) {
+        if (!silent) setLoading(false);
+        return false;
+      }
       if (rpcError || !data) {
         if (rowsRef.current.length === 0) {
           setError(rpcLikeMessage(rpcError, "Could not load messages."));

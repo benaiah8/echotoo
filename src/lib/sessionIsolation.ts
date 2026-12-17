@@ -26,6 +26,7 @@ import { clearDmPrivateImageCache } from "./dmImage/privateImageCache";
 import { clearDmConversationParticipantsCache } from "./dmConversationParticipantsCache";
 import { clearGroupConversationIdentityCache } from "./groupConversationIdentityCache";
 import { clearListMyConversationsInflight } from "../api/services/messaging";
+import { clearAllCommentsClientCache } from "../api/services/comments";
 import { requestManager } from "./requestManager";
 import { clearViewerIdentityBinding } from "./viewerIdentity";
 
@@ -50,6 +51,7 @@ export function runPreviousAccountCleanup(): void {
   clearDmConversationParticipantsCache();
   clearGroupConversationIdentityCache();
   clearListMyConversationsInflight();
+  clearAllCommentsClientCache();
 
   try {
     const profileId = localStorage.getItem("my_profile_id");

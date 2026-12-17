@@ -10,6 +10,10 @@ import {
 import Comment from "./Comment";
 import FloatingCommentInput from "./FloatingCommentInput";
 import { getViewerAuthUserId } from "../../api/services/follows";
+import {
+  getSessionGeneration,
+  sessionStillOwns,
+} from "../../lib/sessionOwnership";
 import { useCommentThreadRealtime } from "../../hooks/useCommentThreadRealtime";
 import {
   scheduleStagedModalReplyTargetScroll,
@@ -278,9 +282,11 @@ export default function CommentList({
           setLoading(true);
           setError(null);
         }
+        const generation = getSessionGeneration();
         const commentsData = await getCommentsForPost(postId, {
           bypassCache: opts?.bypassCache,
         });
+        if (!sessionStillOwns(generation)) return;
 
         if (opts?.silent) {
           recentOptimisticRef.current = recentOptimisticRef.current.filter(

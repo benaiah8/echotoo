@@ -56,6 +56,10 @@ import {
 import type { InviteThreadParticipant } from "../../api/services/inviteThreads";
 import ConfirmDialog from "../../components/ui/ConfirmDialog";
 import { navigateToPostDetailInApp } from "../../lib/navigateToPostDetailInApp";
+import {
+  getSessionGeneration,
+  sessionStillOwns,
+} from "../../lib/sessionOwnership";
 import { sharedPostInboxPreview } from "../../lib/messages/sharedPostInboxPreview";
 import { getMyGroupUpForConversation } from "../../api/services/groupUp";
 import type { GroupUpSourceContext } from "../../lib/people/types";
@@ -2006,8 +2010,13 @@ export default function DirectMessagePage() {
               : null;
           setGroupCreatedBy(createdBy);
 
+          const sessionGeneration = getSessionGeneration();
           const listResult = await listMessages(conversationId);
           if (cancelled) return;
+          if (!sessionStillOwns(sessionGeneration)) {
+            setLoading(false);
+            return;
+          }
 
           if (listResult.error || !listResult.data) {
             // Keep painted cache; do not advance read on failed newest-page fetch.
@@ -2339,8 +2348,12 @@ export default function DirectMessagePage() {
             ? getDirectMessagingAccess(conversationId)
             : null;
 
+        const sessionGeneration = getSessionGeneration();
         const { data, error } = await listMessages(conversationId);
-        if (generation !== focusMergeGenerationRef.current) {
+        if (
+          generation !== focusMergeGenerationRef.current ||
+          !sessionStillOwns(sessionGeneration)
+        ) {
           return;
         }
         // M6.6B: same class of race as Load Older — do not merge newest into
@@ -2565,11 +2578,17 @@ export default function DirectMessagePage() {
         };
       }
 
+      const sessionGeneration = getSessionGeneration();
       const { data, error } = await listMessages(
         requestConversationId,
         20,
         requestCursor
       );
+
+      if (!sessionStillOwns(sessionGeneration)) {
+        pendingScrollRestoreRef.current = null;
+        return;
+      }
 
       // M6.6B: revalidate after await — never merge into an anchored pin window
       // or write a contaminated page into dmMessagesCache.
