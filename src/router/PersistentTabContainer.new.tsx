@@ -72,7 +72,9 @@ import CreateFinalizePage from "../pages/CreateFinalizePage";
 import {
   TAB_SWIPE_SETTLE_MS,
   tabSwipeEdgeFeatherPx,
-  tabSwipeOutgoingEdgeMask,
+  readTabSwipePaintProbe,
+  resolveTabSwipeOutgoingPaint,
+  setTabSwipePaintProbe,
   tabSwipeOutgoingOpacity,
   tabSwipeOutgoingOrigin,
   tabSwipeOutgoingScale,
@@ -449,21 +451,25 @@ export function PersistentTabContainer({
     const width = gestureWidthRef.current || hostRef.current?.clientWidth || window.innerWidth;
     const transition = "none";
     const feather = tabSwipeEdgeFeatherPx(next);
-    const scale = tabSwipeOutgoingScale(next);
-    const mask = tabSwipeOutgoingEdgeMask(
-      current.from,
-      current.sign,
-      feather,
-      width,
-      isAndroid(),
-    );
+    const painted = resolveTabSwipeOutgoingPaint({
+      from: current.from,
+      sign: current.sign,
+      featherPx: feather,
+      widthPx: width,
+      android: isAndroid(),
+      scale: tabSwipeOutgoingScale(next),
+      opacity: tabSwipeOutgoingOpacity(next),
+      probe: readTabSwipePaintProbe(),
+    });
+    const scale = painted.scale;
+    const mask = painted.mask;
     const source = paneRefs.current[current.from];
     const incoming = paneRefs.current[current.to];
     if (source) {
       source.style.transition = transition;
       source.style.transformOrigin = tabSwipeOutgoingOrigin(current.sign);
       source.style.transform = `translate3d(${tabSwipeTranslateX("source", current.sign, next, width)}px, 0, 0) scale(${scale})`;
-      source.style.opacity = String(tabSwipeOutgoingOpacity(next));
+      source.style.opacity = String(painted.opacity);
       source.style.maskImage = mask;
       source.style.setProperty("-webkit-mask-image", mask);
     }
@@ -494,6 +500,18 @@ export function PersistentTabContainer({
     registerTabGesturePainter(applyGesturePaint);
     return () => registerTabGesturePainter(null);
   }, [applyGesturePaint]);
+
+  useEffect(() => {
+    const host = window as Window & {
+      __echoTabPaint?: (next: { mask?: boolean; scale?: boolean; opacity?: boolean } | null) => void;
+    };
+    host.__echoTabPaint = (next) => {
+      setTabSwipePaintProbe(next);
+    };
+    return () => {
+      delete host.__echoTabPaint;
+    };
+  }, []);
 
   useEffect(() => {
     if (!import.meta.env.DEV) return;

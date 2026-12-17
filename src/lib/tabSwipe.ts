@@ -274,6 +274,92 @@ export function tabSwipeOutgoingEdgeMask(
   return tabSwipeEdgeMask(sign, featherPx, widthPx);
 }
 
+/** Opt-in paint isolation. Absent keys keep the shipped gesture. */
+export type TabSwipePaintProbe = {
+  mask?: boolean;
+  scale?: boolean;
+  opacity?: boolean;
+};
+
+export const TAB_SWIPE_PAINT_PROBE_KEY = "DBG_TAB_PAINT";
+
+/**
+ * `mask: false` clears the feather on every outgoing pane.
+ * `mask: true` paints the feather even on Android Profile.
+ * `scale: false` and `opacity: false` keep translation and drop that one effect.
+ */
+export function resolveTabSwipeOutgoingPaint(args: {
+  from: string;
+  sign: 1 | -1;
+  featherPx: number;
+  widthPx: number;
+  android: boolean;
+  scale: number;
+  opacity: number;
+  probe?: TabSwipePaintProbe | null;
+}): { mask: string; scale: number; opacity: number } {
+  const probe = args.probe;
+  const mask =
+    probe?.mask === false
+      ? ""
+      : probe?.mask === true
+        ? tabSwipeEdgeMask(args.sign, args.featherPx, args.widthPx)
+        : tabSwipeOutgoingEdgeMask(
+            args.from,
+            args.sign,
+            args.featherPx,
+            args.widthPx,
+            args.android,
+          );
+  return {
+    mask,
+    scale: probe?.scale === false ? 1 : args.scale,
+    opacity: probe?.opacity === false ? 1 : args.opacity,
+  };
+}
+
+let paintProbeLoaded = false;
+let paintProbeMemory: TabSwipePaintProbe | null = null;
+
+function readStoredPaintProbe(): TabSwipePaintProbe | null {
+  if (typeof localStorage === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(TAB_SWIPE_PAINT_PROBE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as TabSwipePaintProbe;
+    if (!parsed || typeof parsed !== "object") return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+/** Cached after the first read. Gesture frames do not touch localStorage again. */
+export function readTabSwipePaintProbe(): TabSwipePaintProbe | null {
+  if (!paintProbeLoaded) {
+    paintProbeLoaded = true;
+    paintProbeMemory = readStoredPaintProbe();
+  }
+  return paintProbeMemory;
+}
+
+/** `null` restores the shipped gesture, including the Android Profile mask skip. */
+export function setTabSwipePaintProbe(
+  next: TabSwipePaintProbe | null,
+): TabSwipePaintProbe | null {
+  paintProbeLoaded = true;
+  paintProbeMemory = next;
+  if (typeof localStorage !== "undefined") {
+    try {
+      if (!next) localStorage.removeItem(TAB_SWIPE_PAINT_PROBE_KEY);
+      else localStorage.setItem(TAB_SWIPE_PAINT_PROBE_KEY, JSON.stringify(next));
+    } catch {
+      /* A private WebView can refuse storage. The memory switch still applies. */
+    }
+  }
+  return paintProbeMemory;
+}
+
 export function tabSwipeTranslateX(
   role: "source" | "incoming",
   sign: 1 | -1,

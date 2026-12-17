@@ -12,6 +12,7 @@ import {
   tabSwipeShouldYieldToScroll,
   tabSwipeEdgeFeatherPx,
   tabSwipeEdgeMask,
+  resolveTabSwipeOutgoingPaint,
   tabSwipeOutgoingEdgeMask,
   tabSwipeOutgoingOpacity,
   tabSwipeOutgoingOrigin,
@@ -141,6 +142,66 @@ describe("tab swipe", () => {
     expect(tabSwipeOutgoingEdgeMask("profile", -1, 34, 366, false)).toContain("to left");
     expect(tabSwipeOutgoingEdgeMask("messages", 1, 34, 366, true)).toContain("to right");
     expect(tabSwipeOutgoingEdgeMask("home", -1, 34, 366, true)).toContain("to left");
+    const people = resolveTabSwipeOutgoingPaint({
+      from: "people",
+      sign: 1,
+      featherPx: 34,
+      widthPx: 366,
+      android: true,
+      scale: 0.96,
+      opacity: 0.5,
+    });
+    expect(people.mask).toContain("to right");
+    expect(people.scale).toBe(0.96);
+    expect(people.opacity).toBe(0.5);
+    expect(
+      resolveTabSwipeOutgoingPaint({
+        from: "people",
+        sign: 1,
+        featherPx: 34,
+        widthPx: 366,
+        android: true,
+        scale: 0.96,
+        opacity: 0.5,
+        probe: { mask: false },
+      }).mask,
+    ).toBe("");
+    expect(
+      resolveTabSwipeOutgoingPaint({
+        from: "profile",
+        sign: -1,
+        featherPx: 34,
+        widthPx: 366,
+        android: true,
+        scale: 0.96,
+        opacity: 0.5,
+        probe: { mask: true },
+      }).mask,
+    ).toContain("to left");
+    expect(
+      resolveTabSwipeOutgoingPaint({
+        from: "people",
+        sign: 1,
+        featherPx: 34,
+        widthPx: 366,
+        android: true,
+        scale: 0.96,
+        opacity: 0.5,
+        probe: { scale: false },
+      }).scale,
+    ).toBe(1);
+    expect(
+      resolveTabSwipeOutgoingPaint({
+        from: "people",
+        sign: 1,
+        featherPx: 34,
+        widthPx: 366,
+        android: true,
+        scale: 0.96,
+        opacity: 0.5,
+        probe: { opacity: false },
+      }).opacity,
+    ).toBe(1);
     expect(tabSwipeOutgoingScale(0)).toBe(1);
     expect(tabSwipeOutgoingScale(0.5)).toBeGreaterThan(0.94);
     expect(tabSwipeOutgoingScale(0.5)).toBeLessThan(0.97);
