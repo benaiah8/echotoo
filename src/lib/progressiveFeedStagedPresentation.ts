@@ -4,20 +4,13 @@
  * Pagination (offset, lease, empty chains) stays on the full accepted page.
  * This module only plans presentation slices and gates enablement.
  *
- * Default: ENABLED for Home Feed (including Vite production / Capacitor bundles).
- *
- * Rollback to one-shot batch presentation (rebuild required):
- *   VITE_HOME_STAGED_PRESENT=false
+ * Home staged presentation is the production path. There is no build flag
+ * that restores one-shot page paint. A page of three posts or fewer, and
+ * every non-Home feed, still commits in one pass.
  *
  * DEV diagnostics (`presentation_chunk_*` via __echoDebug) remain DEV-only in
  * ProgressiveFeed — they are not controlled by this enable switch.
  */
-
-/**
- * Build-time rollback env key.
- * Unset / true / 1 → staged ON (default). false / 0 → batch fallback.
- */
-export const HOME_FEED_STAGED_PRESENT_ENV = "VITE_HOME_STAGED_PRESENT";
 
 /** First visible posts before yielding (bounded). */
 export const HOME_FEED_STAGED_FIRST_CHUNK = 3;
@@ -36,25 +29,12 @@ export function __setHomeFeedStagedPresentForTests(on: boolean | null): void {
 }
 
 /**
- * Parse `VITE_HOME_STAGED_PRESENT`. Default enabled when unset.
- * Only explicit false/0 disables (batch fallback).
- */
-export function parseHomeFeedStagedPresentEnv(raw: unknown): boolean {
-  if (raw === "false" || raw === "0") return false;
-  if (raw === false || raw === 0) return false;
-  return true;
-}
-
-/**
- * Whether Home Feed should use staged presentation (vs one-shot setItems).
- * Default ON. Set VITE_HOME_STAGED_PRESENT=false to restore batch mode.
- * Does not change pagination when false.
+ * Home Feed uses staged presentation. The test override is the only off switch,
+ * and production builds do not set it.
  */
 export function isHomeFeedStagedPresentationEnabled(): boolean {
   if (stagedPresentOverride != null) return stagedPresentOverride;
-  return parseHomeFeedStagedPresentEnv(
-    import.meta.env.VITE_HOME_STAGED_PRESENT
-  );
+  return true;
 }
 
 /** Home vertical surface only — not Profile / People ProgressiveFeed hosts. */

@@ -85,7 +85,8 @@ describe("ProgressiveFeed N3a tab activation (source)", () => {
   });
 
   it("10. staged presentation default enablement unchanged", () => {
-    expect(staged).toContain('HOME_FEED_STAGED_PRESENT_ENV = "VITE_HOME_STAGED_PRESENT"');
+    expect(staged).not.toContain("VITE_HOME_STAGED_PRESENT");
+    expect(staged).toContain("return true;");
     expect(feed).toContain("isHomeFeedStagedPresentationEnabled()");
     expect(feed).toContain("shouldUseHomeFeedStagedPresentation");
   });

@@ -1406,7 +1406,7 @@ function buildApi(): EchoDebugApi {
         `Opt-in longtask buffer: localStorage ${ECHO_FEED_PERF_FLAG}=1`,
         "Visual panel (hidden by default): localStorage DBG_FEED_PANEL=1 then reload",
         "Stall timeline: correlate observer_fire → lease → feed_request_* → page_* via detail.attemptId",
-        "Home staged present: ON by default (prod+DEV). Rollback: VITE_HOME_STAGED_PRESENT=false then rebuild. Chunk diagnostics remain DEV-only.",
+        "Home staged present: on in development and production. Chunk diagnostics remain DEV-only.",
         "Combined RPC: ON by default. Rollback: VITE_PEOPLE_COMBINED_DISCOVER_RPC=false then rebuild.",
         "Discover/Combined staged present: ON by default. Rollback: VITE_DISCOVER_STAGED_PRESENT=false or VITE_COMBINED_STAGED_PRESENT=false then rebuild.",
         "Home reload scroll (DEV): localStorage DBG_HOME_RELOAD_SCROLL=1 then reload → __echoDebug.reloadScroll()",

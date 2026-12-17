@@ -8,13 +8,11 @@ import {
   HOME_FEED_STAGED_FIRST_CHUNK,
   HOME_FEED_STAGED_FRAME_BOUNDARIES,
   HOME_FEED_STAGED_MAX_CHUNKS,
-  HOME_FEED_STAGED_PRESENT_ENV,
   HOME_FEED_TAB_ACTIVATION_FRAME_BOUNDARIES,
   type HomeFeedStagedPendingCommit,
   __setHomeFeedStagedPresentForTests,
   isHomeFeedStagedPresentationEnabled,
   isTabActivationWorkReady,
-  parseHomeFeedStagedPresentEnv,
   planHomeFeedPresentationChunks,
   scheduleAfterAnimationFrames,
   shouldApplyStagedItemsAppend,
@@ -62,19 +60,10 @@ describe("progressiveFeedStagedPresentation", () => {
 
   it("4. Home staged presentation enabled by default", () => {
     __setHomeFeedStagedPresentForTests(null);
-    expect(parseHomeFeedStagedPresentEnv(undefined)).toBe(true);
-    expect(parseHomeFeedStagedPresentEnv("")).toBe(true);
-    expect(parseHomeFeedStagedPresentEnv("true")).toBe(true);
-    expect(parseHomeFeedStagedPresentEnv("1")).toBe(true);
-    // Without test override, live gate follows env parse (unset → on).
-    expect(isHomeFeedStagedPresentationEnabled()).toBe(
-      parseHomeFeedStagedPresentEnv(import.meta.env.VITE_HOME_STAGED_PRESENT)
-    );
+    expect(isHomeFeedStagedPresentationEnabled()).toBe(true);
   });
 
-  it("5. build-time switch OFF restores batch mode", () => {
-    expect(parseHomeFeedStagedPresentEnv("false")).toBe(false);
-    expect(parseHomeFeedStagedPresentEnv("0")).toBe(false);
+  it("5. a test override can still exercise the one-pass branch", () => {
     __setHomeFeedStagedPresentForTests(false);
     expect(isHomeFeedStagedPresentationEnabled()).toBe(false);
     expect(
@@ -147,15 +136,14 @@ describe("progressiveFeedStagedPresentation", () => {
     expect(feed).toContain("stagedPendingCommitsRef.current.length === 0");
   });
 
-  it("8. env constant + rollback docs (no legacy DBG_HOME_FEED_STAGED_PRESENT)", () => {
-    expect(HOME_FEED_STAGED_PRESENT_ENV).toBe("VITE_HOME_STAGED_PRESENT");
+  it("8. Home staging has no production rollback switch", () => {
     expect(HOME_FEED_STAGED_FRAME_BOUNDARIES).toBe(2);
     const mod = readFileSync(
       join(process.cwd(), "src/lib/progressiveFeedStagedPresentation.ts"),
       "utf8"
     );
-    expect(mod).toContain("VITE_HOME_STAGED_PRESENT=false");
-    expect(mod).toContain("parseHomeFeedStagedPresentEnv");
+    expect(mod).not.toContain("VITE_HOME_STAGED_PRESENT");
+    expect(mod).not.toContain("parseHomeFeedStagedPresentEnv");
     expect(mod).not.toContain("DBG_HOME_FEED_STAGED_PRESENT");
     expect(mod).not.toContain("HOME_FEED_STAGED_PRESENT_FLAG");
     // Must not require DEV for enablement.
@@ -276,7 +264,7 @@ describe("progressiveFeedStagedPresentation", () => {
       join(process.cwd(), "src/lib/progressiveFeedStagedPresentation.ts"),
       "utf8"
     );
-    expect(mod).toContain("VITE_HOME_STAGED_PRESENT");
+    expect(mod).not.toContain("VITE_HOME_STAGED_PRESENT");
     expect(mod).not.toContain("localStorage");
     expect(mod).not.toContain("DBG_HOME_FEED_STAGED_PRESENT");
   });

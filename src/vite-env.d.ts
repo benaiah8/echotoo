@@ -13,11 +13,6 @@ interface ImportMetaEnv {
   /** Bunny Stream CDN hostname (public, non-secret). HLS: https://{host}/{videoId}/playlist.m3u8 */
   readonly VITE_BUNNY_STREAM_CDN_HOST?: string;
   /**
-   * Home Feed staged presentation. Default ON when unset.
-   * Set to "false" (or "0") to restore one-shot batch append. Rebuild required.
-   */
-  readonly VITE_HOME_STAGED_PRESENT?: string;
-  /**
    * Combined Discover RPC. Default ON when unset.
    * Set to "false" (or "0") to restore the dual-deck Combined feed. Rebuild required.
    */

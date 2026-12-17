@@ -9,7 +9,7 @@ Flags are client build inputs. Timings are from `pg_stat_statements` on 6 Dec 20
 | Behavior | Default | Rollback, then rebuild |
 |---|---|---|
 | Combined Discover RPC | On | `VITE_PEOPLE_COMBINED_DISCOVER_RPC=false`. Dual decks remain |
-| Home staged presentation | On | `VITE_HOME_STAGED_PRESENT=false` |
+| Home staged presentation | On | No production switch. Three-or-fewer posts, and non-Home feeds, still paint in one pass |
 | Discover staged presentation | On | `VITE_DISCOVER_STAGED_PRESENT=false` |
 | Combined staged presentation | On | `VITE_COMBINED_STAGED_PRESENT=false` |
 | Discover ranking v3 | Off outside Vite dev | Cannot be enabled by a production env var. Local only: dev server and `VITE_PEOPLE_DISCOVER_V3_LOCAL=1` |

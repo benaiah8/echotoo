@@ -11,7 +11,8 @@ Only items with evidence are listed as decisions. Ideas for geography or the nex
 | People lists and Home are definer RPCs | Live function flags, 6 Dec 2026 | Table RLS does not by itself describe what a feed returns |
 | People opportunity rows are not Data API readable | RLS on, zero policies, on `social_opportunities` and `people_deck_seen` | New client selects against those tables return nothing |
 | Combined RPC is the default Discover list. Dual decks remain as rollback | `PEOPLE_COMBINED_DISCOVER_RPC_ENABLED` | `VITE_PEOPLE_COMBINED_DISCOVER_RPC=false` then rebuild |
-| Staged presentation defaults on for Home, Discover, and Combined | `VITE_HOME_STAGED_PRESENT`, `VITE_DISCOVER_STAGED_PRESENT`, `VITE_COMBINED_STAGED_PRESENT` | Explicit `false` restores one-shot paint. Rebuild required |
+| Home staged presentation is the production path | `isHomeFeedStagedPresentationEnabled` | No production switch restores one-shot Home pages. A page of three or fewer, and non-Home feeds, still commit once |
+| Discover and Combined staged presentation default on | `VITE_DISCOVER_STAGED_PRESENT`, `VITE_COMBINED_STAGED_PRESENT` | Explicit `false` restores one-shot paint for those lists. Rebuild required |
 | Discover v3 window is off in production | `peopleDiscoverV3EnabledFor` and deployed `p_window` default NULL | A production env var cannot turn it on |
 | Combined always has a window. Server default 0 | `discoverCombined.ts` and deployed default | Refresh advances `p_window` 0..7 |
 | Calendar dates for People lists use Africa/Addis_Ababa | `people_post_occurs_in_addis_range` and the functions that call or mention it | Viewer-local “today” is not what those lists use |
@@ -174,3 +175,38 @@ Each staged chunk rebuilds the vertical row elements. Existing posts keep their 
 Once a replacement mechanism is accepted and its callers are on it, that replacement is the authoritative implementation. The old mechanism is removed after those callers are checked, instead of remaining as a second production path. A compatibility exception or a temporary experiment stays only when the note names its removal condition. Development diagnostics may differ. Accepted behavior does not depend on development mode, a diagnostic flag, localhost, or an experimental switch. An intentional platform contract stays, including the Android choice to skip the outgoing mask. Later Performance milestones follow this rule. It is not permission to delete unrelated code.
 
 P3.6E.5D.4. The accepted continuation footer is the production path. `npm run dev` is Vite on port 5173. `npm run build` is `tsc -b` and `vite build`. `npm run preview` serves `dist`. The preview document loaded `assets/index-iJW4sOTC.js`. That bundle contains `ContinuationFooterWindow`, which is not behind `import.meta.env.DEV`. No service worker was controlling the preview page. The same signed-in continuation, at a 390 by 844 viewport, measured the same geometry in development and in the preview: both articles 518px, window 829px, margin-bottom -185px, overflow hidden, the window edge on the pane bottom, and the second article 208px past that edge. The bottom tab covered the lower 60px of the window. A short panel matched too: articles 275px, window 440px, the same -185px margin, and the second article 110px past the pane. The margin is the Home 80px tab padding plus the 104px primary-page padding, both inside the home pane. The items-prop skeletons in `HomePostsSection` are not this path. Home sets `useProgressiveFeed`. Production performance recording stays suspended until the owner confirms this parity in their own preview window. This comparison is footer geometry, not a performance trace. P3.6E.5 is not closed.
+
+## Launch performance closure
+
+P3.6E.5 implementation is closed. The owner accepted Android navigation (`1d77935`), Home continuation anchoring and the loading skeleton (`f8baa61`), the injected-rail render correction (`6ee6ac9`), and development/production footer geometry (`7d35e28`). Authenticated development remains the signed-in check. Local preview authentication stays on the deployed redirect. That investigation is cancelled. No OAuth, callback, allowlist, or Supabase auth setting changes for local preview. Another authenticated production trace is not required to close this implementation. The development trace and the preview are not one controlled benchmark.
+
+There is no P3.6E.6 optimization milestone. Further memoization, virtualization, and rendering-architecture work waits for a material defect.
+
+Performance has no confirmed launch blocker. These release conditions still govern a ship, and they belong to their own workstreams:
+
+- Both international gates and public geographic persistence stay disabled until separately authorized.
+- Release B enforcement stays unapplied. Installed clients still need a denied result they already understand before those policies change.
+- A release candidate has to include the integrated working tree. Geographic, Product/UI, and Media edits are still unstaged beside the Performance commits on `main`.
+- An iOS store release still needs device acceptance. Web and the accepted Android navigation do not wait on that pass.
+- M1 audible playback is present in the working tree and unverified. Media owns it. It blocks launch only when that playback is a promised launch behavior.
+
+Bounded checks that can ride the next natural session, with no separate profiling round:
+
+- Home prune from 90 to 75. `continuationScrollAnchor` tests cover the adjustment, and the owner accepted the anchoring. A signed-in prune after `f8baa61` was not measured. Record `scrollTop` if a normal Home session reaches that prune.
+- The committed cache write. Settlement tests cover the one callback on the committed list. A live cache dump was not captured.
+- Discover exhaustion and no-growth. One signed-in run reached 93 candidates with server `hasMore: false` and kept them when page zero later reported `hasMore: true`. The end message was not seen. No-growth pauses after two empty continuations. People owns that footer.
+- Session generation. `sessionOwnership.test.ts` covers A to B to A, a same-user refresh that does not bump the generation, and a late bootstrap that does not replace the current account. Comments, messaging, and notification state across that switch were not re-run here. `runPreviousAccountCleanup` clears the viewer stores in `sessionIsolation.ts`. Security owns the remaining runtime pass.
+
+Deferred until after launch, or until a real stall appears:
+
+- Production main-thread attribution of the 943 ms-class development tasks.
+- Storage-image transfer size, cache reuse, and decode time. Post uploads are capped at a 1600 px long edge, profile photos at 1200 px, and video posters at 720 px. Echo circles ship as bundled WebP. No material image defect was demonstrated, so no storage derivative, CDN, or image proxy is added.
+- P3.7 RPC inventory and profile-search ranking. The candidate name order is not approved.
+- The 6 Dec cumulative baseline: Discover candidate RPC mean about 517 ms, feed RPC mean about 93 ms. That record does not justify an infrastructure upgrade. A later read-only look at connections and those two means waits for real pilot traffic.
+- People CLS and further image-delivery tuning.
+
+The Home items-prop skeleton branch in `HomePostsSection` has no current caller. Home sets `useProgressiveFeed`. That branch stays until a clean edit, because the file is still mixed with geographic feed scope. Discover and Combined keep their staged-presentation rollback flags. Those lists are outside the closed Home path.
+
+Launch sequence: keep the geographic gates and Release B enforcement off; integrate the current working tree into one candidate without enabling those gates; let Media confirm M1 only if audible playback is in the launch promise; ship web and Android on the accepted navigation; hold the iOS store release for device acceptance. After launch, measure storage images or production main-thread time only if a real stall appears.
+
+The next implementation task is that integrated release candidate. Performance has no further implementation task in this sequence.
