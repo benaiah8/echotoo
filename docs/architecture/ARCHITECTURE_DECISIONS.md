@@ -234,3 +234,77 @@ limit least(p_limit, 50);
 ```
 
 People discovery ranking stays as it is. Private-profile, block, and eligibility rules stay as they are. No image derivative, CDN, or new cache was added. Scheduled jobs were not changed. No SQL was executed.
+
+## Production security and backend verification
+
+Read-only inspection of project `otfbgcvxevwtybfltvuf` on 17 Dec 2026. Local migrations were not treated as the deployed database. No grants, jobs, or functions were changed.
+
+Sensitive product tables that were checked have RLS on. `profile_private` is owner-only. Saved posts are owner-only. Messages, conversations, and conversation members are limited to an active member. Notification rows are limited to `auth.uid()`. Comments require authorship plus `can_view_post`. Storage `media` writes are limited to the caller’s own folder. `post_likes` remains publicly readable; Release B stays unapplied. `profiles` remains publicly readable, including `is_private`, `bio`, `profile_city`, and `social_media_public`. `get_user_posts_created_with_related_data` recomputes ownership from `auth.uid()` and does not trust the client owner flag. `increment_my_xp` updates only the signed-in profile. `create_notification` rejects a missing session. `users_are_blocked_pair` stays executable.
+
+The only critical advisor is RLS disabled on `public.spatial_ref_sys`, the PostGIS catalog. Leaked-password protection is off in Auth settings. Neither was changed. Deployed Edge Functions are active. `sign-cloudinary` verifies the JWT at the gateway. The other deployed functions do not, and the local copies check a user JWT, a reviewer row, or the internal push secret. Deployed function bytes were not diffed against the repo. Host CPU, host memory pressure, and Realtime error logs were not available from this SQL session.
+
+At inspection: 40 of 60 connections, 2 active, 30 idle, none idle in a transaction. `shared_buffers` is 256 MB and `effective_cache_size` is 768 MB. That is configuration, not proof of memory exhaustion. Product tables inspected were small relative to cron and HTTP-response storage. `cron.job_run_details` is 211 MB and `net._http_response` is 139 MB. The last day had 2,976 succeeded cron runs and no other status: four push flushes every 2 minutes and image cleanup every 15 minutes. Jobs were not disabled. Cumulative `pg_stat_statements` is dominated by Realtime WAL reads at about 6.8 ms mean. The reset time is still unknown, so those totals are not a current rate.
+
+Profile search is still alphabetical `ilike`, so a global top page cannot be fixed by reordering the first 50 alphabetical rows. No client change was made. Candidate for separate approval, not applied:
+
+```sql
+create or replace function public.search_profiles_ranked(
+  p_q text,
+  p_limit integer default 25,
+  p_offset integer default 0
+)
+returns table (
+  id uuid,
+  user_id uuid,
+  username text,
+  display_name text,
+  avatar_url text,
+  echo_preset text,
+  member_no integer
+)
+language sql
+stable
+security invoker
+set search_path = public
+as $$
+  with needle as (
+    select replace(replace(replace(lower(btrim(p_q)), '\', '\\'), '%', '\%'), '_', '\_') as q
+  ),
+  ranked as (
+    select
+      p.id, p.user_id, p.username, p.display_name, p.avatar_url, p.echo_preset, p.member_no,
+      case
+        when lower(p.username) = lower(btrim(p_q)) or lower(p.display_name) = lower(btrim(p_q)) then 0
+        when lower(p.username) like n.q || '%' escape '\' or lower(p.display_name) like n.q || '%' escape '\' then 1
+        when lower(p.display_name) like '% ' || n.q || '%' escape '\' or lower(p.username) like '% ' || n.q || '%' escape '\' then 2
+        else 3
+      end as rank
+    from public.profiles p
+    cross join needle n
+    where p.deleted_at is null
+      and char_length(n.q) > 0
+      and (
+        lower(p.username) like '%' || n.q || '%' escape '\'
+        or lower(p.display_name) like '%' || n.q || '%' escape '\'
+      )
+  )
+  select id, user_id, username, display_name, avatar_url, echo_preset, member_no
+  from ranked
+  order by rank, display_name asc nulls last, id
+  limit least(greatest(coalesce(p_limit, 25), 1), 50)
+  offset greatest(coalesce(p_offset, 0), 0);
+$$;
+```
+
+Retention candidate, not applied. Rollback is to stop deleting and leave the remaining rows.
+
+```sql
+delete from cron.job_run_details
+where end_time < now() - interval '7 days';
+
+delete from net._http_response
+where created < now() - interval '7 days';
+```
+
+Account isolation: comment like-state is stored with the viewer id, and a late inbox, thread, or notification response is dropped when the session generation has changed. `1cd6fa1`.
+
