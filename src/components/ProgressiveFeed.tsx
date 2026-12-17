@@ -104,7 +104,7 @@ import {
 } from "../lib/progressiveFeedPaginationFooter";
 import {
   continuationScrollAdjustment,
-  continuationSkeletonClipPx,
+  continuationSkeletonTailPx,
 } from "../lib/continuationScrollAnchor";
 import {
   canProgressiveFeedObserverLoadMore,
@@ -363,7 +363,7 @@ export interface ProgressiveFeedProps<T> {
  * />
  * ```
  */
-function ClippedContinuationSkeleton({
+function ContinuationFooterWindow({
   children,
 }: {
   children: React.ReactNode;
@@ -371,20 +371,36 @@ function ClippedContinuationSkeleton({
   const ref = React.useRef<HTMLDivElement>(null);
   React.useLayoutEffect(() => {
     const el = ref.current;
-    const inner = el?.firstElementChild;
-    if (!el || !(inner instanceof HTMLElement)) return;
+    if (!el) return;
     const apply = () => {
-      el.style.height = `${continuationSkeletonClipPx(inner.offsetHeight)}px`;
+      const first = el.children[0];
+      const second = el.children[1];
+      if (!(first instanceof HTMLElement) || !(second instanceof HTMLElement)) return;
+      const visibleSecond =
+        second.offsetHeight - continuationSkeletonTailPx(second.offsetHeight);
+      const windowHeight = first.offsetHeight + visibleSecond;
+      if (windowHeight > 0) el.style.height = `${windowHeight}px`;
+      const scroller = el.closest("[data-tab]");
+      if (!(scroller instanceof HTMLElement)) return;
+      const margin = parseFloat(el.style.marginBottom || "0") || 0;
+      const footerBottom =
+        el.getBoundingClientRect().bottom -
+        scroller.getBoundingClientRect().top +
+        scroller.scrollTop;
+      const gapNow = scroller.scrollHeight - footerBottom;
+      const desired = Math.round(margin - gapNow);
+      el.style.marginBottom = desired < -1 ? `${desired}px` : "";
     };
     apply();
     const observer = new ResizeObserver(apply);
-    observer.observe(inner);
+    observer.observe(el);
+    for (const child of Array.from(el.children)) observer.observe(child);
     return () => observer.disconnect();
   }, []);
   return (
     <div
       ref={ref}
-      data-pf-pagination-skeleton="partial"
+      data-pf-pagination-skeleton="extent"
       style={{ overflow: "hidden", overflowAnchor: "none" }}
     >
       {children}
@@ -1255,26 +1271,28 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
     });
   }, [isVisible, items.length, tabId]);
 
-  // Front prune: move a mid-feed reader by the removed prefix only.
-  // A reader in the loading footer is left on that scroll offset so appended
-  // posts occupy the space the footer was holding.
+  // Front prune: stay with the pre-append boundary, including a reader who
+  // was inside the loading footer. One write. Appended height is not added.
   useLayoutEffect(() => {
     const pending = pendingPruneScrollAdjustRef.current;
     if (!pending || typeof window === "undefined") return;
     pendingPruneScrollAdjustRef.current = null;
-    const scrollYAfterCommit = pending.scroller
-      ? pending.scroller.scrollTop
-      : window.scrollY;
+    const scroller = pending.scroller;
+    const scrollYAfterCommit = scroller ? scroller.scrollTop : window.scrollY;
+    const maxScrollAfterCommit = scroller
+      ? Math.max(0, scroller.scrollHeight - scroller.clientHeight)
+      : Math.max(
+          0,
+          document.documentElement.scrollHeight - window.innerHeight,
+        );
     const next = continuationScrollAdjustment({
       scrollY: pending.scrollY,
-      clientHeight: pending.clientHeight,
-      scrollHeight: pending.scrollHeight,
-      footerHeight: pending.footerHeight,
       removedHeight: pending.removedHeight,
       scrollYAfterCommit,
+      maxScrollAfterCommit,
     });
     if (next == null) return;
-    if (pending.scroller) pending.scroller.scrollTop = next;
+    if (scroller) scroller.scrollTop = next;
     else window.scrollTo({ top: next, behavior: "auto" });
   }, [items]);
 
@@ -4577,10 +4595,10 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
               overflowAnchor: "none",
             }}
           >
-            <div style={{ overflowAnchor: "none" }}>{loadingComponent}</div>
-            <ClippedContinuationSkeleton>
-              {loadingComponent}
-            </ClippedContinuationSkeleton>
+            <ContinuationFooterWindow>
+              <div style={{ overflowAnchor: "none" }}>{loadingComponent}</div>
+              <div style={{ overflowAnchor: "none" }}>{loadingComponent}</div>
+            </ContinuationFooterWindow>
           </div>
         );
       })()}
