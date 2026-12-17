@@ -210,3 +210,27 @@ The Home items-prop skeleton branch in `HomePostsSection` has no current caller.
 Launch sequence: keep the geographic gates and Release B enforcement off; integrate the current working tree into one candidate without enabling those gates; let Media confirm M1 only if audible playback is in the launch promise; ship web and Android on the accepted navigation; hold the iOS store release for device acceptance. After launch, measure storage images or production main-thread time only if a real stall appears.
 
 The next implementation task is that integrated release candidate. Performance has no further implementation task in this sequence.
+
+## Pre-launch hardening
+
+The integrated working tree at this review built cleanly: `tsc -b` reported no errors, Vite transformed 1884 modules, and the entry is `dist/assets/index-9OOiZIPk.js` (4,571 KB, gzip 1,281 KB). HLS is already a separate chunk at 595 KB, gzip 186 KB. Admin pages are already separate chunks. No further chunk split was made. Retained tabs stay eager.
+
+No new exploitable client defect was confirmed in this pass. Session generation, A-to-B-to-A, late bootstrap, and viewer-cache cleanup stay covered by `sessionOwnership.test.ts`. Saved and liked RPCs still take identity from `auth.uid()`. Release B stays unapplied. `users_are_blocked_pair` stays executable for installed clients. The production bundle does not contain `service_role` or a `postgres://` URL. The public Supabase anon key is not a privileged credential. `DBG_TAB_PAINT` stays development-only. The iOS install hint in `main.tsx` is static markup, not user HTML.
+
+`npm audit --omit=dev` reported 4 critical and 17 high findings. Vite, Rollup, tar, and cross-spawn affect the build or the dev server, not the shipped static site. Axios and `react-router-dom` are shipped. The Axios advisory is a Node proxy bypass, not a confirmed browser exploit in this client. The React Router advisory covers open redirects and a server data-router deserialization path. This app does not use that server data API. No dependency was upgraded in this pass.
+
+Profile search still uses `ilike` on username and display name and orders by `display_name` ascending, capped at 50 rows. A search for “ben” can still list Aben before Ben. That order is not changed. A candidate for later review, not applied:
+
+```sql
+order by
+  case
+    when lower(username) = lower(p_q) or lower(display_name) = lower(p_q) then 0
+    when lower(username) like lower(p_q) || '%' or lower(display_name) like lower(p_q) || '%' then 1
+    when lower(display_name) like '% ' || lower(p_q) || '%' then 2
+    else 3
+  end,
+  display_name asc
+limit least(p_limit, 50);
+```
+
+People discovery ranking stays as it is. Private-profile, block, and eligibility rules stay as they are. No image derivative, CDN, or new cache was added. Scheduled jobs were not changed. No SQL was executed.
