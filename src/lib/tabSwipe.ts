@@ -257,20 +257,21 @@ export function tabSwipeEdgeMask(
 }
 
 /**
- * Android WebView flashes black on the first frame this mask is applied to
- * the outgoing Profile pane. That isolation was physical-device evidence.
- * Profile on Android keeps translation, opacity, and scale, and skips the
- * mask. Every other outgoing surface keeps the feather, including Profile
- * on web and iOS.
+ * Android WebView flashes black when this mask is combined with the outgoing
+ * scale on the same pane. Profile and People both lost the flash when the
+ * mask was removed, and People also lost it when scale was removed instead.
+ * Android keeps translation, opacity, and scale, and skips the mask on every
+ * outgoing tab. Web and iOS keep the feather. The mask box is the pane's
+ * layout width, then the transform scales that masked layer.
  */
 export function tabSwipeOutgoingEdgeMask(
-  from: string,
+  _from: string,
   sign: 1 | -1,
   featherPx: number,
   widthPx: number,
   android: boolean,
 ): string {
-  if (android && from === "profile") return "";
+  if (android) return "";
   return tabSwipeEdgeMask(sign, featherPx, widthPx);
 }
 
@@ -285,7 +286,7 @@ export const TAB_SWIPE_PAINT_PROBE_KEY = "DBG_TAB_PAINT";
 
 /**
  * `mask: false` clears the feather on every outgoing pane.
- * `mask: true` paints the feather even on Android Profile.
+ * `mask: true` paints the feather even on Android.
  * `scale: false` and `opacity: false` keep translation and drop that one effect.
  */
 export function resolveTabSwipeOutgoingPaint(args: {
@@ -334,8 +335,12 @@ function readStoredPaintProbe(): TabSwipePaintProbe | null {
   }
 }
 
-/** Cached after the first read. Gesture frames do not touch localStorage again. */
+/**
+ * Development sessions only. A production WebView ignores DBG_TAB_PAINT and
+ * does not expose a paint override.
+ */
 export function readTabSwipePaintProbe(): TabSwipePaintProbe | null {
+  if (!import.meta.env.DEV) return null;
   if (!paintProbeLoaded) {
     paintProbeLoaded = true;
     paintProbeMemory = readStoredPaintProbe();
@@ -343,7 +348,7 @@ export function readTabSwipePaintProbe(): TabSwipePaintProbe | null {
   return paintProbeMemory;
 }
 
-/** `null` restores the shipped gesture, including the Android Profile mask skip. */
+/** `null` restores the shipped gesture, including the Android mask skip. */
 export function setTabSwipePaintProbe(
   next: TabSwipePaintProbe | null,
 ): TabSwipePaintProbe | null {

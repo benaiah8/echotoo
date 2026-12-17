@@ -138,10 +138,10 @@ describe("tab swipe", () => {
     expect(tabSwipeEdgeMask(1, 34, 366)).toContain("rgba(0,0,0,1) 332.0px");
     expect(tabSwipeEdgeMask(-1, 34, 366)).toContain("to left");
     expect(tabSwipeEdgeMask(1, 34, 366)).not.toContain("calc(");
-    expect(tabSwipeOutgoingEdgeMask("profile", -1, 34, 366, true)).toBe("");
-    expect(tabSwipeOutgoingEdgeMask("profile", -1, 34, 366, false)).toContain("to left");
-    expect(tabSwipeOutgoingEdgeMask("messages", 1, 34, 366, true)).toContain("to right");
-    expect(tabSwipeOutgoingEdgeMask("home", -1, 34, 366, true)).toContain("to left");
+    for (const tab of ["home", "people", "create", "messages", "profile"]) {
+      expect(tabSwipeOutgoingEdgeMask(tab, -1, 34, 366, true)).toBe("");
+      expect(tabSwipeOutgoingEdgeMask(tab, 1, 34, 366, false)).toContain("to right");
+    }
     const people = resolveTabSwipeOutgoingPaint({
       from: "people",
       sign: 1,
@@ -151,7 +151,7 @@ describe("tab swipe", () => {
       scale: 0.96,
       opacity: 0.5,
     });
-    expect(people.mask).toContain("to right");
+    expect(people.mask).toBe("");
     expect(people.scale).toBe(0.96);
     expect(people.opacity).toBe(0.5);
     expect(

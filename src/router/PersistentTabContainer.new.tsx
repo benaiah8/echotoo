@@ -502,6 +502,7 @@ export function PersistentTabContainer({
   }, [applyGesturePaint]);
 
   useEffect(() => {
+    if (!import.meta.env.DEV) return;
     const host = window as Window & {
       __echoTabPaint?: (next: { mask?: boolean; scale?: boolean; opacity?: boolean } | null) => void;
     };
