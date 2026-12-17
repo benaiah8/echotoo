@@ -145,6 +145,7 @@ interface Props {
 }
 
 const INJECT_EVERY = 8;
+const EMPTY_INJECTED_RAIL_ITEMS: FeedItem[] = [];
 
 export default function HomePostsSection({
   viewMode,
@@ -287,6 +288,17 @@ export default function HomePostsSection({
   );
 
   const railLoadItems = railLoadItemsProp ?? fallbackRailLoadItems;
+  const injectedRailGetCachedItems = useCallback(() => {
+    if (railGetCachedItemsProp) return railGetCachedItemsProp(0);
+    return getCachedItems?.() ?? null;
+  }, [railGetCachedItemsProp, getCachedItems]);
+  const injectedRailSetCachedItems = useCallback(
+    (items: FeedItem[]) => {
+      if (railSetCachedItemsProp) railSetCachedItemsProp(items, 0);
+      else setCachedItems?.(items);
+    },
+    [railSetCachedItemsProp, setCachedItems],
+  );
 
   // Render function with rail injection.
   // Phase 3B.3B: omit isVisible from deps so ProgressiveFeed presentation memo
@@ -344,7 +356,7 @@ export default function HomePostsSection({
               </div>
               <div key={`rail-content-${item.id}`}>
                 <HomeHangoutSection
-                  items={[]}
+                  items={EMPTY_INJECTED_RAIL_ITEMS}
                   loading={false}
                   batchedData={batchedData}
                   // [FIX: Phase 1.2 - Horizontal Rail] Use rail-specific cache functions for filters
@@ -352,17 +364,9 @@ export default function HomePostsSection({
                   isVisible={isVisible}
                   tabId={tabId}
                   loadItems={railLoadItems}
-                  initialItems={[]}
-                  getCachedItems={
-                    railGetCachedItemsProp
-                      ? () => railGetCachedItemsProp(0)
-                      : getCachedItems
-                  }
-                  setCachedItems={
-                    railSetCachedItemsProp
-                      ? (items: FeedItem[]) => railSetCachedItemsProp(items, 0)
-                      : setCachedItems
-                  }
+                  initialItems={EMPTY_INJECTED_RAIL_ITEMS}
+                  getCachedItems={injectedRailGetCachedItems}
+                  setCachedItems={injectedRailSetCachedItems}
                   hasActiveFilters={false}
                 />
               </div>
@@ -375,10 +379,8 @@ export default function HomePostsSection({
       viewMode,
       batchedData,
       railLoadItems,
-      railGetCachedItemsProp,
-      railSetCachedItemsProp,
-      getCachedItems,
-      setCachedItems,
+      injectedRailGetCachedItems,
+      injectedRailSetCachedItems,
       tabId,
       authUserId,
       suppressBrowseRails,
@@ -778,25 +780,16 @@ export default function HomePostsSection({
                   </div>
                 </div>
                 <HomeHangoutSection
-                  items={[]}
+                  items={EMPTY_INJECTED_RAIL_ITEMS}
                   loading={false}
                   batchedData={batchedData}
                   useProgressiveLoading={true}
                   isVisible={isVisible}
                   tabId={tabId}
                   loadItems={railLoadItems}
-                  initialItems={[]}
-                  // [FIX: Phase 1.2 - Horizontal Rail] Use rail-specific cache functions for filters
-                  getCachedItems={
-                    railGetCachedItemsProp
-                      ? () => railGetCachedItemsProp(0)
-                      : getCachedItems
-                  }
-                  setCachedItems={
-                    railSetCachedItemsProp
-                      ? (items: FeedItem[]) => railSetCachedItemsProp(items, 0)
-                      : setCachedItems
-                  }
+                  initialItems={EMPTY_INJECTED_RAIL_ITEMS}
+                  getCachedItems={injectedRailGetCachedItems}
+                  setCachedItems={injectedRailSetCachedItems}
                 />
               </>
             )}

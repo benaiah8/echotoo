@@ -1,4 +1,4 @@
-import { useCallback, useState, useEffect, useRef } from "react";
+import { memo, useCallback, useState, useEffect, useRef } from "react";
 import { type FeedItem } from "../../api/queries/getPublicFeed";
 import { onPostChanged, onPostDeleted } from "../../lib/postEvents";
 import { onBlockStatusChanged } from "../../lib/blockStatusCache";
@@ -44,7 +44,7 @@ type Props = {
   suppressFilteredEmptyCard?: boolean;
 };
 
-export default function HomeHangoutSection({
+function HomeHangoutSection({
   items = [],
   loading,
   onDelete,
@@ -276,3 +276,5 @@ export default function HomeHangoutSection({
     </div>
   );
 }
+
+export default memo(HomeHangoutSection);
