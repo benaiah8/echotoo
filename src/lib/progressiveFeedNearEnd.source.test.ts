@@ -46,6 +46,15 @@ describe("ProgressiveFeed near-end load reliability", () => {
     expect(feed).toContain("shouldShowProgressiveFeedPendingSkeletons");
     expect(feed).toContain("setExpectingPageLatch");
     expect(feed).toContain("data-pf-pagination-footer");
+    const windowStart = feed.indexOf("function ContinuationFooterWindow");
+    const windowEnd = feed.indexOf("export default function ProgressiveFeed");
+    const windowFn = feed.slice(windowStart, windowEnd);
+    expect(windowStart).toBeGreaterThan(-1);
+    expect(windowFn).toContain('data-pf-pagination-skeleton="extent"');
+    expect(windowFn).toContain('overflow: "hidden"');
+    expect(windowFn).toContain("marginBottom");
+    expect(windowFn).not.toContain("import.meta.env");
+    expect(feed).toContain("<ContinuationFooterWindow>");
     expect(feed).toContain("PROGRESSIVE_FEED_PENDING_FOOTER_MIN_PX");
     expect(footerHelper).toContain("expectingPage");
     expect(footerHelper).toContain(
@@ -102,9 +111,10 @@ describe("ProgressiveFeed near-end load reliability", () => {
     expect(feed).toContain("retryAfterNoGrowth");
     expect(feed).toContain('data-pf-pagination-footer="no-growth-retry"');
     expect(feed).toContain("Load more");
-    // Exhausted copy still gated on !hasMore only.
+    // Exhausted copy stays behind genuine hasMore, and a closed city never uses it.
+    expect(feed).toContain("closedScope: internationalClosed");
     expect(feed).toMatch(
-      /\{!hasMore && items\.length > 0 && \([\s\S]*?You're all caught up!/
+      /caughtUpFooterVisible\(\{[\s\S]*?You're all caught up!/
     );
   });
 
