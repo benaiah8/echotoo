@@ -103,6 +103,10 @@ import {
   shouldShowProgressiveFeedPendingSkeletons,
 } from "../lib/progressiveFeedPaginationFooter";
 import {
+  continuationScrollAdjustment,
+  continuationSkeletonClipPx,
+} from "../lib/continuationScrollAnchor";
+import {
   canProgressiveFeedObserverLoadMore,
   canProgressiveFeedRearmNearEnd,
 } from "../lib/progressiveFeedSoftRefreshPriority";
@@ -359,6 +363,35 @@ export interface ProgressiveFeedProps<T> {
  * />
  * ```
  */
+function ClippedContinuationSkeleton({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const ref = React.useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    const el = ref.current;
+    const inner = el?.firstElementChild;
+    if (!el || !(inner instanceof HTMLElement)) return;
+    const apply = () => {
+      el.style.height = `${continuationSkeletonClipPx(inner.offsetHeight)}px`;
+    };
+    apply();
+    const observer = new ResizeObserver(apply);
+    observer.observe(inner);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div
+      ref={ref}
+      data-pf-pagination-skeleton="partial"
+      style={{ overflow: "hidden", overflowAnchor: "none" }}
+    >
+      {children}
+    </div>
+  );
+}
+
 export default function ProgressiveFeed<T extends { id: string; author_id?: string | null }>({
   loadItems,
   renderItem,
@@ -734,7 +767,11 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
   /** Phase 2B.2B: apply scroll compensation once after a front prune commits. */
   const pendingPruneScrollAdjustRef = useRef<{
     scrollY: number;
-    heightBefore: number;
+    clientHeight: number;
+    scrollHeight: number;
+    footerHeight: number;
+    removedHeight: number;
+    scroller: HTMLElement | null;
   } | null>(null);
 
   const captureSoftBaselineEpoch = () => {
@@ -771,10 +808,45 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
         pruneTo: HOME_FEED_PRUNE_TO_ITEMS,
       });
       if (prunedCount > 0 && typeof window !== "undefined") {
-        pendingPruneScrollAdjustRef.current = {
-          scrollY: window.scrollY,
-          heightBefore: document.documentElement.scrollHeight,
-        };
+        const root = containerRef.current;
+        const pane = root?.closest("[data-tab]");
+        const scroller =
+          pane instanceof HTMLElement &&
+          (getComputedStyle(pane).overflowY === "auto" ||
+            getComputedStyle(pane).overflowY === "scroll")
+            ? pane
+            : null;
+        const nodes = root?.querySelectorAll(
+          ".feed-item-container > .feed-item",
+        );
+        let removedHeight = 0;
+        if (nodes) {
+          const count = Math.min(prunedCount, nodes.length);
+          for (let i = 0; i < count; i += 1) {
+            const node = nodes[i];
+            if (node instanceof HTMLElement) removedHeight += node.offsetHeight;
+          }
+        }
+        const footer = root?.querySelector("[data-pf-pagination-footer]");
+        const footerHeight =
+          footer instanceof HTMLElement ? footer.offsetHeight : 0;
+        pendingPruneScrollAdjustRef.current = scroller
+          ? {
+              scrollY: scroller.scrollTop,
+              clientHeight: scroller.clientHeight,
+              scrollHeight: scroller.scrollHeight,
+              footerHeight,
+              removedHeight,
+              scroller,
+            }
+          : {
+              scrollY: window.scrollY,
+              clientHeight: window.innerHeight,
+              scrollHeight: document.documentElement.scrollHeight,
+              footerHeight,
+              removedHeight,
+              scroller: null,
+            };
       }
       return pruned;
     },
@@ -1183,16 +1255,27 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
     });
   }, [isVisible, items.length, tabId]);
 
-  // Phase 2B.2B: after front prune commits, compensate window scroll once.
+  // Front prune: move a mid-feed reader by the removed prefix only.
+  // A reader in the loading footer is left on that scroll offset so appended
+  // posts occupy the space the footer was holding.
   useLayoutEffect(() => {
     const pending = pendingPruneScrollAdjustRef.current;
     if (!pending || typeof window === "undefined") return;
     pendingPruneScrollAdjustRef.current = null;
-    const heightAfter = document.documentElement.scrollHeight;
-    const delta = pending.heightBefore - heightAfter;
-    if (delta > 0) {
-      window.scrollTo({ top: Math.max(0, pending.scrollY - delta), behavior: "auto" });
-    }
+    const scrollYAfterCommit = pending.scroller
+      ? pending.scroller.scrollTop
+      : window.scrollY;
+    const next = continuationScrollAdjustment({
+      scrollY: pending.scrollY,
+      clientHeight: pending.clientHeight,
+      scrollHeight: pending.scrollHeight,
+      footerHeight: pending.footerHeight,
+      removedHeight: pending.removedHeight,
+      scrollYAfterCommit,
+    });
+    if (next == null) return;
+    if (pending.scroller) pending.scroller.scrollTop = next;
+    else window.scrollTo({ top: next, behavior: "auto" });
   }, [items]);
 
   // [POST EVENTS] Subscribe to post:changed and patch feed items (like/save/comment/follow).
@@ -4462,7 +4545,10 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
             <div
               className="w-full px-4 py-8 text-center"
               data-pf-pagination-footer="no-growth-retry"
-              style={{ minHeight: PROGRESSIVE_FEED_PENDING_FOOTER_MIN_PX }}
+              style={{
+                minHeight: PROGRESSIVE_FEED_PENDING_FOOTER_MIN_PX,
+                overflowAnchor: "none",
+              }}
             >
               <p className="text-sm text-[var(--text)]/70">
                 More posts may be available.
@@ -4486,10 +4572,15 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
             data-pf-pagination-footer={
               isLoadingMore ? "in-flight" : "expecting"
             }
-            style={{ minHeight: PROGRESSIVE_FEED_PENDING_FOOTER_MIN_PX }}
+            style={{
+              minHeight: PROGRESSIVE_FEED_PENDING_FOOTER_MIN_PX,
+              overflowAnchor: "none",
+            }}
           >
-            {loadingComponent}
-            {loadingComponent}
+            <div style={{ overflowAnchor: "none" }}>{loadingComponent}</div>
+            <ClippedContinuationSkeleton>
+              {loadingComponent}
+            </ClippedContinuationSkeleton>
           </div>
         );
       })()}
@@ -4512,7 +4603,7 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
         <div
           ref={bindSentinelNode}
           data-pf-sentinel="1"
-          style={{ height: "1px", width: "100%" }}
+          style={{ height: "1px", width: "100%", overflowAnchor: "none" }}
         />
       )}
     </div>
