@@ -9,6 +9,11 @@ import { supabase } from "../../lib/supabaseClient";
 import toast from "react-hot-toast";
 import { dbg } from "../../lib/authDebug";
 import {
+  beginUserAuthAttempt,
+  decideAuthModalDismiss,
+  userAuthAttemptActive,
+} from "../../lib/authSessionRecovery";
+import {
   isCapacitor,
   isIOS,
   isNativeApp,
@@ -320,7 +325,12 @@ const AuthModal = () => {
   useEffect(() => {
     const { data: sub } = supabase.auth.onAuthStateChange((event) => {
       dbg("AuthModal:onAuthStateChange", event);
-      if (event === "SIGNED_IN") {
+      if (
+        decideAuthModalDismiss({
+          event,
+          userAttemptActive: userAuthAttemptActive(),
+        })
+      ) {
         dispatch(setAuthModal(false));
       }
     });
@@ -367,6 +377,7 @@ const AuthModal = () => {
 
   const handleEmailLogin = async () => {
     if (!requireAuthAgreement()) return;
+    const endAttempt = beginUserAuthAttempt();
     try {
       setLoading(true);
       dbg("EmailLogin:start", { email: data.email });
@@ -386,6 +397,7 @@ const AuthModal = () => {
       setLoginError(msg);
       toast.error(msg);
     } finally {
+      endAttempt();
       setLoading(false);
     }
   };
@@ -413,6 +425,7 @@ const AuthModal = () => {
 
   const handleEmailSignup = async () => {
     if (!requireAuthAgreement()) return;
+    const endAttempt = beginUserAuthAttempt();
     try {
       if (!data.email || !data.password) {
         toast.error("Email & password required");
@@ -460,12 +473,14 @@ const AuthModal = () => {
       console.error("Signup error:", e);
       toast.error(e?.message ?? "Sign up failed");
     } finally {
+      endAttempt();
       setLoading(false);
     }
   };
 
   const handleGoogle = async () => {
     if (!requireAuthAgreement()) return;
+    const endAttempt = beginUserAuthAttempt();
     try {
       setLoading(true);
 
@@ -636,11 +651,14 @@ const AuthModal = () => {
       const errorMsg = e?.message ?? "Google sign-in failed";
       console.error("[AuthModal] Google sign-in error:", errorMsg);
       toast.error(`${errorMsg}. Check console for redirect URL.`);
+    } finally {
+      endAttempt();
     }
   };
 
   const handleApple = async () => {
     if (!requireAuthAgreement()) return;
+    const endAttempt = beginUserAuthAttempt();
     try {
       setLoading(true);
 
@@ -732,6 +750,7 @@ const AuthModal = () => {
           : `${errorMsg}. Check console for redirect URL.`
       );
     } finally {
+      endAttempt();
       setLoading(false);
     }
   };

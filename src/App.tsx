@@ -14,6 +14,12 @@ import {
   applySessionAuthEvent,
   getSessionSnapshot,
 } from "./lib/sessionOwnership";
+import {
+  clearInvalidRefreshLatch,
+  decideAuthPublish,
+  invalidRefreshIsLatched,
+  userAuthAttemptActive,
+} from "./lib/authSessionRecovery";
 import { applyTheme, getInitialTheme } from "./lib/theme";
 import { initDmMessageTextSize } from "./lib/messages/dmMessageTextSize";
 import { BrowserRouter } from "react-router-dom";
@@ -135,6 +141,23 @@ function App() {
         hasSession: !!session,
         hasUserId: !!u?.id,
       });
+
+      const publish = decideAuthPublish({
+        event,
+        hasUser: !!u?.id,
+        invalidRefreshLatched: invalidRefreshIsLatched(),
+        userAttemptActive: userAuthAttemptActive(),
+      });
+      if (publish === "ignore_stale_recovery") {
+        // Defer so this callback is not still inside GoTrue's storage lock.
+        queueMicrotask(() => {
+          void supabase.auth.signOut({ scope: "local" });
+        });
+        return;
+      }
+      if (event === "SIGNED_IN" && u && userAuthAttemptActive()) {
+        clearInvalidRefreshLatch();
+      }
 
       const transition = applySessionAuthEvent(event, u?.id ?? null);
       noteSessionShell(false);
