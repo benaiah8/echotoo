@@ -29,6 +29,11 @@ import {
   type PeopleListFilter,
 } from "../lib/people/peopleListFilter";
 import { scheduleAfterPeopleFirstPaint } from "../lib/peopleActivationPaint";
+import {
+  hiddenDiscoveryPresentation,
+  useBrowsingDiscoveryScope,
+  useLiveDiscoveryScope,
+} from "../lib/useBrowsingDiscoveryScope";
 import { useTabActive } from "../router/PersistentTabContainer.new";
 
 export type UseGroupUpCandidatesResult = {
@@ -138,11 +143,17 @@ export function useGroupUpCandidates(options?: {
   limit?: number;
   enabled?: boolean;
   filter?: PeopleListFilter | null;
+  followBrowsing?: boolean;
 }): UseGroupUpCandidatesResult {
   const limit = options?.limit ?? 20;
   const enabled = options?.enabled === true;
+  const followBrowsing = options?.followBrowsing === true;
+  const followBrowsingRef = useRef(followBrowsing);
+  followBrowsingRef.current = followBrowsing;
   const filter = options?.filter ?? null;
-  const filterKey = peopleListFilterCacheKey(filter);
+  const browsingScope = useBrowsingDiscoveryScope(followBrowsing);
+  const liveScope = useLiveDiscoveryScope();
+  const filterKey = peopleListFilterCacheKey(filter) + browsingScope;
   const filterRef = useRef(filter);
   filterRef.current = filter;
   /** Pause automatic soft refresh while People tab is hidden (Duo pattern). */
@@ -174,6 +185,37 @@ export function useGroupUpCandidates(options?: {
   const nextCursorRef = useRef(nextCursor);
   nextCursorRef.current = nextCursor;
   const seenFilterKeyRef = useRef<string | null>(null);
+  const [paintedScope, setPaintedScope] = useState(filterKey);
+  const hiddenRows = hiddenDiscoveryPresentation({
+    follow: followBrowsing,
+    liveScope,
+    heldScope: browsingScope,
+    hasPaintedRows: candidates.length > 0,
+  });
+  if (hiddenRows.dropPaintedRows) {
+    candidatesRef.current = [];
+    hasLoadedRef.current = false;
+    nextCursorRef.current = null;
+    setCandidates([]);
+    setHasMore(false);
+    setNextCursor(null);
+    setHasLoaded(false);
+    setLoading(false);
+    setError(null);
+  }
+  if (followBrowsing && paintedScope !== filterKey) {
+    setPaintedScope(filterKey);
+    seenFilterKeyRef.current = "";
+    candidatesRef.current = [];
+    hasLoadedRef.current = false;
+    nextCursorRef.current = null;
+    setCandidates([]);
+    setHasMore(false);
+    setNextCursor(null);
+    setHasLoaded(false);
+    setLoading(true);
+    setError(null);
+  }
   const inflightRef = useRef<Promise<void> | null>(null);
   const listGenerationRef = useRef(0);
   const mediaEnrichGenRef = useRef(0);
@@ -271,6 +313,7 @@ export function useGroupUpCandidates(options?: {
           memberships: membershipsPage.memberships.length,
         });
       } catch (err) {
+        if (err instanceof Error && err.message === "discovery-superseded") return;
         if (genAtStart !== listGenerationRef.current) return;
         setError(toError(err));
         if (!hasLoadedRef.current) {
@@ -357,6 +400,7 @@ export function useGroupUpCandidates(options?: {
       hasLoadedRef.current = true;
       setError(null);
     } catch (err) {
+      if (err instanceof Error && err.message === "discovery-superseded") return;
       if (gen !== listGenerationRef.current) return;
       setError(toError(err));
       throw err;
@@ -435,7 +479,7 @@ export function useGroupUpCandidates(options?: {
       return;
     }
     // Keep deck memory while People is hidden; resume soft checks on return.
-    if (!peopleActive) return;
+    if (!peopleActive || !followBrowsingRef.current) return;
 
     if (seenFilterKeyRef.current !== filterKey) {
       const firstFilter = seenFilterKeyRef.current === null;
@@ -496,7 +540,7 @@ export function useGroupUpCandidates(options?: {
     return () => {
       cancelDeferred?.();
     };
-  }, [enabled, userId, peopleActive, revalidate, filterKey]);
+  }, [enabled, userId, peopleActive, followBrowsing, revalidate, filterKey]);
 
   const loadMore = useCallback(async () => {
     if (!enabledRef.current) return;
@@ -537,6 +581,7 @@ export function useGroupUpCandidates(options?: {
         hasMore: page.has_more,
       });
     } catch (err) {
+      if (err instanceof Error && err.message === "discovery-superseded") return;
       if (gen !== listGenerationRef.current) return;
       setError(toError(err));
       throw err;

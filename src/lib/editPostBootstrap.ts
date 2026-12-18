@@ -50,6 +50,10 @@ export type EditPostSourceRow = {
   recurrence_days?: string[] | null;
   tags?: string[] | null;
   rating_enabled?: boolean | null;
+  discovery_place_id?: number | null;
+  discovery_label?: string | null;
+  discovery_country_code?: string | null;
+  discovery_timezone?: string | null;
   /** Authoritative mixed media order when present. */
   media_order?: unknown;
 };
@@ -118,6 +122,19 @@ export type CanonicalEditPostData = {
    * must not be overwritten by working-copy schedule autosave.
    */
   publishedScheduleHasStructured?: boolean;
+  /** Saved geographic city, when the edited row already has one. */
+  contentPlace?: {
+    geonameId: number;
+    name: string;
+    admin1Name: string | null;
+    countryCode: string;
+    countryName: string | null;
+    timeZone: string;
+  } | null;
+  /** City at edit entry. A later city choice does not replace this. */
+  originalContentPlace?: CanonicalEditPostData["contentPlace"];
+  /** Schedule at edit entry. Compared as instants, not rewritten. */
+  originalSelectedDates?: string[] | null;
 };
 
 export function normalizePostTypeForEdit(
@@ -162,6 +179,31 @@ function collectActivityImageUrls(
 /**
  * Builds the flat object persisted as `editPostData` from `getPostForEdit` (or equivalent) rows.
  */
+function contentPlaceFromEditRow(
+  post: EditPostSourceRow
+): CanonicalEditPostData["contentPlace"] {
+  const name = post.discovery_label
+    ?.split(",")[0]
+    ?.trim()
+    .replace(/\s+\([^)]+\)$/, "");
+  if (
+    typeof post.discovery_place_id !== "number" ||
+    !name ||
+    !post.discovery_country_code ||
+    !post.discovery_timezone
+  ) {
+    return null;
+  }
+  return {
+    geonameId: post.discovery_place_id,
+    name,
+    admin1Name: null,
+    countryCode: post.discovery_country_code,
+    countryName: null,
+    timeZone: post.discovery_timezone,
+  };
+}
+
 export function buildCanonicalEditPostData(
   post: EditPostSourceRow,
   activities: EditActivitySourceRow[],
@@ -269,6 +311,9 @@ export function buildCanonicalEditPostData(
     tags: post.tags ?? null,
     ratingEnabled: post.rating_enabled ?? false,
     publishedScheduleHasStructured,
+    contentPlace: contentPlaceFromEditRow(post),
+    originalContentPlace: contentPlaceFromEditRow(post),
+    originalSelectedDates: selectedDates,
     ...(returnPath !== undefined ? { returnPath } : {}),
     ...(returnState !== undefined ? { returnState } : {}),
     activities: mappedActivities,

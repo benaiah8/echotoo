@@ -84,3 +84,52 @@ export const PEOPLE_COMBINED_DISCOVER_RPC_ENABLED =
   peopleCombinedDiscoverRpcEnabledFor(
     import.meta.env.VITE_PEOPLE_COMBINED_DISCOVER_RPC
   );
+
+/**
+ * Geographic interface for `npm run dev` and `npm run build`.
+ * Vitest stays off so its imported constant does not call discovery RPCs.
+ * No second build command or environment variable turns this on or off.
+ * International discovery and publishing stay closed in the database.
+ */
+export function geographicPrivateClientEnabledFor(env: { mode: string }): boolean {
+  return env.mode === "development" || env.mode === "production";
+}
+
+export const GEOGRAPHIC_PRIVATE_CLIENT_ENABLED = geographicPrivateClientEnabledFor({
+  mode: import.meta.env.MODE,
+});
+
+/**
+ * Authoritative client switch for geographic persistence. Development and
+ * production builds follow it. International publishing still depends on the
+ * database publishing gate. This is not a second build command.
+ */
+export const GEOGRAPHIC_RELEASE_PERSISTENCE_ENABLED = true;
+
+/**
+ * Disposable geographic lab opt-in. It does not enable or disable persistence.
+ * `VITE_GEOGRAPHIC_PERSISTENCE_LOCAL=1` only selects the local marker guard.
+ */
+export function geographicPersistenceLabEnabledFor(env: {
+  dev: boolean;
+  mode: string;
+  localOptIn: string | undefined;
+}): boolean {
+  return env.dev === true && env.mode === "development" && env.localOptIn === "1";
+}
+
+/**
+ * Blocks profile-location, discovery-preference, and geographic publish writes
+ * while release persistence is off. Development and production use the same
+ * switch. Vitest stays unblocked so existing tests keep their call path.
+ */
+export function developmentGeographicWriteBlocked(env?: {
+  mode?: string;
+  releasePersistence?: boolean;
+}): boolean {
+  const mode = env?.mode ?? import.meta.env.MODE;
+  const releasePersistence =
+    env?.releasePersistence ?? GEOGRAPHIC_RELEASE_PERSISTENCE_ENABLED;
+  if (mode === "test") return false;
+  return releasePersistence !== true;
+}

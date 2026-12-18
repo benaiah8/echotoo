@@ -20,6 +20,14 @@ import type {
 } from "../../lib/people/types";
 import { __parsePairUpCandidateForTests } from "./pairUp";
 import { __parseOpenPlanCandidateForTests } from "./openPlans";
+import {
+  cursorForActiveDiscovery,
+  discoveryRequestScope,
+  geographicRpcDisposition,
+  getDiscoveryGeneration,
+  settleDiscoveryPlan,
+  rememberDiscoveryCursor,
+} from "../../lib/discoveryRequest";
 
 async function requireSessionUserId(): Promise<string> {
   const {
@@ -117,10 +125,14 @@ export async function listCombinedDiscoverCandidates(options?: {
   discoverWindow?: number | null;
   force?: boolean;
 }): Promise<CombinedDiscoverListResult> {
-  const cursor = options?.cursor ?? null;
+  const cursor = cursorForActiveDiscovery(
+    "combined_discover",
+    options?.cursor ?? null
+  );
   const limit = options?.limit ?? 20;
   const force = options?.force === true;
-  const filterKey = peopleListFilterCacheKey(options?.filter);
+  const filterKey =
+    peopleListFilterCacheKey(options?.filter) + discoveryRequestScope();
   const filterArgs = peopleListRpcArgs(options?.filter);
   const userId = await requireSessionUserId();
   const window = options?.discoverWindow ?? 0;
@@ -139,8 +151,7 @@ export async function listCombinedDiscoverCandidates(options?: {
   const result = await requestManager.execute(
     `combined_discover:${userId}:${cursor ?? "start"}${filterKey}${rankingKey}`,
     async () => {
-      const { data, error } = await supabase.rpc(
-        "list_combined_discover_candidates",
+      const plan = await settleDiscoveryPlan(
         discoverCombinedRpcArgs(
           {
             p_limit: limit,
@@ -150,12 +161,39 @@ export async function listCombinedDiscoverCandidates(options?: {
           window
         )
       );
+      if (plan.action === "empty" || plan.action === "closed") {
+        return {
+          candidates: [],
+          has_more: false,
+          next_cursor: null,
+          error: null,
+        };
+      }
+      const started = getDiscoveryGeneration();
+      const { data, error } = await supabase.rpc(
+        "list_combined_discover_candidates",
+        plan.args
+      );
+      const disposition = geographicRpcDisposition(error, started);
+      if (disposition === "stale") throw new Error("discovery-superseded");
+      if (disposition === "closed") {
+        return {
+          candidates: [],
+          has_more: false,
+          next_cursor: null,
+          error: null,
+        };
+      }
       if (error) throw toCombinedRpcError(error);
+      rememberDiscoveryCursor("combined_discover");
       return parseCombinedDiscoverCandidatesPage(data);
     },
     "high"
   );
 
+  if (result.error?.message === "discovery-superseded") {
+    throw result.error;
+  }
   if (result.error) throw toCombinedRpcError(result.error);
   const page =
     result.data ?? {

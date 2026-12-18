@@ -19,12 +19,20 @@ import {
   setOptimisticPairUpJoinState,
   subscribePairUpJoinState,
 } from "../../lib/pairUpJoinStore";
-import { resolvePhotoPromptOffer } from "../../lib/peoplePhotoPromptPolicy";
+import { getProfileByUserId } from "../../api/services/follows";
+import {
+  openRequiredPhotoParticipationPrompt,
+  resolveRequiredPhotoParticipation,
+} from "../../lib/peoplePhotoPromptPolicy";
+import {
+  isPeopleConnectProfilePhotoRequiredError,
+} from "../../lib/people/peopleConnectHardening";
 import {
   isPairUpPhotoPromptOpen,
-  openPairUpPhotoPrompt,
   subscribePairUpPhotoPrompt,
 } from "../../lib/pairUpPhotoPromptStore";
+import { REQUIRED_PHOTO_ELIGIBILITY_UNKNOWN_TOAST } from "../../lib/pairUpPhotoPromptCopy";
+import { getCachedViewerProfileForPhotoPrompt } from "../../lib/resolveViewerProfileForPhotoPrompt";
 import { showPairUpJoinToast } from "../../lib/showPairUpJoinToast";
 import { peopleUiCopy } from "../../pages/people/peopleUiCopy";
 import type { RootState } from "../../app/store";
@@ -34,8 +42,7 @@ import type { RootState } from "../../app/store";
  * detail actions). State comes from the batched Pair Up join store, so a page
  * of cards costs one RPC. Manage / note / leave UI lives in PairUpActiveOverlay.
  *
- * Join-first cold start: tapping P2P joins immediately; optional photo
- * enrichment may appear after a successful join (cadence-gated).
+ * New joins require one qualifying uploaded profile photo before mutation.
  */
 export default function PairUpActionButton({
   postId,
@@ -81,36 +88,31 @@ export default function PairUpActionButton({
   /** Active/joined must remain tappable for manage even while photo prompt is open. */
   const disabled = joined ? false : busy || resolving || photoPromptOpen;
 
-  const proceedJoin = useCallback(async (targetPostId: string): Promise<boolean> => {
-    setBusy(true);
-    const revert = setOptimisticPairUpJoinState(targetPostId, true);
-    try {
-      await joinPairUp(targetPostId);
-      showPairUpJoinToast(targetPostId);
-      return true;
-    } catch {
-      revert?.();
-      toast.error(peopleUiCopy.joinError);
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  }, []);
-
-  const maybeOpenPostJoinPhotoPrompt = useCallback(
-    (userId: string, targetPostId: string) => {
+  const proceedJoin = useCallback(
+    async (userId: string, targetPostId: string): Promise<boolean> => {
+      setBusy(true);
+      const revert = setOptimisticPairUpJoinState(targetPostId, true);
       try {
-        const profile = resolvePhotoPromptOffer(userId, "pair_up_join", false);
-        if (!profile) return;
-        openPairUpPhotoPrompt({
-          intentKey: `join-done:${targetPostId}`,
-          profileId: profile.profileId,
-          userId: profile.userId,
-          photos: profile.photos,
-          onContinue: () => {},
-        });
-      } catch {
-        /* Join already succeeded — photo prompt is optional enrichment. */
+        await joinPairUp(targetPostId);
+        showPairUpJoinToast(targetPostId);
+        return true;
+      } catch (err) {
+        revert?.();
+        if (isPeopleConnectProfilePhotoRequiredError(err)) {
+          const profile = getCachedViewerProfileForPhotoPrompt(userId);
+          if (profile) {
+            openRequiredPhotoParticipationPrompt({
+              intentKey: `join:${targetPostId}`,
+              profile,
+              recovery: true,
+            });
+          }
+          return false;
+        }
+        toast.error(peopleUiCopy.joinError);
+        return false;
+      } finally {
+        setBusy(false);
       }
     },
     [],
@@ -135,10 +137,21 @@ export default function PairUpActionButton({
     const userId = authUserId;
     if (!userId) return;
 
-    const ok = await proceedJoin(postId);
-    if (!ok) return;
+    const decision = resolveRequiredPhotoParticipation(userId);
+    if (decision.status === "unknown") {
+      void getProfileByUserId(userId).catch(() => {});
+      toast.error(REQUIRED_PHOTO_ELIGIBILITY_UNKNOWN_TOAST);
+      return;
+    }
+    if (decision.status === "require_photo") {
+      openRequiredPhotoParticipationPrompt({
+        intentKey: `join:${postId}`,
+        profile: decision.profile,
+      });
+      return;
+    }
 
-    void maybeOpenPostJoinPhotoPrompt(userId, postId);
+    await proceedJoin(userId, postId);
   };
 
   const Icon = joined ? PiHandshakeFill : PiHandshake;

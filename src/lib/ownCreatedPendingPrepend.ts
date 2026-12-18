@@ -3,6 +3,7 @@
  * a FeedItem-shaped row locally without forcing a Created-list refetch.
  */
 import type { FeedItem } from "../api/queries/getPublicFeed";
+import { contentGeographicFromRow } from "./contentGeographic";
 import type { Profile } from "../contexts/ProfileContext";
 
 export const OWN_CREATED_PREPEND_PENDING_KEY =
@@ -44,6 +45,10 @@ export type OwnCreatedPrependPendingPayload = {
   visibility?: "public" | "friends" | "private" | null;
   activities: OwnCreatedPrependActivityStored[];
   markerAt: string;
+  discovery_place_id?: number | null;
+  discovery_country_code?: string | null;
+  discovery_label?: string | null;
+  discovery_timezone?: string | null;
   /** PV3.4 compact published media manifest for creator-first paint. */
   media_order?: unknown;
   post_media?: unknown;
@@ -233,6 +238,7 @@ function parsePayload(raw: string): OwnCreatedPrependPendingPayload | null {
       visibility,
       activities,
       markerAt,
+      ...contentGeographicFromRow(o),
       media_order: o.media_order ?? undefined,
       post_media: o.post_media ?? undefined,
     };
@@ -364,6 +370,7 @@ export function buildLocalPrependedFeedItem(
     anonymous_avatar: null,
     created_at: pending.created_at,
     selected_dates: pending.selected_dates,
+    ...contentGeographicFromRow(pending),
     tags: pending.tags,
     author_id: pending.authorId,
     author,

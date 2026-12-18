@@ -24,6 +24,7 @@ import { applyTheme, getInitialTheme } from "./lib/theme";
 import { initDmMessageTextSize } from "./lib/messages/dmMessageTextSize";
 import { BrowserRouter } from "react-router-dom";
 import { RetainedRouteSignals } from "./lib/retainedTabRoute";
+import { DiscoveryLocationMount } from "./lib/DiscoveryLocationMount";
 import { CreateChooserProvider } from "./context/CreateChooserContext";
 import { OwlMessageModalProvider } from "./context/OwlMessageModalContext";
 import OnboardingWrapper from "./components/onboarding/OnboardingWrapper";
@@ -205,6 +206,7 @@ function App() {
       {/* Router MUST wrap BottomTab and all route content */}
       <BrowserRouter>
         <RetainedRouteSignals>
+        <DiscoveryLocationMount />
         <PublicDocumentSeo />
         {!showSplash && isNativeApp() && <NativePushTapNavigationBridge />}
         {!showSplash && isNativeApp() && <NativePushForegroundBridge />}

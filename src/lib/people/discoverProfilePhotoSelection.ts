@@ -1,13 +1,13 @@
 /**
- * Discover-only profile photo selection — excludes Google OAuth provider URLs
- * from presentation while preserving EchoToo managed uploads and ambiguous sources.
+ * Discover-only profile photo selection — aligns with the shared loadable-face
+ * contract (Google / Echo / unloadable excluded) while preserving managed and
+ * supported legacy HTTPS uploads for presentation.
  */
 import {
   isManagedProfilePhotoStoragePath,
-  normalizeProfilePhotos,
-  PROFILE_PHOTOS_MAX,
 } from "../profilePhotos";
 import { isAvatarPresetValue } from "../avatarPresets";
+import { listQualifyingUploadedProfilePhotos } from "../avatarDisplayUrl";
 
 const GOOGLE_USERCONTENT_SUFFIX = ".googleusercontent.com";
 
@@ -32,26 +32,18 @@ export function isGoogleOAuthProviderPhotoUrl(
 }
 
 /**
- * Photos shown in Discover after merge: drop Google provider URLs; keep order.
- * Managed EchoToo uploads for `userId` are kept; other non-Google paths are kept
- * (ambiguous https / legacy) to avoid dropping unknown legitimate photos.
+ * Photos shown in Discover after merge: same displayable-upload filter as
+ * {@link listQualifyingUploadedProfilePhotos} / resolveProfileIdentityMedia.
+ * Keeps order; drops Google, Echo tokens, and unloadable entries.
  */
 export function filterDiscoverPresentationPhotos(
   photos: readonly string[],
   userId: string | null | undefined
 ): string[] {
   void userId;
-  const normalized = normalizeProfilePhotos(photos);
-  const out: string[] = [];
-  const seen = new Set<string>();
-  for (const path of normalized) {
-    if (seen.has(path)) continue;
-    if (isGoogleOAuthProviderPhotoUrl(path)) continue;
-    seen.add(path);
-    out.push(path);
-    if (out.length >= PROFILE_PHOTOS_MAX) break;
-  }
-  return out;
+  return listQualifyingUploadedProfilePhotos(
+    Array.isArray(photos) ? [...photos] : [],
+  );
 }
 
 /** Clamp shared carousel index when the filtered collection shrinks. */

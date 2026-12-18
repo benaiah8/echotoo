@@ -7,7 +7,7 @@
 
 import type { ConversationMemberRow } from "../api/services/messaging";
 import type { GroupUpSourceContext } from "./people/types";
-import { setCachedAvatar } from "./avatarCache";
+import { primeMessagingParticipantAvatarCache } from "./messagingParticipantFacePrime";
 
 export const GROUP_IDENTITY_PERSIST_SCHEMA = 1 as const;
 /** Soft window — still returned; background revalidate. */
@@ -392,16 +392,19 @@ export function deriveMemberPreviewFromMembers(
 function primeAvatarsFromPreview(preview: GroupMemberPreview[] | undefined) {
   if (!preview) return;
   for (const m of preview) {
-    const url = (m.avatarUrl ?? "").trim();
-    if (url && m.userId) setCachedAvatar(m.userId, url);
+    // Arch-5A.1: compact face (Echo when Google-only / empty photo).
+    primeMessagingParticipantAvatarCache({
+      userId: m.userId,
+      avatarUrl: m.avatarUrl,
+      echoPreset: m.echoPreset,
+    });
   }
 }
 
 function primeAvatarsFromMembers(members: ConversationMemberRow[] | undefined) {
   if (!members) return;
   for (const m of members) {
-    const url = (m.avatar_url ?? "").trim();
-    if (url && m.user_id) setCachedAvatar(m.user_id, url);
+    primeMessagingParticipantAvatarCache(m);
   }
 }
 
@@ -697,6 +700,69 @@ export function getGroupIdentityFreshness(
   entry: GroupConversationIdentityEntry
 ): GroupIdentityFreshness {
   return isGroupIdentityFresh(entry) ? "fresh" : "stale";
+}
+
+/**
+ * Arch-5A.1C: authoritative per-member identity patch (no preserve-on-empty merge).
+ * Explicit null avatar/echo from `apply*` wins. Idempotent reference stability.
+ */
+export function patchGroupConversationMemberIdentity(
+  viewerUserId: string,
+  subjectUserId: string,
+  applyMember: (member: ConversationMemberRow) => ConversationMemberRow,
+  applyPreview: (preview: GroupMemberPreview) => GroupMemberPreview,
+): boolean {
+  const viewer = (viewerUserId ?? "").trim();
+  const subject = (subjectUserId ?? "").trim();
+  if (!viewer || !subject) return false;
+
+  const prefix = `${viewer}:`;
+  let anyChanged = false;
+  const now = Date.now();
+
+  for (const [key, entry] of [...memory.entries()]) {
+    if (!key.startsWith(prefix)) continue;
+
+    let members = entry.members;
+    let membersChanged = false;
+    if (members?.length) {
+      const nextMembers = members.map((m) => {
+        if (m.user_id !== subject) return m;
+        const patched = applyMember(m);
+        if (patched !== m) membersChanged = true;
+        return patched;
+      });
+      if (membersChanged) members = nextMembers;
+    }
+
+    let memberPreview = entry.memberPreview;
+    let previewChanged = false;
+    if (memberPreview?.length) {
+      const nextPreview = memberPreview.map((p) => {
+        if (p.userId !== subject) return p;
+        const patched = applyPreview(p);
+        if (patched !== p) previewChanged = true;
+        return patched;
+      });
+      if (previewChanged) memberPreview = nextPreview;
+    }
+
+    if (!membersChanged && !previewChanged) continue;
+    anyChanged = true;
+
+    const next: GroupConversationIdentityEntry = {
+      ...entry,
+      members,
+      memberPreview,
+      updatedAt: now,
+      ...(membersChanged ? { membersUpdatedAt: now } : {}),
+      ...(previewChanged ? { previewUpdatedAt: now } : {}),
+    };
+    touchMemory(key, next);
+    persistEntry(viewer, next);
+  }
+
+  return anyChanged;
 }
 
 /** Test-only. */

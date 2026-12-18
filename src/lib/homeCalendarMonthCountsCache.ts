@@ -4,6 +4,7 @@ import {
   type HomeHangoutOccurrenceDayCountsMap,
 } from "../api/queries/getHomeHangoutOccurrenceDayCounts";
 import { HOME_EVENT_TIMEZONE } from "./homeFeedConstants";
+import { discoveryRequestScope } from "./discoveryRequest";
 
 const TTL_MS = 5 * 60 * 1000;
 
@@ -29,7 +30,7 @@ export function homeCalendarCountsCacheKey(params: {
   friendsOnly: boolean;
   occursTz: string;
 }): string {
-  return `${params.viewerKey}|${params.monthStartYmd}|${params.friendsOnly ? "1" : "0"}|${params.occursTz}`;
+  return `${params.viewerKey}|${params.monthStartYmd}|${params.friendsOnly ? "1" : "0"}|${params.occursTz}${discoveryRequestScope()}`;
 }
 
 export async function resolveHomeCalendarViewerKey(): Promise<string> {

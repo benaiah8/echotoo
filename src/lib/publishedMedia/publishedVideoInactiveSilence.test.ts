@@ -44,6 +44,17 @@ describe("resolvePublishedVideoElementMuted", () => {
       }),
     ).toBe(true);
   });
+
+  it("forces mute while audible autoplay is blocked even when UI prefers sound", () => {
+    expect(
+      resolvePublishedVideoElementMuted({
+        isActive: true,
+        silenceWhenInactive: true,
+        uiMuted: false,
+        audibleAutoplayBlocked: true,
+      }),
+    ).toBe(true);
+  });
 });
 
 describe("applyPublishedVideoInactiveSilence", () => {

@@ -4,6 +4,7 @@ import { syncAppSafeAreaBottom } from "../../lib/appSafeAreaBottom";
 import { blurActiveEditableFirst } from "../../lib/blurActiveEditableFirst";
 import { useCreateKeyboardInset } from "../../hooks/useCreateKeyboardInset";
 import { useOverlayBackgroundScrollLock } from "../../hooks/useOverlayBackgroundScrollLock";
+import type { BackgroundScrollLockMode } from "../../lib/backgroundScrollLock";
 import { isAndroid } from "../../lib/storage/utils/capacitorDetection";
 
 /**
@@ -63,6 +64,21 @@ interface BottomDrawerProps {
    * so closing this drawer does not unlock the page underneath.
    */
   disableBodyScrollLock?: boolean;
+  /**
+   * Default overlay lock. Geographic sheets pass android-overflow so Android
+   * keeps overflow locking without fixed-body. Other drawers stay on overlay.
+   */
+  scrollLockMode?: Extract<BackgroundScrollLockMode, "overlay" | "android-overflow">;
+  /**
+   * Default true. The geographic location editor opts out so its own sheet
+   * frost is the only blur. The dim scrim stays.
+   */
+  backdropBlur?: boolean;
+  /**
+   * Geographic location editor. The sheet surface owns the bottom inset, so
+   * the transparent shell does not add a second safe-area pad that clips it.
+   */
+  contentOwnsSafeArea?: boolean;
   /**
    * Presentation-only: hide the default edge-to-edge sheet chrome so children
    * can render an inset frosted panel (keyboard inset / lift unchanged).
@@ -132,6 +148,9 @@ export default function BottomDrawer({
   overlayStyle,
   onOverlayPointerDownCapture,
   disableBodyScrollLock = false,
+  scrollLockMode = "overlay",
+  backdropBlur = true,
+  contentOwnsSafeArea = false,
   transparentSheet = false,
   backdropVariant = "default",
   liftWithKeyboard = false,
@@ -159,11 +178,13 @@ export default function BottomDrawer({
     : maxHeight;
 
   /** Avoid stacking home-indicator padding on top of an open keyboard inset. */
-  const sheetPaddingBottom = keyboardShrinksSheet
-    ? "0.75rem"
-    : transparentSheet
-      ? "max(0.75rem, calc(0.5rem + var(--safe-area-bottom-layout)))"
-      : "max(1.25rem, calc(0.75rem + var(--safe-area-bottom-layout)))";
+  const sheetPaddingBottom = contentOwnsSafeArea
+    ? "0px"
+    : keyboardShrinksSheet
+      ? "0.75rem"
+      : transparentSheet
+        ? "max(0.75rem, calc(0.5rem + var(--safe-area-bottom-layout)))"
+        : "max(1.25rem, calc(0.75rem + var(--safe-area-bottom-layout)))";
 
   const shrinkContentBodyMaxHeight =
     footer != null && shrinkSheetToContent
@@ -199,7 +220,7 @@ export default function BottomDrawer({
     return () => clearTimeout(timer);
   }, [open]);
 
-  useOverlayBackgroundScrollLock(open && !disableBodyScrollLock);
+  useOverlayBackgroundScrollLock(open && !disableBodyScrollLock, scrollLockMode);
 
   if (!isMounted) return null;
 
@@ -222,13 +243,18 @@ export default function BottomDrawer({
             ? {
                 backgroundColor:
                   "color-mix(in srgb, var(--drawer-backdrop, rgba(0, 0, 0, 0.5)) 42%, rgba(0, 0, 0, 0.62))",
-                backdropFilter: "blur(12px)",
-                WebkitBackdropFilter: "blur(12px)",
+                ...(backdropBlur
+                  ? { backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)" }
+                  : { backdropFilter: "none", WebkitBackdropFilter: "none" }),
               }
             : {
                 backgroundColor: "var(--drawer-backdrop, rgba(0, 0, 0, 0.28))",
-                backdropFilter: "blur(var(--glass-blur))",
-                WebkitBackdropFilter: "blur(var(--glass-blur))",
+                ...(backdropBlur
+                  ? {
+                      backdropFilter: "blur(var(--glass-blur))",
+                      WebkitBackdropFilter: "blur(var(--glass-blur))",
+                    }
+                  : { backdropFilter: "none", WebkitBackdropFilter: "none" }),
               }
         }
         onPointerDown={(e) => {

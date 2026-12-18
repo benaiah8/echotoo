@@ -27,16 +27,13 @@ import { shouldShowPeopleFilteredEnd } from "../../lib/people/peopleFilteredEnd"
 import { appHomePath } from "../../lib/webAppRouting";
 import type { RootState } from "../../app/store";
 import {
-  GROUP_UP_JOIN_PHOTO_PROMPT_DESCRIPTION,
-  GROUP_UP_JOIN_PHOTO_PROMPT_TITLE,
-} from "../../lib/pairUpPhotoPromptCopy";
+  ensureGroupUpPhotoParticipation,
+  recoverGroupUpPhotoRequiredError,
+} from "../../lib/groupUpPhotoParticipationGate";
 import {
   isPairUpPhotoPromptOpen,
-  openPairUpPhotoPrompt,
   subscribePairUpPhotoPrompt,
 } from "../../lib/pairUpPhotoPromptStore";
-import { isPeoplePhotoPromptBypassed } from "../../lib/peoplePhotoPromptSession";
-import { resolvePhotoPromptOffer } from "../../lib/peoplePhotoPromptPolicy";
 import type {
   GroupUpBrowseTab,
   GroupUpDeckScopeSnapshot,
@@ -99,7 +96,7 @@ import GroupUpRequestNoteComposer, {
   type GroupUpRequestComposerContext,
   type GroupUpRequestComposerState,
 } from "../../components/people/GroupUpRequestNoteComposer";
-import { peopleFeedContentTopPad } from "../../lib/people/peopleFeedLayout";
+import { peopleFeedContentBottomPad, peopleFeedContentTopPad } from "../../lib/people/peopleFeedLayout";
 import type { ProfileIdentityMediaSource } from "../../lib/profileIdentityMedia";
 import { peopleUiCopy } from "./peopleUiCopy";
 import {
@@ -224,6 +221,9 @@ function requestErrorToast(
       break;
     case "unavailable":
       toast.error(peopleUiCopy.groupUpBrowseUnavailable);
+      break;
+    case "photo_required":
+      /* Recovery opens required-photo prompt at the call site. */
       break;
     default:
       toast.error(peopleUiCopy.groupUpBrowseRequestError);
@@ -748,6 +748,16 @@ export default function GroupUpDeckBody({
     ): Promise<ProceedRequestOutcome> => {
       const id = target.opportunity_id?.trim() || "";
       if (!id) return "skipped";
+      const userId = authUserId;
+      if (!userId) return "skipped";
+      if (
+        !ensureGroupUpPhotoParticipation({
+          userId,
+          intentKey: `group-up-request:${id}`,
+        })
+      ) {
+        return "skipped";
+      }
       if (!tryBeginMutation(id, "request")) return "skipped";
 
       const note = trimGroupUpRequestNote(draftNote ?? "");
@@ -831,6 +841,14 @@ export default function GroupUpDeckBody({
             viewer_state: prevState,
             request_id: prevRequestId,
           });
+          if (
+            recoverGroupUpPhotoRequiredError(err, {
+              userId,
+              intentKey: `group-up-request:${id}`,
+            })
+          ) {
+            return "error";
+          }
           const kind = classifyGroupUpRequestError(err);
           if (
             kind === "unavailable" ||
@@ -848,6 +866,7 @@ export default function GroupUpDeckBody({
       }
     },
     [
+      authUserId,
       endMutation,
       onRemoveCandidate,
       patchScope,
@@ -918,33 +937,18 @@ export default function GroupUpDeckBody({
     const userId = authUserId;
     if (!userId) return;
 
-    if (isPeoplePhotoPromptBypassed()) {
-      openRequestComposer(target);
-      return;
-    }
-
     setJoinResolving(true);
     try {
-      const profile = resolvePhotoPromptOffer(userId, "group_up_request", false);
-      if (!profile) {
-        openRequestComposer(target);
+      if (
+        !ensureGroupUpPhotoParticipation({
+          userId,
+          intentKey: `group-up-request:${id}`,
+        })
+      ) {
+        /* Required prompt; card/scroll context retained. Deliberate Join again. */
         return;
       }
-
-      const opened = openPairUpPhotoPrompt({
-        intentKey: `group-up-request:${id}`,
-        profileId: profile.profileId,
-        userId: profile.userId,
-        photos: profile.photos,
-        title: GROUP_UP_JOIN_PHOTO_PROMPT_TITLE,
-        description: GROUP_UP_JOIN_PHOTO_PROMPT_DESCRIPTION,
-        onContinue: () => {
-          openRequestComposer(target);
-        },
-      });
-      if (!opened) {
-        return;
-      }
+      openRequestComposer(target);
     } finally {
       setJoinResolving(false);
     }
@@ -1172,17 +1176,22 @@ export default function GroupUpDeckBody({
       }
       return (
         <div
-          className="relative flex min-h-0 flex-1 flex-col"
-          style={{ paddingTop: listTopChromePad }}
+          className="relative flex min-h-0 flex-1 flex-col items-center justify-center"
+          style={{ paddingTop: listTopChromePad, paddingBottom: peopleFeedContentBottomPad() }}
           data-people-group-up-empty-new="true"
           data-people-feed-out-of-list-chrome="true"
         >
           <PeopleDeckEmptyCard
             kind="groups_new"
-            title={peopleUiCopy.groupUpBrowseNewEmpty}
-            body={peopleUiCopy.groupUpBrowseNewEmptyBody}
-            ctaLabel={peopleUiCopy.groupUpBrowseNewEmptyCta}
-            onCta={() => navigate(appHomePath())}
+            discovery={{
+              geographic: true,
+              base: {
+                title: peopleUiCopy.groupUpBrowseNewEmpty,
+                body: peopleUiCopy.groupUpBrowseNewEmptyBody,
+                ctaLabel: peopleUiCopy.groupUpBrowseNewEmptyCta,
+                onCta: () => navigate(appHomePath()),
+              },
+            }}
           />
         </div>
       );
@@ -1276,16 +1285,21 @@ export default function GroupUpDeckBody({
     }
     return (
       <div
-        className="relative flex min-h-0 flex-1 flex-col"
-        style={{ paddingTop: listTopChromePad }}
+        className="relative flex min-h-0 flex-1 flex-col items-center justify-center"
+        style={{ paddingTop: listTopChromePad, paddingBottom: peopleFeedContentBottomPad() }}
         data-people-feed-out-of-list-chrome="true"
       >
         <PeopleDeckEmptyCard
           kind="groups_new"
-          title={peopleUiCopy.groupUpBrowseNewEmpty}
-          body={peopleUiCopy.groupUpBrowseNewEmptyBody}
-          ctaLabel={peopleUiCopy.groupUpBrowseNewEmptyCta}
-          onCta={() => navigate(appHomePath())}
+          discovery={{
+            geographic: true,
+            base: {
+              title: peopleUiCopy.groupUpBrowseNewEmpty,
+              body: peopleUiCopy.groupUpBrowseNewEmptyBody,
+              ctaLabel: peopleUiCopy.groupUpBrowseNewEmptyCta,
+              onCta: () => navigate(appHomePath()),
+            },
+          }}
         />
       </div>
     );
@@ -1294,6 +1308,20 @@ export default function GroupUpDeckBody({
   const handleGroupsHeart = (row: GroupUpCandidate) => {
     const intent = groupUpHeartIntent(row.viewer_state);
     if (intent === "compose" && browseTab === "new") {
+      if (joinResolving || photoPromptOpen) return;
+      if (mutationIds.has(row.opportunity_id?.trim() || "")) return;
+      if (!ensureAuthed()) return;
+      const userId = authUserId;
+      if (!userId) return;
+      if (
+        !ensureGroupUpPhotoParticipation({
+          userId,
+          intentKey: `group-up-request:${row.opportunity_id}`,
+        })
+      ) {
+        /* Required prompt; preserve card. Deliberate Join/Heart again. */
+        return;
+      }
       openRequestComposer(row);
       return;
     }

@@ -514,4 +514,95 @@ describe("backgroundScrollLock", () => {
     expect(getBackgroundScrollLockOwnerCount()).toBe(0);
     expect(scrollY).toBe(3200);
   });
+
+  it("Android android-overflow locks overflow without fixed-body and restores styles", async () => {
+    const cap = await import("./storage/utils/capacitorDetection");
+    vi.mocked(cap.isNativeApp).mockReturnValue(true);
+    vi.mocked(cap.isIOS).mockReturnValue(false);
+    bodyStyle.position = "relative";
+    bodyStyle.top = "2px";
+    scrollY = 640;
+
+    const { acquireBackgroundScrollLock, getBackgroundScrollLockOwnerCount } =
+      await import("./backgroundScrollLock");
+
+    const release = acquireBackgroundScrollLock("android-overflow");
+    expect(htmlStyle.overflow).toBe("hidden");
+    expect(bodyStyle.overflow).toBe("hidden");
+    expect(htmlStyle.overscrollBehavior).toBe("none");
+    expect(bodyStyle.overscrollBehavior).toBe("none");
+    expect(bodyStyle.position).toBe("relative");
+    expect(bodyStyle.top).toBe("2px");
+    expect(scrollY).toBe(640);
+
+    release();
+    release();
+    expect(getBackgroundScrollLockOwnerCount()).toBe(0);
+    expect(bodyStyle.overflow).toBe("auto");
+    expect(bodyStyle.position).toBe("relative");
+    expect(bodyStyle.top).toBe("2px");
+    expect(scrollY).toBe(640);
+  });
+
+  it("iOS android-overflow still applies fixed-body", async () => {
+    const cap = await import("./storage/utils/capacitorDetection");
+    vi.mocked(cap.isNativeApp).mockReturnValue(true);
+    vi.mocked(cap.isIOS).mockReturnValue(true);
+    scrollY = 80;
+
+    const { acquireBackgroundScrollLock } = await import("./backgroundScrollLock");
+    const release = acquireBackgroundScrollLock("android-overflow");
+    expect(bodyStyle.position).toBe("fixed");
+    expect(bodyStyle.top).toBe("-80px");
+    release();
+    expect(bodyStyle.position).toBe("");
+    expect(scrollY).toBe(80);
+  });
+
+  it("Android ordinary overlay still uses fixed-body and outranks android-overflow", async () => {
+    const cap = await import("./storage/utils/capacitorDetection");
+    vi.mocked(cap.isNativeApp).mockReturnValue(true);
+    vi.mocked(cap.isIOS).mockReturnValue(false);
+    scrollY = 50;
+
+    const { acquireBackgroundScrollLock } = await import("./backgroundScrollLock");
+    const geographic = acquireBackgroundScrollLock("android-overflow");
+    expect(bodyStyle.position).toBe("");
+
+    const ordinary = acquireBackgroundScrollLock("overlay");
+    expect(bodyStyle.position).toBe("fixed");
+    expect(bodyStyle.top).toBe("-50px");
+    expect(htmlStyle.overflow).toBe("hidden");
+
+    ordinary();
+    expect(bodyStyle.position).toBe("");
+    expect(bodyStyle.top).toBe("");
+    expect(htmlStyle.overflow).toBe("hidden");
+    expect(htmlStyle.overscrollBehavior).toBe("none");
+
+    geographic();
+    expect(bodyStyle.overflow).toBe("auto");
+    expect(htmlStyle.overscrollBehavior).toBe("");
+    expect(scrollY).toBe(50);
+  });
+
+  it("rapid android-overflow open and close leaves no stale body styles", async () => {
+    const cap = await import("./storage/utils/capacitorDetection");
+    vi.mocked(cap.isNativeApp).mockReturnValue(true);
+    bodyStyle.overflow = "auto";
+    bodyStyle.position = "";
+
+    const { acquireBackgroundScrollLock, isBackgroundScrollLockActive } =
+      await import("./backgroundScrollLock");
+
+    for (let i = 0; i < 4; i += 1) {
+      const release = acquireBackgroundScrollLock("android-overflow");
+      expect(bodyStyle.position).toBe("");
+      expect(bodyStyle.overflow).toBe("hidden");
+      release();
+    }
+    expect(isBackgroundScrollLockActive()).toBe(false);
+    expect(bodyStyle.overflow).toBe("auto");
+    expect(bodyStyle.position).toBe("");
+  });
 });

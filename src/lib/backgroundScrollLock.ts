@@ -6,8 +6,10 @@
  * for page shells with an internal scroller, or `acquireBackgroundScrollLock`.
  * Application components must not set html/body overflow or fixed-body styles.
  *
- * Two owner modes, one refcount:
+ * Owner modes, one refcount:
  * - overlay: overflow + overscroll + scrollbar padding + native/iOS fixed-body
+ * - android-overflow: same overflow lock, but Android skips fixed-body.
+ *   iOS still uses fixed-body. Ordinary overlay owners still upgrade to it.
  * - page: overflow-only (Create Finalize). No fixed-body; keyboard/layout stay intact.
  *
  * Physical lock strength follows current owners. Overlay presence upgrades to
@@ -18,7 +20,7 @@
 
 import { isIOS, isNativeApp } from "./storage/utils/capacitorDetection";
 
-export type BackgroundScrollLockMode = "overlay" | "page";
+export type BackgroundScrollLockMode = "overlay" | "page" | "android-overflow";
 
 type SavedStyles = {
   htmlOverflow: string;
@@ -49,16 +51,27 @@ const SCROLL_RESTORE_EPSILON_PX = 1;
 const owners = new Map<symbol, BackgroundScrollLockMode>();
 let snapshot: Snapshot | null = null;
 
-function overlayOwnerCount(): number {
+function overlayStrengthCount(): number {
   let n = 0;
   for (const mode of owners.values()) {
-    if (mode === "overlay") n += 1;
+    if (mode === "overlay" || mode === "android-overflow") n += 1;
   }
   return n;
 }
 
+/**
+ * Fixed-body blanks promoted feed layers on Android WebView.
+ * Geographic sheets use android-overflow so Android keeps overflow locking
+ * without that positioning. An ordinary overlay owner still applies it.
+ * iOS keeps fixed-body for every overlay-strength owner.
+ */
 function wantsFixedBody(): boolean {
-  return overlayOwnerCount() > 0 && (isIOS() || isNativeApp());
+  if (!(isIOS() || isNativeApp())) return false;
+  for (const mode of owners.values()) {
+    if (mode === "overlay") return true;
+    if (mode === "android-overflow" && isIOS()) return true;
+  }
+  return false;
 }
 
 function readSavedStyles(): SavedStyles {
@@ -200,11 +213,10 @@ function syncPhysicalLock(): void {
   captureSnapshotIfNeeded();
   applyOverflowLock();
 
-  if (overlayOwnerCount() > 0) {
+  if (overlayStrengthCount() > 0) {
     applyOverlayExtras();
-    if (wantsFixedBody()) {
-      applyFixedBody();
-    }
+    if (wantsFixedBody()) applyFixedBody();
+    else restoreFixedBodyFromSnapshot();
     return;
   }
 

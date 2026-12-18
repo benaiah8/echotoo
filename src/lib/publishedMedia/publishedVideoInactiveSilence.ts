@@ -10,8 +10,14 @@ export function resolvePublishedVideoElementMuted(options: {
   silenceWhenInactive: boolean;
   /** React / preference muted for active playback. */
   uiMuted: boolean;
+  /**
+   * Browser denied audible autoplay for this player lifecycle.
+   * Forces element mute even if UI briefly prefers sound.
+   */
+  audibleAutoplayBlocked?: boolean;
 }): boolean {
   if (options.silenceWhenInactive && !options.isActive) return true;
+  if (options.audibleAutoplayBlocked) return true;
   return options.uiMuted;
 }
 

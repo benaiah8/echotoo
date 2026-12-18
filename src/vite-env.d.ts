@@ -27,6 +27,14 @@ interface ImportMetaEnv {
    * Set to "false" (or "0") to paint the accepted RPC page in one pass. Rebuild required.
    */
   readonly VITE_COMBINED_STAGED_PRESENT?: string;
+  /**
+   * Development-server write lab. Exact value "1" allows profile, preference,
+   * and geographic publish writes from `npm run dev` only.
+   * Production and store builds ignore it.
+   */
+  readonly VITE_GEOGRAPHIC_PERSISTENCE_LOCAL?: string;
+  /** Nonce returned by the disposable lab's echotoo_lab_marker function. */
+  readonly VITE_GEOGRAPHIC_LAB_MARKER?: string;
 }
 
 interface ImportMeta {

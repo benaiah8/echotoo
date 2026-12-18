@@ -10,10 +10,12 @@ import {
   addisTodayYmd,
   fetchTodayDiscoverEvents,
   fetchTodayOpenPlans,
+  peopleTodayScopeTransition,
   rotateDiscoverEventsWindow,
   shouldFetchPeopleToday,
   type TodaySectionMode,
 } from "../lib/people/peopleDiscoverToday";
+import { useLiveDiscoveryScope } from "../lib/useBrowsingDiscoveryScope";
 import type { OpenPlanCandidate, PairUpCandidate } from "../lib/people/types";
 
 type Section<T> = {
@@ -55,6 +57,8 @@ export function usePeopleDiscoverToday(input: {
   sections: TodaySectionMode;
 }) {
   const enabled = shouldFetchPeopleToday(input);
+  const discoveryScope = useLiveDiscoveryScope();
+  const discoveryScopeRef = useRef(discoveryScope);
   const sections = input.sections;
   const [events, setEvents] = useState<Section<PairUpCandidate>>(emptySection);
   const [plans, setPlans] = useState<Section<OpenPlanCandidate>>(emptySection);
@@ -110,7 +114,8 @@ export function usePeopleDiscoverToday(input: {
         error: false,
         loaded: true,
       }));
-    } catch {
+    } catch (err) {
+      if (err instanceof Error && err.message === "discovery-superseded") return;
       if (gen !== eventsGenRef.current) return;
       setEvents((prev) => ({
         ...prev,
@@ -145,7 +150,8 @@ export function usePeopleDiscoverToday(input: {
         error: false,
         loaded: true,
       }));
-    } catch {
+    } catch (err) {
+      if (err instanceof Error && err.message === "discovery-superseded") return;
       if (gen !== plansGenRef.current) return;
       setPlans((prev) => ({
         ...prev,
@@ -217,6 +223,27 @@ export function usePeopleDiscoverToday(input: {
     },
     [enabled, loadEvents, loadPlans]
   );
+
+  useEffect(() => {
+    const action = peopleTodayScopeTransition({
+      enabled,
+      previousScope: discoveryScopeRef.current,
+      nextScope: discoveryScope,
+    });
+    discoveryScopeRef.current = discoveryScope;
+    if (action === "ignore") return;
+    eventsGenRef.current += 1;
+    plansGenRef.current += 1;
+    setEvents(emptySection());
+    setPlans(emptySection());
+    if (action !== "reload") return;
+    const nextDay = addisTodayYmd();
+    if (!nextDay) return;
+    dayRef.current = nextDay;
+    setDay(nextDay);
+    if (sections !== "plans") void loadEvents(nextDay, null);
+    if (sections !== "events") void loadPlans(nextDay, null);
+  }, [discoveryScope, enabled, loadEvents, loadPlans, sections]);
 
   useEffect(() => {
     if (!enabled) return;

@@ -38,8 +38,11 @@ import {
   cityPickFollowUp,
   contentLocationUiVisible,
   devicePlaceSuggestion,
+  explicitRemoteContentCity,
   getComposerPlaceView,
   hydrateComposerPlace,
+  subscribeComposerPlace,
+  remotePostNeedsDateConfirmation,
   type ContentPlaceSelection,
 } from "../lib/contentLocation";
 import { getDiscoveryLocationState, subscribeDiscoveryLocation } from "../lib/discoveryLocation";
@@ -206,6 +209,12 @@ import {
   createFlowPrimaryCtaLabel,
 } from "../lib/postTypeLabels";
 import { getCachedAvatar } from "../lib/avatarCache";
+import {
+  publishVerifiedViewerFace,
+  readViewerScopedFaceToken,
+  splitViewerFaceToken,
+} from "../lib/viewerAvatarPresentation";
+import { resolvePrimaryProfileFaceUrl } from "../lib/avatarDisplayUrl";
 import {
   extractV4KeyInfoValues,
   mergeV4KeyInfoIntoAdditionalInfo,
@@ -529,6 +538,7 @@ function readInitialPostAuthor(
 ): {
   avatar_url?: string | null;
   display_name?: string | null;
+  echo_preset?: string | null;
 } | null {
   const initialPost = editData?.returnState?.initialPost;
   if (!initialPost || typeof initialPost !== "object") return null;
@@ -537,11 +547,25 @@ function readInitialPostAuthor(
   const a = author as {
     avatar_url?: string | null;
     display_name?: string | null;
+    echo_preset?: string | null;
   };
-  return {
+  const out: {
+    avatar_url?: string | null;
+    display_name?: string | null;
+    echo_preset?: string | null;
+  } = {
     avatar_url: typeof a.avatar_url === "string" ? a.avatar_url : null,
     display_name: typeof a.display_name === "string" ? a.display_name : null,
   };
+  if (Object.prototype.hasOwnProperty.call(a, "echo_preset")) {
+    out.echo_preset =
+      typeof a.echo_preset === "string"
+        ? a.echo_preset
+        : a.echo_preset === null
+          ? null
+          : null;
+  }
+  return out;
 }
 
 export default function CreateFinalizePage() {
@@ -990,17 +1014,8 @@ export default function CreateFinalizePage() {
   const [locationSheetOpen, setLocationSheetOpen] = useState(false);
   const [settingsSheetOpen, setSettingsSheetOpen] = useState(false);
   const [settingsStartOnCity, setSettingsStartOnCity] = useState(false);
-  const [dismissedRemotePlaceId, setDismissedRemotePlaceId] = useState<number | null>(() => {
-    if (presenting || isEditMode) return null;
-    try {
-      const raw = localStorage.getItem("draftMeta");
-      if (!raw) return null;
-      const id = (JSON.parse(raw) as { remoteEventDismissedPlaceId?: unknown }).remoteEventDismissedPlaceId;
-      return typeof id === "number" ? id : null;
-    } catch {
-      return null;
-    }
-  });
+  const [remotePostConfirmOpen, setRemotePostConfirmOpen] = useState(false);
+  const continueRemotePostRef = useRef(false);
   const contentKind = postType === "hangout" ? "event" : "post";
   useEffect(() => {
     if (presenting || !contentLocationUiVisible()) return;
@@ -1449,34 +1464,17 @@ export default function CreateFinalizePage() {
     setSettingsSheetOpen(true);
   }, []);
 
-  const handleContentCityPicked = useCallback((place: ContentPlaceSelection) => {
+  const handleContentCityPicked = useCallback((_place: ContentPlaceSelection) => {
     const follow = cityPickFollowUp({
       kind: contentKind,
-      placeId: place.geonameId,
-      devicePlaceId: devicePlaceSuggestion(getDiscoveryLocationState())?.geonameId ?? null,
       hasSchedule: hasValidSavedStructuredSchedule({
         selectedDatesLength: selectedDates.length,
         recurrenceDaysLength: recurrenceDays.length,
         isRecurring,
       }),
-      editing: isEditMode,
     });
-    if (follow === "date") {
-      openDateSheetDirect();
-      return;
-    }
-    if (follow !== "suggest-event") return;
-    setDismissedRemotePlaceId((current) => {
-      if (current === place.geonameId) return current;
-      persistDraftMetaPatch({ remoteEventDismissedPlaceId: null });
-      return null;
-    });
-  }, [contentKind, isEditMode, isRecurring, openDateSheetDirect, persistDraftMetaPatch, recurrenceDays.length, selectedDates.length]);
-
-  const keepRemotePost = useCallback((placeId: number) => {
-    setDismissedRemotePlaceId(placeId);
-    persistDraftMetaPatch({ remoteEventDismissedPlaceId: placeId });
-  }, [persistDraftMetaPatch]);
+    if (follow === "date") openDateSheetDirect();
+  }, [contentKind, isRecurring, openDateSheetDirect, recurrenceDays.length, selectedDates.length]);
 
   const handleEventToPlaceConfirmClose = useCallback(() => {
     setEventToPlaceConfirmOpen(false);
@@ -1848,6 +1846,21 @@ export default function CreateFinalizePage() {
   ]);
 
   const captionHasText = caption.trim().length > 0;
+  const composerPlace = useSyncExternalStore(
+    subscribeComposerPlace,
+    getComposerPlaceView,
+    getComposerPlaceView
+  );
+  const deviceContentPlaceId = useSyncExternalStore(
+    subscribeDiscoveryLocation,
+    () => devicePlaceSuggestion(getDiscoveryLocationState())?.geonameId ?? null,
+    () => null
+  );
+  const remoteCityAccent = explicitRemoteContentCity({
+    source: composerPlace.source,
+    placeId: composerPlace.place?.geonameId ?? null,
+    devicePlaceId: deviceContentPlaceId,
+  });
 
   const captionMetaActionsProps = useMemo(
     () => ({
@@ -1864,6 +1877,7 @@ export default function CreateFinalizePage() {
       ratingEnabled,
       onRatingsClick: () => openSettingsSheet({ highlightRatings: true }),
       captionHasText,
+      remoteCityAccent,
     }),
     [
       captionHasText,
@@ -1875,6 +1889,7 @@ export default function CreateFinalizePage() {
       openLocationEditor,
       openSettingsSheet,
       ratingEnabled,
+      remoteCityAccent,
       requestOpenDateSheet,
       scheduleSheetOpen,
     ],
@@ -2084,10 +2099,13 @@ export default function CreateFinalizePage() {
     display_name?: string;
     username?: string;
     avatar_url?: string;
-  }>({
-    display_name: localStorage.getItem("my_display_name") || undefined,
-    username: localStorage.getItem("my_username") || undefined,
-    avatar_url: localStorage.getItem("my_avatar_url") || undefined,
+    echo_preset?: string | null;
+  }>(() => {
+    // Soft name seeds only — never unscoped my_avatar_url (Arch-5C).
+    return {
+      display_name: localStorage.getItem("my_display_name") || undefined,
+      username: localStorage.getItem("my_username") || undefined,
+    };
   });
 
   const [viewerAuthUserId, setViewerAuthUserId] = useState<string | null>(null);
@@ -2102,11 +2120,17 @@ export default function CreateFinalizePage() {
       const fromPost = readInitialPostAuthor(editData);
       const fromCache = authorUserId ? getCachedAvatar(authorUserId) : null;
       const url = (fromCache || fromPost?.avatar_url?.trim() || "").trim();
-      if (!url) return null;
+      const echoPreset =
+        fromPost && Object.prototype.hasOwnProperty.call(fromPost, "echo_preset")
+          ? (fromPost.echo_preset ?? null)
+          : undefined;
+      // Compact face: upload/cache URL, else Echo-only CTA still paints.
+      if (!url && echoPreset == null) return null;
       return {
-        url,
+        url: url || null,
         name: fromPost?.display_name || undefined,
         userId: authorUserId,
+        ...(echoPreset !== undefined ? { echoPreset } : {}),
       };
     }
 
@@ -2116,19 +2140,15 @@ export default function CreateFinalizePage() {
       (typeof localStorage !== "undefined"
         ? localStorage.getItem("my_user_id")
         : null);
-    let url: string | null = null;
-    try {
-      url = localStorage.getItem("my_avatar_url");
-    } catch {
-      url = null;
-    }
-    if (currentUserProfile.avatar_url) {
-      url = currentUserProfile.avatar_url;
-    }
-    if (uid) {
-      const cached = getCachedAvatar(uid);
-      if (cached) url = cached;
-    }
+    const fromProfile = splitViewerFaceToken(
+      resolvePrimaryProfileFaceUrl({
+        avatar_url: currentUserProfile.avatar_url,
+        echo_preset: currentUserProfile.echo_preset,
+      }) ?? null,
+    );
+    const fromCache = splitViewerFaceToken(readViewerScopedFaceToken(uid));
+    const url = fromCache.url || fromProfile.url || null;
+    const echoPreset = fromCache.echoPreset || fromProfile.echoPreset || null;
     const name =
       currentUserProfile.display_name ||
       currentUserProfile.username ||
@@ -2147,10 +2167,12 @@ export default function CreateFinalizePage() {
       url,
       name,
       userId: uid,
+      ...(echoPreset != null ? { echoPreset } : {}),
     };
   }, [
     authUserId,
     currentUserProfile.avatar_url,
+    currentUserProfile.echo_preset,
     currentUserProfile.display_name,
     currentUserProfile.username,
     editData,
@@ -2292,16 +2314,28 @@ export default function CreateFinalizePage() {
           display_name: profile.display_name ?? undefined,
           username: profile.username ?? undefined,
           avatar_url: profile.avatar_url ?? undefined,
+          echo_preset: profile.echo_preset ?? null,
         });
-        if (profile.display_name) {
-          localStorage.setItem("my_display_name", profile.display_name);
-        }
         if (profile.username) {
-          localStorage.setItem("my_username", profile.username);
+          try {
+            localStorage.setItem("my_username", profile.username);
+          } catch {
+            /* ignore */
+          }
         }
-        if (profile.avatar_url) {
-          localStorage.setItem("my_avatar_url", profile.avatar_url);
-        }
+        const face =
+          resolvePrimaryProfileFaceUrl({
+            avatar_url: profile.avatar_url,
+            profile_photos: profile.profile_photos,
+            echo_preset: profile.echo_preset,
+          }) ?? null;
+        const split = splitViewerFaceToken(face);
+        publishVerifiedViewerFace({
+          userId: session.user.id,
+          face: split.url,
+          echoOrPresetFace: split.echoPreset,
+          displayName: profile.display_name ?? null,
+        });
       }
     };
     getCurrentUserProfile();
@@ -2453,6 +2487,19 @@ export default function CreateFinalizePage() {
       openDateSheetDirect();
       return;
     }
+    const remoteConfirm = remotePostNeedsDateConfirmation({
+      editing: isEditMode,
+      kind: contentKind,
+      source: composerPlace.source,
+      placeId: composerPlace.place?.geonameId ?? null,
+      devicePlaceId: deviceContentPlaceId,
+      hasSchedule,
+    });
+    if (remoteConfirm && !continueRemotePostRef.current) {
+      setRemotePostConfirmOpen(true);
+      return;
+    }
+    continueRemotePostRef.current = false;
     if (isEditMode) {
       const decision = resolvePublishedEditScheduleSaveDecision({
         originalPublishedType: postType,
@@ -2466,6 +2513,17 @@ export default function CreateFinalizePage() {
       }
     }
     openPublishTagsOverlay();
+  };
+
+  const publishRemoteAsPost = () => {
+    continueRemotePostRef.current = true;
+    setRemotePostConfirmOpen(false);
+    requestPublish();
+  };
+
+  const addRemoteEventDate = () => {
+    setRemotePostConfirmOpen(false);
+    openDateSheetDirect();
   };
 
   const requestPublishRef = useRef(requestPublish);
@@ -3481,7 +3539,7 @@ export default function CreateFinalizePage() {
               </div>
             </div>
             <div
-              className="relative flex w-full shrink-0 flex-col gap-2 bg-transparent"
+              className="relative flex w-full shrink-0 flex-col gap-1 bg-transparent"
               style={{
                 paddingBottom: FINALIZE_COMPOSER_FOOTER_PAD_CSS,
                 marginTop:
@@ -3509,11 +3567,7 @@ export default function CreateFinalizePage() {
               <div className={`pointer-events-none relative z-[38] mx-auto ${FINALIZE_COMPOSER_CHROME_COLUMN_CLASS}`}>
                 <ContentCityCanvasCue
                   kind={contentKind}
-                  editing={isEditMode}
-                  dismissedPlaceId={dismissedRemotePlaceId}
                   onEdit={openContentCityFromCanvas}
-                  onCreateEvent={handlePlaceToEventConfirm}
-                  onKeepPost={keepRemotePost}
                 />
               </div>
               <CreateFinalizeMetadataRow
@@ -3548,6 +3602,20 @@ export default function CreateFinalizePage() {
           secondaryVariant="default"
           confirmLabel="Remove"
           confirmVariant="danger"
+        />
+
+        <ConfirmDialog
+          open={remotePostConfirmOpen}
+          onClose={() => setRemotePostConfirmOpen(false)}
+          onConfirm={publishRemoteAsPost}
+          onSecondary={addRemoteEventDate}
+          hideCancel
+          title="Publish"
+          message={`This post is set in ${composerPlace.place?.name ?? "this city"}. If it's an event, make sure to add a date.`}
+          secondaryLabel="Add event date"
+          secondaryVariant="default"
+          confirmLabel="Publish as post"
+          confirmVariant="primary"
         />
 
         <ConfirmDialog

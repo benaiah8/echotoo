@@ -8,6 +8,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type CSSProperties,
 } from "react";
 import {
@@ -20,6 +21,19 @@ import {
   peopleMineUnseenEdgeRingStyle,
   type PeopleMineStackRole,
 } from "../../lib/people/peopleCandidateMediaPresentation";
+import { InviteFriendsInline } from "../discovery/InviteFriendsInline";
+import {
+  presentPeopleDiscoveryEmpty,
+  type PeopleEmptyPresentation,
+} from "../../lib/discoveryEmpty";
+import {
+  getDiscoveryLocationState,
+  subscribeDiscoveryLocation,
+} from "../../lib/discoveryLocation";
+import {
+  getForegroundDiscoverySnapshot,
+  subscribeForegroundDiscovery,
+} from "../../lib/discoveryLocationSelector";
 import {
   isMatchDeckHostSizeValid,
   resolveMatchDeckHostSize,
@@ -36,14 +50,14 @@ const EMPTY_EMOJI: Record<PeopleDeckEmptyKind, string> = {
 };
 
 /**
- * Same surface family as MineEdgeNavCards enabled face (cream in dark /
- * charcoal in light). Text colors follow that surface for contrast.
+ * Same geometry as MineEdgeNavCards. Light mode uses a soft neutral gray
+ * so an empty deck does not read as a bright cream panel.
  */
 const PEOPLE_EDGE_CARD_SURFACE_CLASS = [
-  "border border-black/[0.08] bg-[color-mix(in_oklab,#f2efe6_94%,var(--brand)_6%)] text-[#1c1b19]",
-  "shadow-[0_2px_6px_rgba(0,0,0,0.16),0_8px_18px_rgba(0,0,0,0.26)]",
-  "app-light:border-white/[0.10] app-light:bg-[color-mix(in_oklab,var(--text)_86%,#1a1b1f_14%)] app-light:text-[#f2efe6]",
-  "app-light:shadow-[0_2px_6px_rgba(0,0,0,0.20),0_8px_18px_rgba(0,0,0,0.30)]",
+  "border border-[color-mix(in_oklab,var(--text)_14%,transparent)]",
+  "bg-[color-mix(in_oklab,var(--text)_7%,#2a2c31)] text-[var(--text)]",
+  "shadow-[0_2px_8px_rgba(0,0,0,0.18)]",
+  "app-light:border-black/[0.08] app-light:bg-[#d5d8de] app-light:text-[#1c1d21]",
 ].join(" ");
 
 const STACK_BACKING_ROLES: Exclude<PeopleMineStackRole, "front">[] = [
@@ -53,10 +67,20 @@ const STACK_BACKING_ROLES: Exclude<PeopleMineStackRole, "front">[] = [
 
 export type PeopleDeckEmptyCardProps = {
   kind: PeopleDeckEmptyKind;
-  title: string;
-  body: string;
+  title?: string;
+  body?: string;
   ctaLabel?: string;
   onCta?: () => void;
+  ctaDisabled?: boolean;
+  secondaryLabel?: string;
+  onSecondary?: () => void;
+  textActionLabel?: string;
+  onTextAction?: () => void;
+  inviteInline?: boolean;
+  discovery?: {
+    base: PeopleEmptyPresentation;
+    geographic?: boolean;
+  };
 };
 
 /**
@@ -69,9 +93,37 @@ export default function PeopleDeckEmptyCard({
   body,
   ctaLabel,
   onCta,
+  ctaDisabled = false,
+  secondaryLabel,
+  onSecondary,
+  textActionLabel,
+  onTextAction,
+  inviteInline = false,
+  discovery,
 }: PeopleDeckEmptyCardProps) {
+  useSyncExternalStore(subscribeDiscoveryLocation, getDiscoveryLocationState, getDiscoveryLocationState);
+  useSyncExternalStore(
+    subscribeForegroundDiscovery,
+    getForegroundDiscoverySnapshot,
+    getForegroundDiscoverySnapshot
+  );
+  const presented = discovery
+    ? presentPeopleDiscoveryEmpty(discovery.base, { geographic: discovery.geographic })
+    : {
+        title: title ?? "",
+        body: body ?? "",
+        ctaLabel,
+        onCta,
+        ctaDisabled,
+        secondaryLabel,
+        onSecondary,
+        textActionLabel,
+        onTextAction,
+        inviteInline,
+      };
   const emoji = EMPTY_EMOJI[kind];
-  const showCta = Boolean(ctaLabel && onCta);
+  const showCta = Boolean(presented.ctaLabel && presented.onCta);
+  const showSecondary = Boolean(presented.secondaryLabel && presented.onSecondary);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const [hostSize, setHostSize] = useState<MatchDeckHostSize>({ w: 0, h: 0 });
 
@@ -102,7 +154,7 @@ export default function PeopleDeckEmptyCard({
         hostH: hostSize.h,
         reserveInFlowChrome: true,
         distributeVerticalSurplus: true,
-        upwardPeekPad: true,
+        upwardPeekPad: false,
         fullWidthSlide: true,
         chromeProfile: "mine",
       }),
@@ -146,7 +198,7 @@ export default function PeopleDeckEmptyCard({
           style={{
             width: metrics.portraitW,
             height: metrics.portraitH,
-            paddingTop: metrics.stackPadYTop,
+            paddingTop: metrics.stackPadY,
             paddingBottom: metrics.stackPadY,
             paddingLeft: metrics.stackPadX,
             paddingRight: metrics.stackPadX,
@@ -221,23 +273,44 @@ export default function PeopleDeckEmptyCard({
                   {emoji}
                 </span>
                 <h2 className="m-0 text-[16px] font-semibold leading-snug tracking-tight">
-                  {title}
+                  {presented.title}
                 </h2>
                 <p className="mt-2 m-0 text-[13px] font-medium leading-snug opacity-75">
-                  {body}
+                  {presented.body}
                 </p>
                 {showCta ? (
                   <button
                     type="button"
                     data-people-deck-empty-cta="true"
-                    onClick={onCta}
+                    disabled={presented.ctaDisabled}
+                    onClick={presented.onCta}
                     className={[
-                      "mt-4 inline-flex min-h-9 items-center justify-center rounded-full px-3.5",
-                      "bg-[var(--brand)] text-[12.5px] font-semibold text-[var(--brand-ink)]",
-                      "transition active:scale-[0.96]",
+                      "mt-3 inline-flex min-h-8 items-center justify-center rounded-full px-3",
+                      "bg-[var(--text)] text-[12px] font-semibold text-[var(--bg)] disabled:opacity-60",
                     ].join(" ")}
                   >
-                    {ctaLabel}
+                    {presented.ctaLabel}
+                  </button>
+                ) : null}
+                {presented.textActionLabel && presented.onTextAction ? (
+                  <button
+                    type="button"
+                    data-people-deck-empty-text-action="true"
+                    onClick={presented.onTextAction}
+                    className="mt-2 text-[12px] font-semibold underline-offset-2 hover:underline"
+                  >
+                    {presented.textActionLabel}
+                  </button>
+                ) : null}
+                {presented.inviteInline ? <InviteFriendsInline /> : null}
+                {showSecondary ? (
+                  <button
+                    type="button"
+                    data-people-deck-empty-secondary="true"
+                    onClick={() => presented.onSecondary?.()}
+                    className="mt-2 inline-flex min-h-8 items-center justify-center px-2 text-[12px] font-semibold underline-offset-2 hover:underline"
+                  >
+                    {presented.secondaryLabel}
                   </button>
                 ) : null}
               </div>

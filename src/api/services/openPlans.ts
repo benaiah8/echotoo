@@ -4,15 +4,39 @@
  * 8D creator incoming list + accept → DM · 8E.0 batched own-state.
  */
 
+import { sourceLocationFromRow } from "../../lib/contentGeographic";
 import { supabase } from "../../lib/supabaseClient";
 import { requestManager } from "../../lib/requestManager";
 import { assertPlainTextAllowedForUgc } from "../../lib/ugcTextPolicy";
 import { toPairUpRpcError } from "./pairUp";
+import { isPeopleConnectProfilePhotoRequiredError } from "../../lib/people/peopleConnectHardening";
+
+/** Machine-readable Open Plan request/create error kinds (UI recovery). */
+export type OpenPlanMutationErrorKind =
+  | "photo_required"
+  | "other";
+
+export function classifyOpenPlanMutationError(
+  err: unknown,
+): OpenPlanMutationErrorKind {
+  if (isPeopleConnectProfilePhotoRequiredError(err)) {
+    return "photo_required";
+  }
+  return "other";
+}
 import {
   peopleListFilterCacheKey,
   peopleListRpcArgs,
   type PeopleListFilter,
 } from "../../lib/people/peopleListFilter";
+import {
+  cursorForActiveDiscovery,
+  discoveryRequestScope,
+  geographicRpcDisposition,
+  getDiscoveryGeneration,
+  settleDiscoveryPlan,
+  rememberDiscoveryCursor,
+} from "../../lib/discoveryRequest";
 import type {
   OpenPlanAcceptResult,
   OpenPlanAnonymousPreview,
@@ -165,6 +189,8 @@ function parseOpenPlanCandidate(raw: unknown): OpenPlanCandidate | null {
     bio: asNullableString(row.bio),
     display_name: trimmedDisplayName(row.display_name),
     source_caption: asNullableString(row.source_caption),
+    source_timezone: asNullableString(row.source_timezone),
+    ...sourceLocationFromRow(row),
     source_type,
     my_request_status: row.my_request_status === "pending" ? "pending" : null,
   };
@@ -226,6 +252,8 @@ function parseOpenPlanIncomingRequest(
     bio: asNullableString(row.bio),
     source_post_id: row.source_post_id,
     source_caption: asNullableString(row.source_caption),
+    source_timezone: asNullableString(row.source_timezone),
+    ...sourceLocationFromRow(row),
     source_type,
     plan_description: asNullableString(row.plan_description),
     occurs_at: row.occurs_at,
@@ -302,6 +330,8 @@ function parseOpenPlanRequestGroup(raw: unknown): OpenPlanRequestGroup | null {
     source_post_id: asNullableString(row.source_post_id) ?? "",
     plan_description: asNullableString(row.plan_description),
     source_caption: asNullableString(row.source_caption),
+    source_timezone: asNullableString(row.source_timezone),
+    ...sourceLocationFromRow(row),
     occurs_at: asNullableString(row.occurs_at),
     occurs_time_explicit: parseOccursTimeExplicit(row.occurs_time_explicit),
     pending_count,
@@ -611,9 +641,13 @@ export async function listOpenPlanCandidates(options?: {
   filter?: Pick<PeopleListFilter, "occursFrom" | "occursTo"> | null;
 }): Promise<OpenPlanCandidatesPage> {
   const limit = options?.limit ?? 20;
-  const cursor = options?.cursor?.trim() || null;
+  const cursor = cursorForActiveDiscovery(
+    "open_plan",
+    options?.cursor?.trim() || null
+  );
   const force = options?.force === true;
-  const filterKey = peopleListFilterCacheKey(options?.filter);
+  const filterKey =
+    peopleListFilterCacheKey(options?.filter) + discoveryRequestScope();
   const filterArgs = peopleListRpcArgs(options?.filter);
   const userId = await requireSessionUserId();
 
@@ -630,17 +664,34 @@ export async function listOpenPlanCandidates(options?: {
   const result = await requestManager.execute(
     dedupeKey,
     async () => {
-      const { data, error } = await supabase.rpc("list_open_plan_candidates", {
+      const plan = await settleDiscoveryPlan({
         p_limit: limit,
         p_cursor: cursor,
         ...filterArgs,
       });
+      if (plan.action === "empty" || plan.action === "closed") {
+        return { candidates: [], has_more: false, next_cursor: null };
+      }
+      const started = getDiscoveryGeneration();
+      const { data, error } = await supabase.rpc(
+        "list_open_plan_candidates",
+        plan.args
+      );
+      const disposition = geographicRpcDisposition(error, started);
+      if (disposition === "stale") throw new Error("discovery-superseded");
+      if (disposition === "closed") {
+        return { candidates: [], has_more: false, next_cursor: null };
+      }
       if (error) throw toPairUpRpcError(error);
+      rememberDiscoveryCursor("open_plan");
       return parseOpenPlanCandidatesPage(data);
     },
     "high"
   );
 
+  if (result.error?.message === "discovery-superseded") {
+    throw result.error;
+  }
   if (result.error) throw toPairUpRpcError(result.error);
   const page = result.data ?? {
     candidates: [],

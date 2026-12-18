@@ -1,3 +1,5 @@
+import { contentGeographicFromRow } from "../../lib/contentGeographic";
+import { authoritativeUpdatedAt } from "../../lib/contentFreshness";
 import { supabase } from "../../lib/supabaseClient";
 import { trackUsage } from "../../lib/usageAnalytics";
 import { requestManager } from "../../lib/requestManager";
@@ -34,6 +36,8 @@ export interface SavedPostWithDetails {
       username: string;
       display_name: string;
       avatar_url: string;
+      /** Compact Echo from get_user_posts_saved_with_related_data (Arch-5B.2b). */
+      echo_preset?: string | null;
     };
     activities: {
       id: string;
@@ -256,6 +260,12 @@ export async function getSavedPostsOptimized(
           username: post.author?.username || null,
           display_name: post.author?.display_name || null,
           avatar_url: post.author?.avatar_url || null,
+          ...(Object.prototype.hasOwnProperty.call(
+            post.author ?? {},
+            "echo_preset",
+          )
+            ? { echo_preset: post.author?.echo_preset ?? null }
+            : {}),
         },
         activities: post.activities || [],
         like_count: post.like_count,
@@ -273,6 +283,9 @@ export async function getSavedPostsOptimized(
         latest_comment_preview: normalizeLatestCommentPreview(
           post.latest_comment_preview,
         ),
+        selected_dates: Array.isArray(post.selected_dates) ? post.selected_dates : null,
+        ...contentGeographicFromRow(post),
+        ...authoritativeUpdatedAt(post),
       } as SavedPostWithDetails["posts"],
     }));
 

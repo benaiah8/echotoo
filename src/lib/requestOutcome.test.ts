@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  authoritativeFeedCountAllowed,
+  caughtUpFooterVisible,
+  classifyDiscoveryRequestOutcome,
   classifyTransportFailure,
   feedPresentation,
   unwrapOwnedRequest,
@@ -148,5 +151,119 @@ describe("request outcome contract", () => {
     expect(stale).toBeInstanceOf(Error);
     expect(stale?.message).toBe("SessionSuperseded");
     __resetSessionOwnershipForTests();
+  });
+});
+
+describe("closed geographic discovery outcomes", () => {
+  const lasVegasGate = {
+    status: 403,
+    code: "42501",
+    message: "international discovery is not active",
+  };
+
+  it("keeps a closed Las Vegas page distinct from a genuine empty page", () => {
+    expect(
+      classifyDiscoveryRequestOutcome({
+        error: lasVegasGate,
+        rowCount: 0,
+        startedGeneration: 3,
+        currentGeneration: 3,
+      })
+    ).toBe("closed-scope");
+    expect(authoritativeFeedCountAllowed("closed-scope")).toBe(false);
+    expect(
+      classifyDiscoveryRequestOutcome({
+        error: null,
+        rowCount: 0,
+        startedGeneration: 3,
+        currentGeneration: 3,
+      })
+    ).toBe("empty");
+    expect(authoritativeFeedCountAllowed("empty")).toBe(true);
+    expect(authoritativeFeedCountAllowed("data")).toBe(true);
+  });
+
+  it("keeps a failed request from replacing valid content with an authoritative zero", () => {
+    expect(
+      classifyDiscoveryRequestOutcome({
+        error: new TypeError("Failed to fetch"),
+        rowCount: 0,
+        startedGeneration: 2,
+        currentGeneration: 2,
+      })
+    ).toBe("network");
+    expect(authoritativeFeedCountAllowed("network")).toBe(false);
+    expect(authoritativeFeedCountAllowed("server")).toBe(false);
+    expect(authoritativeFeedCountAllowed("forbidden")).toBe(false);
+    expect(
+      viewerListFromResult(
+        { data: null, error: new TypeError("Failed to fetch") },
+        [{ id: "addis-post" }]
+      )
+    ).toEqual([{ id: "addis-post" }]);
+  });
+
+  it("treats a late closed-gate response as superseded after returning to Addis", () => {
+    expect(
+      classifyDiscoveryRequestOutcome({
+        error: lasVegasGate,
+        rowCount: 0,
+        startedGeneration: 1,
+        currentGeneration: 2,
+      })
+    ).toBe("superseded");
+    expect(authoritativeFeedCountAllowed("superseded")).toBe(false);
+  });
+
+  it("does not treat cancellation or a different 403 as a closed city", () => {
+    expect(
+      classifyDiscoveryRequestOutcome({
+        error: new Error("Aborted"),
+        rowCount: 0,
+        startedGeneration: 4,
+        currentGeneration: 4,
+      })
+    ).toBe("cancelled");
+    expect(
+      classifyDiscoveryRequestOutcome({
+        error: new Error("Aborted"),
+        rowCount: 0,
+        startedGeneration: 4,
+        currentGeneration: 5,
+      })
+    ).toBe("superseded");
+    expect(authoritativeFeedCountAllowed("cancelled")).toBe(false);
+    expect(
+      classifyDiscoveryRequestOutcome({
+        error: { status: 403, code: "42501", message: "denied" },
+        rowCount: 0,
+        startedGeneration: 4,
+        currentGeneration: 4,
+      })
+    ).toBe("forbidden");
+    expect(
+      classifyDiscoveryRequestOutcome({
+        error: {
+          status: 403,
+          code: "42501",
+          message: "international publishing is not active",
+        },
+        rowCount: 0,
+        startedGeneration: 4,
+        currentGeneration: 4,
+      })
+    ).toBe("forbidden");
+  });
+
+  it("hides the caught-up footer for a closed scope and for an empty list", () => {
+    expect(
+      caughtUpFooterVisible({ hasMore: false, itemCount: 15, closedScope: true })
+    ).toBe(false);
+    expect(
+      caughtUpFooterVisible({ hasMore: false, itemCount: 0, closedScope: false })
+    ).toBe(false);
+    expect(
+      caughtUpFooterVisible({ hasMore: false, itemCount: 15, closedScope: false })
+    ).toBe(true);
   });
 });

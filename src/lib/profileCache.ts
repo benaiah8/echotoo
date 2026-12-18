@@ -22,6 +22,12 @@ interface ProfileCacheEntry {
   display_name: string | null;
   avatar_url: string | null;
   profile_photos: string[];
+  /**
+   * True when `profile_photos` came from an authoritative profile read/write.
+   * False for thin identity primes that omit photos — those must not count as
+   * confirmed zero-photo for Discover / participation eligibility.
+   */
+  profile_photos_known?: boolean;
   echo_preset: string | null;
   bio: string | null;
   xp: number | null;
@@ -40,6 +46,9 @@ interface ProfileCacheEntry {
   user_number?: number | null;
   onboarding_completed?: boolean | null;
   onboarding_step?: number | null;
+  profile_place_id?: number | null;
+  profile_city?: string | null;
+  profile_country_code?: string | null;
   timestamp: number;
 }
 
@@ -64,6 +73,9 @@ export type CachedProfileData = {
   user_number?: number | null;
   onboarding_completed?: boolean | null;
   onboarding_step?: number | null;
+  profile_place_id?: number | null;
+  profile_city?: string | null;
+  profile_country_code?: string | null;
 };
 
 export type SetCachedProfileInput = {
@@ -90,6 +102,9 @@ export type SetCachedProfileInput = {
   user_number?: number | null;
   onboarding_completed?: boolean | null;
   onboarding_step?: number | null;
+  profile_place_id?: number | null;
+  profile_city?: string | null;
+  profile_country_code?: string | null;
 };
 
 /** True when cache holds a known member number (not thin / unknown). */
@@ -116,7 +131,30 @@ export type ProfileCacheHit = {
   fresh: boolean;
   /** Older than max-stale — only use as offline fallback. */
   expired: boolean;
+  /**
+   * False when the row was created/updated by a thin prime that omitted
+   * `profile_photos` (empty array is not confirmed zero-photo).
+   */
+  profilePhotosKnown: boolean;
 };
+
+/**
+ * Whether cached `profile_photos` are authoritative for eligibility.
+ * Legacy rows without the flag: non-empty photos count as known; empty may be
+ * a thin prime and stays unknown.
+ */
+export function resolveCachedProfilePhotosKnown(
+  entry: {
+    profile_photos?: unknown;
+    profile_photos_known?: boolean;
+  } | null | undefined,
+): boolean {
+  if (!entry) return false;
+  if (typeof entry.profile_photos_known === "boolean") {
+    return entry.profile_photos_known;
+  }
+  return normalizeProfilePhotos(entry.profile_photos).length > 0;
+}
 
 const CACHE_KEY = "profile_cache";
 const USERNAME_CACHE_KEY = "profile_username_cache";
@@ -181,6 +219,9 @@ function toCachedProfileData(entry: ProfileCacheEntry): CachedProfileData {
     user_number: entry.user_number,
     onboarding_completed: entry.onboarding_completed,
     onboarding_step: entry.onboarding_step,
+    profile_place_id: entry.profile_place_id ?? null,
+    profile_city: entry.profile_city ?? null,
+    profile_country_code: entry.profile_country_code ?? null,
   };
 }
 
@@ -214,6 +255,7 @@ function hitFromEntry(entry: ProfileCacheEntry): ProfileCacheHit {
     ageMs,
     fresh,
     expired,
+    profilePhotosKnown: resolveCachedProfilePhotosKnown(entry),
   };
 }
 
@@ -395,14 +437,22 @@ export function setCachedProfile(profileData: SetCachedProfileInput): void {
         : existing?.user_id && /^[0-9a-f-]{36}$/i.test(existing.user_id)
           ? existing.user_id
           : profileData.user_id;
+    const incomingPhotosDefined = profileData.profile_photos !== undefined;
+    // Thin primes omit photos — must not become confirmed zero-photo.
+    const profile_photos_known = incomingPhotosDefined
+      ? true
+      : existingEntry
+        ? resolveCachedProfilePhotosKnown(existingEntry)
+        : false;
     const entry: ProfileCacheEntry = {
       ...profileData,
       user_id,
       member_no: resolveCachedMemberNo(profileData, existing),
       profile_photos:
-        profileData.profile_photos !== undefined
+        incomingPhotosDefined
           ? normalizeProfilePhotos(profileData.profile_photos)
           : (existing?.profile_photos ?? []),
+      profile_photos_known,
       echo_preset:
         profileData.echo_preset !== undefined
           ? normalizeEchoPreset(profileData.echo_preset)
@@ -420,6 +470,15 @@ export function setCachedProfile(profileData: SetCachedProfileInput): void {
         profileData.onboarding_step !== undefined
           ? profileData.onboarding_step
           : existing?.onboarding_step,
+      profile_place_id: Object.prototype.hasOwnProperty.call(profileData, "profile_place_id")
+        ? profileData.profile_place_id ?? null
+        : existing?.profile_place_id ?? null,
+      profile_city: Object.prototype.hasOwnProperty.call(profileData, "profile_city")
+        ? profileData.profile_city ?? null
+        : existing?.profile_city ?? null,
+      profile_country_code: Object.prototype.hasOwnProperty.call(profileData, "profile_country_code")
+        ? profileData.profile_country_code ?? null
+        : existing?.profile_country_code ?? null,
       timestamp: Date.now(),
     };
     const ttl = getProfileCacheMaxStaleMs();
@@ -580,6 +639,19 @@ export function primeProfileCache(profileData: SetCachedProfileInput): void {
 }
 
 // Invalidate profile cache (alias for clearCachedProfile for backward compatibility)
+export function patchCachedProfilePublicCity(
+  profileId: string,
+  city: {
+    profile_place_id: number | null;
+    profile_city: string | null;
+    profile_country_code: string | null;
+  }
+): void {
+  const existing = peekCachedProfileExpired(profileId);
+  if (!existing || existing.id !== profileId) return;
+  setCachedProfile({ ...existing, ...city });
+}
+
 export function invalidateProfile(profileId: string): void {
   clearCachedProfile(profileId);
 }

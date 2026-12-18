@@ -1,7 +1,7 @@
 /**
- * Phase 2A / 2A.2 — web landing vs interactive app home.
+ * Phase 2A / 2A.2 / 3E — web landing vs interactive app home.
  * Native Capacitor keeps `/` as Home; web uses `/` for marketing and `/app` as Home entry.
- * Phase 2A.2: desktop landing-first; mobile web auto-enters `/app` unless website intent is set.
+ * Phase 3E: marketing-first on all web viewports (no mobile auto-enter to `/app`).
  */
 
 import { Paths } from "../router/Paths";
@@ -13,7 +13,8 @@ export const WEB_APP_HOME_PATH = "/app" as const;
 
 /**
  * Session flag: user explicitly chose the marketing website (View Website).
- * Prevents mobile auto-entry from bouncing intentional `/` visits back to `/app`.
+ * Still set by WelcomeModal / desktop View Website controls for analytics-style
+ * session continuity; Phase 3E no longer uses it to gate `/` rendering.
  */
 export const WEB_WEBSITE_INTENT_KEY = "echotoo_web_website_intent_v1";
 
@@ -100,16 +101,14 @@ export function hasWebWebsiteIntent(): boolean {
 }
 
 /**
- * Mobile web first open of `/` should enter `/app` (replace).
- * Skips: native, desktop viewport, and explicit View Website intent.
+ * Phase 3E: always false — web `/` stays on the marketing homepage for all
+ * viewports. Kept as a stable helper so existing tests/call sites can assert
+ * the no-auto-enter contract without reintroducing the redirect.
+ *
+ * @deprecated Do not use to drive navigation. Prefer rendering LandingPage as-is.
  */
 export function shouldMobileWebAutoEnterAppFromLanding(
-  width: number | null | undefined = typeof window !== "undefined"
-    ? window.innerWidth
-    : null
+  _width?: number | null
 ): boolean {
-  if (isNativeAppShell()) return false;
-  if (isDesktopWebViewport(width)) return false;
-  if (hasWebWebsiteIntent()) return false;
-  return true;
+  return false;
 }

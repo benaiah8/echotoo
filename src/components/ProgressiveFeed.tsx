@@ -22,6 +22,7 @@ import React, {
   useRef,
   useCallback,
   useMemo,
+  useSyncExternalStore,
   startTransition,
 } from "react";
 import { useStaleWhileRevalidate } from "../hooks/useStaleWhileRevalidate";
@@ -33,6 +34,11 @@ import {
   type OffsetAwareLoadResult,
   normalizeLoadResult,
 } from "../lib/offsetAwareLoader";
+import { caughtUpFooterVisible } from "../lib/requestOutcome";
+import {
+  internationalDiscoveryClosed,
+  subscribeInternationalDiscoveryClosed,
+} from "../lib/discoveryRequest";
 import {
   nextCollectionWindow,
   shouldRequestCollectionReconcile,
@@ -255,8 +261,15 @@ export interface ProgressiveFeedProps<T> {
   // Orientation
   orientation?: "vertical" | "horizontal";
 
-  // Container
+  // Container. When set, this element is also the feed root.
   containerRef?: React.RefObject<HTMLElement>;
+  /**
+   * Ancestor that actually scrolls, when it is not the feed root.
+   * Home passes the retained pane. Omitted feeds keep the viewport root.
+   */
+  scrollRootRef?: React.RefObject<HTMLElement | null>;
+  /** Changes once the scroll root element exists, so the listener can bind. */
+  scrollRootToken?: number;
 
   // Options
   pageSize?: number; // Items to load per page (default: 6)
@@ -432,6 +445,8 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
   loadingComponent,
   orientation = "vertical",
   containerRef: externalContainerRef,
+  scrollRootRef,
+  scrollRootToken = 0,
   pageSize = 1, // Default: load one item at a time for true progressive loading
   maxItems = 0,
   isVisible = true, // [STEP 1] Default: true for backward compatibility
@@ -521,6 +536,11 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
 
   // Internal state
   const [items, setItems] = useState<T[]>(initialItemsArray);
+  const internationalClosed = useSyncExternalStore(
+    subscribeInternationalDiscoveryClosed,
+    internationalDiscoveryClosed,
+    () => false
+  );
   /** Rows mid–exit animation (fade/slide) before removal from `items`. */
   const [exitingPostIds, setExitingPostIds] = useState(() => new Set<string>());
   const deleteExitTimersRef = useRef<Map<string, number>>(new Map());
@@ -1727,7 +1747,10 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
     inFlightOffsetsRef.current.clear();
     // H2 fix: do NOT clear noGrowthBlocked or emptyDisplayStreak on hide —
     // tab switch must not silently bypass the empty-chain budget / anti-storm.
-    if (itemsRef.current.length === 0) {
+    // A confirmed empty page (nothing further to load) must stay empty when the
+    // tab is hidden. Resetting it to "awaiting" with hasMore false never starts
+    // another request, so the skeleton would remain after the next visit.
+    if (itemsRef.current.length === 0 && hasMoreRef.current) {
       initialLoadCompleteRef.current = false;
       setEmptySurfaceAwaitingInitialResponse(true);
     }
@@ -1767,13 +1790,23 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
         if (sentinel) {
           try {
             const rect = sentinel.getBoundingClientRect();
-            bottomDistancePx = Math.round(
-              document.documentElement.scrollHeight -
-                (window.scrollY + window.innerHeight)
-            );
-            const viewportBottom = window.innerHeight;
-            sentinelNearEnd =
-              rect.top < viewportBottom + 600 && rect.bottom > 0;
+            const scroller = scrollRootRef?.current ?? null;
+            if (scroller) {
+              const rootRect = scroller.getBoundingClientRect();
+              bottomDistancePx = Math.round(
+                scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
+              );
+              sentinelNearEnd =
+                rect.top < rootRect.bottom + 600 && rect.bottom > rootRect.top;
+            } else {
+              bottomDistancePx = Math.round(
+                document.documentElement.scrollHeight -
+                  (window.scrollY + window.innerHeight)
+              );
+              const viewportBottom = window.innerHeight;
+              sentinelNearEnd =
+                rect.top < viewportBottom + 600 && rect.bottom > 0;
+            }
           } catch {
             bottomDistancePx = null;
           }
@@ -2667,8 +2700,28 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
         consumedOffset,
         count,
         countIsAuthoritative,
+        discoveryStale,
+        discoveryClosed,
         __feedDiag,
       } = normalizeLoadResult(loadResult);
+      if (discoveryStale) {
+        if (releaseFeedLoadingLeaseIfOwner(loadingLeaseRef.current, loadGeneration)) {
+          clearLoadingUi();
+        }
+        return;
+      }
+      if (discoveryClosed) {
+        offsetRef.current = 0;
+        commitHasMore(false);
+        clearHiddenEngagementPending(hiddenEngagementPendingRef.current);
+        setItems([]);
+        itemsRef.current = [];
+        setExpectingPageLatch(false);
+        if (releaseFeedLoadingLeaseIfOwner(loadingLeaseRef.current, loadGeneration)) {
+          clearLoadingUi();
+        }
+        return;
+      }
 
       debugRsvpFreshFetch(pageItems, "ProgressiveFeed.loadMore");
 
@@ -3339,7 +3392,21 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
       return;
     }
 
+    // A confirmed empty page has nothing further to load. Hiding the tab can
+    // clear the completion flag while a late response sets hasMore false, and
+    // the next visit must not stay on the skeleton.
+    if (itemsRef.current.length === 0 && !hasMoreRef.current) {
+      initialLoadCompleteRef.current = true;
+      initialLoadGuardRef.current = false;
+      setEmptySurfaceAwaitingInitialResponse(false);
+      return;
+    }
+
     if (items.length === 0 && initialLoadCompleteRef.current) {
+      if (!hasMoreRef.current) {
+        setEmptySurfaceAwaitingInitialResponse(false);
+        return;
+      }
       initialLoadCompleteRef.current = false;
       setEmptySurfaceAwaitingInitialResponse(true);
     }
@@ -3393,8 +3460,32 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
               consumedOffset,
               count,
               countIsAuthoritative,
+              discoveryStale,
+              discoveryClosed,
               __feedDiag,
             } = normalizeLoadResult(loadResult);
+            if (discoveryStale) {
+              releaseLoadingLease(loadGeneration);
+              if (itemsRef.current.length === 0 && !hasMoreRef.current) {
+                initialLoadCompleteRef.current = true;
+                initialLoadGuardRef.current = false;
+                setEmptySurfaceAwaitingInitialResponse(false);
+              }
+              return;
+            }
+            if (discoveryClosed) {
+              releaseLoadingLease(loadGeneration);
+              offsetRef.current = 0;
+              commitHasMore(false);
+              clearHiddenEngagementPending(hiddenEngagementPendingRef.current);
+              setItems([]);
+              itemsRef.current = [];
+              initialLoadCompleteRef.current = true;
+              initialLoadGuardRef.current = false;
+              setEmptySurfaceAwaitingInitialResponse(false);
+              setExpectingPageLatch(false);
+              return;
+            }
 
             debugRsvpFreshFetch(fetchedItems, "ProgressiveFeed.initialLoad");
 
@@ -3759,6 +3850,16 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
           return;
         }
         const normalized = normalizeLoadResult(loadResult);
+        if (normalized.discoveryStale) return;
+        if (normalized.discoveryClosed) {
+          offsetRef.current = 0;
+          commitHasMore(false);
+          setItems([]);
+          itemsRef.current = [];
+          initialLoadCompleteRef.current = true;
+          setEmptySurfaceAwaitingInitialResponse(false);
+          return;
+        }
         const loadedWindow = nextCollectionWindow(normalized.items, limit);
         offsetRef.current = loadedWindow.nextOffset;
         commitHasMore(loadedWindow.hasMore);
@@ -3909,6 +4010,19 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
         }
 
         const normalized = normalizeLoadResult(loadResult);
+        if (normalized.discoveryStale) return;
+        if (normalized.discoveryClosed) {
+          offsetRef.current = 0;
+          commitHasMore(false);
+          clearHiddenEngagementPending(hiddenEngagementPendingRef.current);
+          setItems([]);
+          itemsRef.current = [];
+          initialLoadCompleteRef.current = true;
+          setEmptySurfaceAwaitingInitialResponse(false);
+          setExpectingPageLatch(false);
+          captureSoftBaselineEpoch();
+          return;
+        }
         const fetchedItems = normalized.items;
         const consumedOffset = normalized.consumedOffset;
         const count = normalized.count;
@@ -4335,8 +4449,8 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
         }
       },
       {
-        // Use viewport root (null) when no external container provided (profile pages scroll window).
-        root: externalContainerRef?.current ?? null,
+        // Viewport root when no scroller is provided. Home passes the retained pane.
+        root: scrollRootRef?.current ?? externalContainerRef?.current ?? null,
         rootMargin: observerRootMargin,
         threshold,
       }
@@ -4365,10 +4479,40 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
     hasMore,
     isVisible,
     externalContainerRef,
+    scrollRootRef,
+    scrollRootToken,
     sentinelEpoch,
     logId,
     shouldPause,
   ]);
+
+  // rootMargin does not extend lookahead inside a pane that already fills the
+  // viewport. When Home passes its pane, prefetch from the pane's own remaining
+  // distance. Feeds without a scroll root keep the observer only.
+  useEffect(() => {
+    const scroller = scrollRootRef?.current;
+    if (!enableLazyLoading || !scroller) return;
+    let requestedOffset = -1;
+    const consider = () => {
+      if (!isVisibleRef.current || !hasMoreRef.current || loadingRef.current) return;
+      if (!initialLoadCompleteRef.current || noGrowthBlockedRef.current) return;
+      if (stagedPresentingRef.current) return;
+      if (!loadMoreRef.current) return;
+      const remaining = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+      const lookahead = shouldPause ? 0 : 600;
+      if (remaining > lookahead) {
+        requestedOffset = -1;
+        return;
+      }
+      if (requestedOffset === offsetRef.current) return;
+      requestedOffset = offsetRef.current;
+      setExpectingPageLatch(true);
+      void loadMoreRef.current();
+    };
+    scroller.addEventListener("scroll", consider, { passive: true });
+    consider();
+    return () => scroller.removeEventListener("scroll", consider);
+  }, [enableLazyLoading, scrollRootRef, scrollRootToken, sentinelEpoch, shouldPause, setExpectingPageLatch, isVisible]);
 
   const feedItemShellClass = useCallback(
     (id: string) =>
@@ -4604,7 +4748,11 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
       })()}
 
       {/* "No more posts" — only when hasMore is false (filtered end, or wrap failed empty) */}
-      {!hasMore && items.length > 0 && (
+      {caughtUpFooterVisible({
+        hasMore,
+        itemCount: items.length,
+        closedScope: internationalClosed,
+      }) && (
         exhaustedSurface ? (
           exhaustedSurface
         ) : (

@@ -1,4 +1,9 @@
 import { supabase } from "../../lib/supabaseClient";
+import {
+  geographicRpcDisposition,
+  getDiscoveryGeneration,
+  settleDiscoveryPlan,
+} from "../../lib/discoveryRequest";
 
 export const PEOPLE_CALENDAR_SURFACES = [
   "discover_events",
@@ -108,13 +113,27 @@ export async function fetchPeopleOpportunityDayCounts(params: {
     args.p_source_kind = params.sourceKind;
   }
 
+  const plan = params.surface === "duo" ? { action: "call" as const, args } : await settleDiscoveryPlan(args);
+  if (plan.action === "empty" || plan.action === "closed") {
+    return { ok: true, countsByYmd: rowsToOpportunityCountMap([]), rowCount: 0 };
+  }
+  const started = getDiscoveryGeneration();
   const { data, error } = await supabase.rpc(
     "get_people_opportunity_day_counts",
-    args
+    plan.args
   );
 
   if (params.signal?.aborted) {
     return { ok: false, error: new Error("Aborted"), missingRpc: false };
+  }
+  if (params.surface !== "duo") {
+    const disposition = geographicRpcDisposition(error, started);
+    if (disposition === "stale") {
+      return { ok: false, error: new Error("discovery-superseded"), missingRpc: false };
+    }
+    if (disposition === "closed") {
+      return { ok: true, countsByYmd: rowsToOpportunityCountMap([]), rowCount: 0 };
+    }
   }
   if (error) {
     return {
@@ -123,7 +142,6 @@ export async function fetchPeopleOpportunityDayCounts(params: {
       missingRpc: isMissingRpcError(error.message),
     };
   }
-
   const rows = (Array.isArray(data) ? data : []) as PeopleOpportunityDayCountRow[];
   return {
     ok: true,

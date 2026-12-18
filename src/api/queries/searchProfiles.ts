@@ -14,6 +14,38 @@ export type ProfileSearchRow = {
   you_follow: boolean; // viewer follows them
 };
 
+/**
+ * Arch-5A.2: compact Avatar props from a ProfileSearchRow.
+ * Does not invent Echo; preserves omit vs null when `echo_preset` is present.
+ */
+export function profileSearchRowToAvatarProps(row: {
+  user_id: string;
+  username?: string | null;
+  display_name?: string | null;
+  avatar_url?: string | null;
+  echo_preset?: string | null;
+}): {
+  userId: string;
+  url: string | null;
+  name: string;
+  echoPreset?: string | null;
+} {
+  const props: {
+    userId: string;
+    url: string | null;
+    name: string;
+    echoPreset?: string | null;
+  } = {
+    userId: row.user_id,
+    url: row.avatar_url ?? null,
+    name: row.display_name?.trim() || row.username?.trim() || "",
+  };
+  if (Object.prototype.hasOwnProperty.call(row, "echo_preset")) {
+    props.echoPreset = row.echo_preset ?? null;
+  }
+  return props;
+}
+
 export type SearchProfilesOptions = {
   /** Page size (default 25 for profile overlay). Capped at 50. */
   limit?: number;

@@ -1,4 +1,10 @@
 import { useEffect, useRef, useState } from "react";
+import { useLiveDiscoveryScope } from "../lib/useBrowsingDiscoveryScope";
+import {
+  getInternationalReleaseEpoch,
+  subscribeInternationalDiscoveryClosed,
+} from "../lib/discoveryRequest";
+import { useSyncExternalStore } from "react";
 import type { HomeHangoutOccurrenceDayCountsMap } from "../api/queries/getHomeHangoutOccurrenceDayCounts";
 import {
   invalidateHomeCalendarMonthCountsCache,
@@ -68,11 +74,19 @@ export function useHomeCalendarMonthCounts(
 ): HomeCalendarMonthCountsState {
   const { enabled, displayMonth, friendsOnly, refreshEpoch = 0 } = params;
   const monthStartYmd = pickerMonthToStartYmd(displayMonth);
+  const discoveryScope = useLiveDiscoveryScope();
+  const releaseEpoch = useSyncExternalStore(
+    subscribeInternationalDiscoveryClosed,
+    getInternationalReleaseEpoch,
+    () => 0
+  );
 
   const [state, setState] = useState<HomeCalendarMonthCountsState>(INITIAL);
   const [shownKey, setShownKey] = useState<string | null>(null);
   const requestSeq = useRef(0);
-  const requestKey = enabled ? `${monthStartYmd}|${friendsOnly ? "1" : "0"}` : "";
+  const requestKey = enabled
+    ? `${monthStartYmd}|${friendsOnly ? "1" : "0"}${discoveryScope}|r${releaseEpoch}`
+    : "";
 
   if (shownKey !== requestKey) {
     const peeked = enabled
@@ -128,6 +142,8 @@ export function useHomeCalendarMonthCounts(
       });
 
       if (controller.signal.aborted || seq !== requestSeq.current) return;
+
+      if (!result.ok && result.error.message === "discovery-superseded") return;
 
       if (result.ok) {
         setState({

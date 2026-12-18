@@ -504,10 +504,11 @@ describe("Open Plan request note composer", () => {
       draft: "  bring a jacket  ",
       request,
     });
-    expect(failed).toEqual({
-      status: "error",
-      note: "  bring a jacket  ",
-    });
+    expect(failed.status).toBe("error");
+    if (failed.status === "error") {
+      expect(failed.note).toBe("  bring a jacket  ");
+      expect(failed.error).toEqual(expect.objectContaining({ message: "network" }));
+    }
     expect(flight.current).toBe(false);
 
     fail = false;

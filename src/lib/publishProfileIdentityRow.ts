@@ -1,8 +1,15 @@
 import { supabase } from "./supabaseClient";
 import {
+  isLoadableUploadedAvatar,
+  normalizeQualifyingProfilePhotosForWrite,
+  resolvePrimaryProfileFaceUrl,
+} from "./avatarDisplayUrl";
+import { tryResolvePhotoPromptRecoveryAfterPhotoWrite } from "./pairUpPhotoPromptStore";
+import {
   normalizeEchoPreset,
   uniqueOrderedProfilePhotos,
 } from "./profilePhotos";
+import { publishVerifiedViewerFace } from "./viewerAvatarPresentation";
 
 /** Shared identity select for profile photo / echo updates. */
 export const IDENTITY_PROFILE_SELECT =
@@ -73,42 +80,83 @@ export function buildProfileIdentityCachePayload(
   };
 }
 
+/**
+ * Sync user-keyed avatar_cache from a complete identity payload.
+ * Call before `profile:updated` so listeners cannot re-seed a removed face.
+ * Empty resolved face clears that user only (not a rejected Google write).
+ */
+export function syncAuthoritativeIdentityFace(args: {
+  userId: string;
+  avatar_url?: string | null;
+  profile_photos?: string[] | null;
+  echo_preset?: string | null;
+  displayName?: string | null;
+}): void {
+  const userId = typeof args.userId === "string" ? args.userId.trim() : "";
+  if (!userId) return;
+
+  const face =
+    resolvePrimaryProfileFaceUrl({
+      avatar_url: args.avatar_url,
+      profile_photos: args.profile_photos,
+      echo_preset: args.echo_preset,
+    }) ?? null;
+  const uploadFace =
+    face && isLoadableUploadedAvatar(face) ? face : null;
+  publishVerifiedViewerFace({
+    userId,
+    face: uploadFace,
+    displayName: args.displayName ?? null,
+    echoOrPresetFace: uploadFace ? null : face,
+  });
+}
+
 /** Publish authoritative identity row to profile cache, avatar cache, and profile:updated. */
 export async function publishProfileIdentityToCaches(
   row: ProfileIdentityRow,
 ): Promise<ProfileIdentityCachePayload> {
   const payload = buildProfileIdentityCachePayload(row);
-  const avatar = payload.avatar_url;
 
   const { setCachedProfile } = await import("./profileCache");
-  const { setCachedAvatar, preloadAvatar } = await import("./avatarCache");
 
   setCachedProfile(payload as Parameters<typeof setCachedProfile>[0]);
-  if (avatar) {
-    setCachedAvatar(row.user_id, avatar);
-    preloadAvatar(avatar);
-    try {
-      localStorage.setItem("my_avatar_url", avatar);
-    } catch {
-      /* ignore */
-    }
-  }
+  // Face replace/clear before event — Arch-3 must not keep a removed photo.
+  syncAuthoritativeIdentityFace({
+    userId: row.user_id,
+    avatar_url: payload.avatar_url,
+    profile_photos: payload.profile_photos,
+    echo_preset: payload.echo_preset,
+    displayName: payload.display_name ?? null,
+  });
 
   window.dispatchEvent(
     new CustomEvent("profile:updated", {
-      detail: { id: row.id, profile: payload },
+      detail: {
+        id: row.id,
+        user_id: row.user_id,
+        profile: payload,
+        // Photo/Echo/face publication — in-place author patch; retain Home feeds.
+        feedInvalidation: "identity" as const,
+      },
     }),
   );
 
   return payload;
 }
 
-/** Update profile_photos and publish returned identity row (avatar_url from DB trigger). */
+/**
+ * Update profile_photos and publish returned identity row (avatar_url from DB trigger).
+ * Writes only this viewer's canonical managed avatar keys (Google/Echo/HTTPS/cross-user dropped).
+ */
 export async function updateProfilePhotosInDb(
   profileId: string,
   nextPhotos: string[],
+  userId: string,
 ): Promise<ProfileIdentityRow> {
-  const unique = uniqueOrderedProfilePhotos(nextPhotos);
+  const unique = normalizeQualifyingProfilePhotosForWrite(
+    uniqueOrderedProfilePhotos(nextPhotos),
+    userId,
+  );
   const { data, error: upErr } = await supabase
     .from("profiles")
     .update({ profile_photos: unique })
@@ -118,5 +166,11 @@ export async function updateProfilePhotosInDb(
   if (upErr) throw upErr;
   if (!data) throw new Error("Profile update returned no row.");
   await publishProfileIdentityToCaches(data as ProfileIdentityRow);
+  // Authoritative write path — unlock backend-rejection recovery when a new
+  // managed-own path was committed for the same viewer (no Storage poll).
+  tryResolvePhotoPromptRecoveryAfterPhotoWrite({
+    userId,
+    photos: unique,
+  });
   return data as ProfileIdentityRow;
 }

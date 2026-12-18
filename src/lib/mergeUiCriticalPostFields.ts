@@ -1,3 +1,5 @@
+import { orderMutablePostContent } from "./contentFreshness";
+
 /**
  * Preserve UI-critical post fields when merging prev (feed/initial) with next (fetched).
  * Prevents "modal hydration drops UI fields" regressions (e.g. counts snapping to 0).
@@ -22,7 +24,7 @@ const UI_CRITICAL_FIELDS = [
 export function mergeUiCriticalPostFields(prev: any, next: any): any {
   if (!prev) return next ?? {};
   if (!next) return prev ?? {};
-  const merged = { ...prev, ...next };
+  const merged = orderMutablePostContent(prev, next);
   for (const k of UI_CRITICAL_FIELDS) {
     merged[k] = next[k] ?? prev[k];
   }

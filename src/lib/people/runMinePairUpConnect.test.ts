@@ -2,9 +2,10 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import type { PairUpCandidate } from "./types";
 
 const connectDiscoverPairUp = vi.fn();
-const openPairUpPhotoPrompt = vi.fn();
-const resolvePhotoPromptOffer = vi.fn();
-const isPeoplePhotoPromptBypassed = vi.fn(() => true);
+const openRequiredPhotoParticipationPrompt = vi.fn();
+const resolveRequiredPhotoParticipation = vi.fn();
+const getProfileByUserId = vi.fn();
+const getCachedViewerProfileForPhotoPrompt = vi.fn();
 const toastSuccess = vi.fn();
 const toastError = vi.fn();
 
@@ -13,18 +14,20 @@ vi.mock("../../api/services/pairUp", () => ({
     connectDiscoverPairUp(...args),
 }));
 
-vi.mock("../pairUpPhotoPromptStore", () => ({
-  openPairUpPhotoPrompt: (...args: unknown[]) =>
-    openPairUpPhotoPrompt(...args),
+vi.mock("../../api/services/follows", () => ({
+  getProfileByUserId: (...args: unknown[]) => getProfileByUserId(...args),
 }));
 
 vi.mock("../peoplePhotoPromptPolicy", () => ({
-  resolvePhotoPromptOffer: (...args: unknown[]) =>
-    resolvePhotoPromptOffer(...args),
+  resolveRequiredPhotoParticipation: (...args: unknown[]) =>
+    resolveRequiredPhotoParticipation(...args),
+  openRequiredPhotoParticipationPrompt: (...args: unknown[]) =>
+    openRequiredPhotoParticipationPrompt(...args),
 }));
 
-vi.mock("../peoplePhotoPromptSession", () => ({
-  isPeoplePhotoPromptBypassed: () => isPeoplePhotoPromptBypassed(),
+vi.mock("../resolveViewerProfileForPhotoPrompt", () => ({
+  getCachedViewerProfileForPhotoPrompt: (...args: unknown[]) =>
+    getCachedViewerProfileForPhotoPrompt(...args),
 }));
 
 vi.mock("react-hot-toast", () => ({
@@ -64,11 +67,39 @@ function target(
   };
 }
 
+function hostBase(overrides: Record<string, unknown> = {}) {
+  return {
+    shouldAbortBeforeStart: () => false,
+    isDevMock: () => false,
+    ensureAuthed: () => true,
+    authUserId: "user-1",
+    express: vi.fn(async () => ({
+      from_opportunity_id: "from",
+      to_opportunity_id: "opp-1",
+      matched: false,
+    })),
+    applyUnmatchedRemoval: vi.fn(),
+    applyMatchedAndComplete: vi.fn(),
+    setPinned: vi.fn(),
+    setPhaseExpressing: vi.fn(),
+    setPhaseIdle: vi.fn(),
+    beginFlight: vi.fn(),
+    endFlight: vi.fn(),
+    ...overrides,
+  };
+}
+
 describe("runMinePairUpConnect", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    isPeoplePhotoPromptBypassed.mockReturnValue(true);
-    resolvePhotoPromptOffer.mockReturnValue(null);
+    resolveRequiredPhotoParticipation.mockReturnValue({ status: "allow" });
+    openRequiredPhotoParticipationPrompt.mockReturnValue(true);
+    getProfileByUserId.mockResolvedValue(null);
+    getCachedViewerProfileForPhotoPrompt.mockReturnValue({
+      profileId: "p1",
+      userId: "user-1",
+      photos: [],
+    });
   });
 
   afterEach(() => {
@@ -81,35 +112,148 @@ describe("runMinePairUpConnect", () => {
       to_opportunity_id: "opp-1",
       matched: false,
     }));
-    const applyUnmatchedRemoval = vi.fn();
     const beginFlight = vi.fn();
     const endFlight = vi.fn();
 
     await runMinePairUpConnect({
       target: target(),
       scope: "my_plans",
-      host: {
-        shouldAbortBeforeStart: () => false,
-        isDevMock: () => false,
-        ensureAuthed: () => true,
-        authUserId: "user-1",
-        express,
-        applyUnmatchedRemoval,
-        applyMatchedAndComplete: vi.fn(),
-        setPinned: vi.fn(),
-        setPhaseExpressing: vi.fn(),
-        setPhaseIdle: vi.fn(),
-        beginFlight,
-        endFlight,
-      },
+      host: hostBase({ express, beginFlight, endFlight }),
     });
 
     expect(express).toHaveBeenCalledTimes(1);
     expect(express).toHaveBeenCalledWith("opp-1");
     expect(connectDiscoverPairUp).not.toHaveBeenCalled();
-    expect(applyUnmatchedRemoval).not.toHaveBeenCalled();
     expect(beginFlight).toHaveBeenCalled();
     expect(endFlight).toHaveBeenCalled();
+  });
+
+  it("blocks zero-photo Duo participation before mutation", async () => {
+    const express = vi.fn();
+    const endFlight = vi.fn();
+    resolveRequiredPhotoParticipation.mockReturnValue({
+      status: "require_photo",
+      profile: {
+        profileId: "p1",
+        userId: "user-1",
+        photos: [],
+      },
+    });
+
+    const status = await runMinePairUpConnect({
+      target: target(),
+      scope: "my_plans",
+      host: hostBase({ express, endFlight }),
+    });
+
+    expect(status).toBe("ignored");
+    expect(openRequiredPhotoParticipationPrompt).toHaveBeenCalled();
+    expect(openRequiredPhotoParticipationPrompt.mock.calls[0][0].intentKey).toBe(
+      "connect:opp-1:my_plans"
+    );
+    expect(express).not.toHaveBeenCalled();
+    expect(endFlight).not.toHaveBeenCalled();
+  });
+
+  it("required prompt continue is a noop — no auto-mutation", async () => {
+    const express = vi.fn();
+    resolveRequiredPhotoParticipation.mockReturnValue({
+      status: "require_photo",
+      profile: { profileId: "p1", userId: "user-1", photos: [] },
+    });
+    openRequiredPhotoParticipationPrompt.mockImplementation(() => true);
+
+    await runMinePairUpConnect({
+      target: target(),
+      scope: "discover",
+      host: hostBase({ express }),
+    });
+
+    expect(express).not.toHaveBeenCalled();
+    expect(connectDiscoverPairUp).not.toHaveBeenCalled();
+  });
+
+  it("cancel/back releases flight lock via onDismiss", async () => {
+    const endFlight = vi.fn();
+    resolveRequiredPhotoParticipation.mockReturnValue({
+      status: "require_photo",
+      profile: { profileId: "p1", userId: "user-1", photos: [] },
+    });
+    let dismiss: (() => void) | undefined;
+    openRequiredPhotoParticipationPrompt.mockImplementation(
+      (args: { onDismiss?: () => void }) => {
+        dismiss = args.onDismiss;
+        return true;
+      }
+    );
+
+    await runMinePairUpConnect({
+      target: target(),
+      scope: "my_plans",
+      host: hostBase({ endFlight, express: vi.fn() }),
+    });
+
+    expect(endFlight).not.toHaveBeenCalled();
+    dismiss?.();
+    expect(endFlight).toHaveBeenCalledTimes(1);
+  });
+
+  it("unknown eligibility does not authorize mutation", async () => {
+    const express = vi.fn();
+    const endFlight = vi.fn();
+    resolveRequiredPhotoParticipation.mockReturnValue({ status: "unknown" });
+
+    const status = await runMinePairUpConnect({
+      target: target(),
+      scope: "my_plans",
+      host: hostBase({ express, endFlight }),
+    });
+
+    expect(status).toBe("aborted");
+    expect(express).not.toHaveBeenCalled();
+    expect(getProfileByUserId).toHaveBeenCalledWith("user-1");
+    expect(toastError).toHaveBeenCalled();
+    expect(endFlight).toHaveBeenCalled();
+  });
+
+  it("eligible Duo participation works normally", async () => {
+    const express = vi.fn(async () => ({
+      from_opportunity_id: "from",
+      to_opportunity_id: "opp-1",
+      matched: false,
+    }));
+    resolveRequiredPhotoParticipation.mockReturnValue({ status: "allow" });
+
+    await runMinePairUpConnect({
+      target: target(),
+      scope: "my_plans",
+      host: hostBase({ express }),
+    });
+
+    expect(express).toHaveBeenCalledTimes(1);
+    expect(openRequiredPhotoParticipationPrompt).not.toHaveBeenCalled();
+  });
+
+  it("profile_photo_required does not retire the Duo card", async () => {
+    const applyUnmatchedRemoval = vi.fn();
+    const express = vi.fn(async () => {
+      throw { message: "profile_photo_required", code: "profile_photo_required" };
+    });
+    resolveRequiredPhotoParticipation.mockReturnValue({ status: "allow" });
+
+    const status = await runMinePairUpConnect({
+      target: target(),
+      scope: "my_plans",
+      host: hostBase({ express, applyUnmatchedRemoval }),
+    });
+
+    expect(status).toBe("failed");
+    expect(applyUnmatchedRemoval).not.toHaveBeenCalled();
+    expect(openRequiredPhotoParticipationPrompt).toHaveBeenCalled();
+    expect(openRequiredPhotoParticipationPrompt.mock.calls[0]?.[0]).toMatchObject(
+      { recovery: true },
+    );
+    expect(toastError).not.toHaveBeenCalled();
   });
 
   it("confirms an unmatched Duo connect without confirming a match or a failure", async () => {
@@ -122,21 +266,7 @@ describe("runMinePairUpConnect", () => {
     await runMinePairUpConnect({
       target: target(),
       scope: "my_plans",
-      host: {
-        shouldAbortBeforeStart: () => false,
-        isDevMock: () => false,
-        ensureAuthed: () => true,
-        authUserId: "user-1",
-        express,
-        applyUnmatchedRemoval: vi.fn(),
-        applyMatchedAndComplete: vi.fn(),
-        setPinned: vi.fn(),
-        setPhaseExpressing: vi.fn(),
-        setPhaseIdle: vi.fn(),
-        beginFlight: vi.fn(),
-        endFlight: vi.fn(),
-        onDuoUnmatchedConfirmed,
-      },
+      host: hostBase({ express, onDuoUnmatchedConfirmed }),
     });
     expect(onDuoUnmatchedConfirmed).toHaveBeenCalledTimes(1);
     expect(onDuoUnmatchedConfirmed).toHaveBeenCalledWith("opp-1");
@@ -150,21 +280,11 @@ describe("runMinePairUpConnect", () => {
     await runMinePairUpConnect({
       target: target(),
       scope: "my_plans",
-      host: {
-        shouldAbortBeforeStart: () => false,
-        isDevMock: () => false,
-        ensureAuthed: () => true,
-        authUserId: "user-1",
+      host: hostBase({
         express: matchedExpress,
-        applyUnmatchedRemoval: vi.fn(),
-        applyMatchedAndComplete: vi.fn(),
-        setPinned: vi.fn(),
-        setPhaseExpressing: vi.fn(),
-        setPhaseIdle: vi.fn(),
-        beginFlight: vi.fn(),
-        endFlight: vi.fn(),
         onDuoUnmatchedConfirmed,
-      },
+        applyMatchedAndComplete: vi.fn(async () => {}),
+      }),
     });
     expect(onDuoUnmatchedConfirmed).not.toHaveBeenCalled();
   });
@@ -178,20 +298,7 @@ describe("runMinePairUpConnect", () => {
     const status = await runMinePairUpConnect({
       target: target(),
       scope: "my_plans",
-      host: {
-        shouldAbortBeforeStart: () => false,
-        isDevMock: () => false,
-        ensureAuthed: () => true,
-        authUserId: "user-1",
-        express,
-        applyUnmatchedRemoval,
-        applyMatchedAndComplete: vi.fn(),
-        setPinned: vi.fn(),
-        setPhaseExpressing: vi.fn(),
-        setPhaseIdle: vi.fn(),
-        beginFlight: vi.fn(),
-        endFlight: vi.fn(),
-      },
+      host: hostBase({ express, applyUnmatchedRemoval }),
     });
 
     expect(status).toBe("failed");
@@ -210,20 +317,11 @@ describe("runMinePairUpConnect", () => {
     await runMinePairUpConnect({
       target: target(),
       scope: "my_plans",
-      host: {
-        shouldAbortBeforeStart: () => false,
-        isDevMock: () => false,
-        ensureAuthed: () => true,
-        authUserId: "user-1",
+      host: hostBase({
         express,
         applyUnmatchedRemoval,
         applyMatchedAndComplete,
-        setPinned: vi.fn(),
-        setPhaseExpressing: vi.fn(),
-        setPhaseIdle: vi.fn(),
-        beginFlight: vi.fn(),
-        endFlight: vi.fn(),
-      },
+      }),
     });
 
     expect(applyMatchedAndComplete).toHaveBeenCalledWith("opp-1");
@@ -235,57 +333,11 @@ describe("runMinePairUpConnect", () => {
     await runMinePairUpConnect({
       target: target(),
       scope: "my_plans",
-      host: {
+      host: hostBase({
         shouldAbortBeforeStart: () => true,
-        isDevMock: () => false,
-        ensureAuthed: () => true,
-        authUserId: "user-1",
         express,
-        applyUnmatchedRemoval: vi.fn(),
-        applyMatchedAndComplete: vi.fn(),
-        setPinned: vi.fn(),
-        setPhaseExpressing: vi.fn(),
-        setPhaseIdle: vi.fn(),
-        beginFlight: vi.fn(),
-        endFlight: vi.fn(),
-      },
+      }),
     });
-    expect(express).not.toHaveBeenCalled();
-  });
-
-  it("opens shared people_connect photo gate when not bypassed", async () => {
-    isPeoplePhotoPromptBypassed.mockReturnValue(false);
-    resolvePhotoPromptOffer.mockReturnValue({
-      profileId: "p1",
-      userId: "user-1",
-      photos: [],
-    });
-    openPairUpPhotoPrompt.mockReturnValue(true);
-    const express = vi.fn();
-
-    await runMinePairUpConnect({
-      target: target(),
-      scope: "my_plans",
-      host: {
-        shouldAbortBeforeStart: () => false,
-        isDevMock: () => false,
-        ensureAuthed: () => true,
-        authUserId: "user-1",
-        express,
-        applyUnmatchedRemoval: vi.fn(),
-        applyMatchedAndComplete: vi.fn(),
-        setPinned: vi.fn(),
-        setPhaseExpressing: vi.fn(),
-        setPhaseIdle: vi.fn(),
-        beginFlight: vi.fn(),
-        endFlight: vi.fn(),
-      },
-    });
-
-    expect(openPairUpPhotoPrompt).toHaveBeenCalled();
-    expect(openPairUpPhotoPrompt.mock.calls[0][0].intentKey).toBe(
-      "connect:opp-1:my_plans"
-    );
     expect(express).not.toHaveBeenCalled();
   });
 
@@ -303,21 +355,10 @@ describe("runMinePairUpConnect", () => {
       target: target(),
       scope: "discover",
       heartAlreadyPending: true,
-      host: {
-        shouldAbortBeforeStart: () => false,
-        isDevMock: () => false,
-        ensureAuthed: () => true,
-        authUserId: "user-1",
-        express: vi.fn(),
+      host: hostBase({
         applyUnmatchedRemoval,
-        applyMatchedAndComplete: vi.fn(),
-        setPinned: vi.fn(),
-        setPhaseExpressing: vi.fn(),
-        setPhaseIdle: vi.fn(),
-        beginFlight: vi.fn(),
-        endFlight: vi.fn(),
         onDiscoverHeartExpressed,
-      },
+      }),
     });
 
     expect(connectDiscoverPairUp).toHaveBeenCalledWith("opp-1");
@@ -339,20 +380,10 @@ describe("runMinePairUpConnect", () => {
     await runMinePairUpConnect({
       target: target(),
       scope: "discover",
-      host: {
-        shouldAbortBeforeStart: () => false,
-        isDevMock: () => false,
-        ensureAuthed: () => true,
-        authUserId: "user-1",
-        express: vi.fn(),
+      host: hostBase({
         applyUnmatchedRemoval,
         applyMatchedAndComplete,
-        setPinned: vi.fn(),
-        setPhaseExpressing: vi.fn(),
-        setPhaseIdle: vi.fn(),
-        beginFlight: vi.fn(),
-        endFlight: vi.fn(),
-      },
+      }),
     });
 
     expect(applyMatchedAndComplete).toHaveBeenCalledWith("opp-1");

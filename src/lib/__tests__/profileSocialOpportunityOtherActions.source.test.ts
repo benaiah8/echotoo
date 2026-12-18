@@ -66,13 +66,12 @@ describe("Other Profile Heart + Comment (source)", () => {
     expect(connectFn).not.toContain("connectDiscoverPairUp");
   });
 
-  it("preserves mutual match completion and the photo prompt", () => {
+  it("preserves mutual match completion and required photo gate", () => {
     expect(card).toContain("settleProfileConnect");
     expect(card).toContain("completePairUpMatch");
     expect(card).toContain("messagesConversationPath");
-    expect(card).toContain("openPairUpPhotoPrompt");
-    expect(card).toContain('"people_connect"');
-    expect(card).toContain("PAIR_UP_CONNECT_PHOTO_PROMPT_TITLE");
+    expect(card).toContain("openRequiredPhotoParticipationPrompt");
+    expect(card).toContain("resolveRequiredPhotoParticipation");
     expect(card).toContain("showProfileConnectToast");
   });
 

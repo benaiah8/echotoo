@@ -38,6 +38,14 @@ export type PostPatch = {
     avatar_url: string | null;
     echo_preset?: string | null;
   } | null;
+  /** Server posts.updated_at from the mutation response. Never a device clock. */
+  updated_at?: string;
+  /** Authoritative media order returned with that same server stamp. */
+  media_order?: unknown;
+  discovery_place_id?: number | null;
+  discovery_country_code?: string | null;
+  discovery_label?: string | null;
+  discovery_timezone?: string | null;
   /** Admin / republish content sync — patches visible feed/detail cards without refetch. */
   caption?: string | null;
   tags?: string[] | null;

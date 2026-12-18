@@ -8,7 +8,6 @@ import { useSelector } from "react-redux";
 import { PiArrowSquareOutBold, PiUser, PiUsersThree } from "react-icons/pi";
 import type { RootState } from "../../app/store";
 import { useEnsureGroupUpRequestersCached } from "../../hooks/useEnsureGroupUpRequestersCached";
-import { getCachedAvatar } from "../../lib/avatarCache";
 import { formatGroupUpRequestCountLabel } from "../../lib/groupUpRequestCursor";
 import { formatSocialOccursSchedule } from "../../lib/openPlanSchedule";
 import {
@@ -19,6 +18,10 @@ import type {
   GroupUpRequestGroup,
   GroupUpRequester,
 } from "../../lib/people/types";
+import {
+  readViewerScopedFaceToken,
+  splitViewerFaceToken,
+} from "../../lib/viewerAvatarPresentation";
 import { peopleUiCopy } from "../../pages/people/peopleUiCopy";
 import Avatar from "../ui/Avatar";
 
@@ -124,8 +127,8 @@ export default function GroupUpRequestGroupCard({
   const slots = groupUpRequestPreviewSlots(pendingCount, cachedRequesters);
   const previewKind = groupUpRequestPreviewKind(pendingCount);
   const openLabel = `${title}. ${countLabel}. ${peopleUiCopy.groupUpRequestGroupOpen}`;
-  const selfUrl =
-    (userId ? getCachedAvatar(userId) : null) || readLocal("my_avatar_url");
+  // Viewer-scoped cache only — never the unscoped legacy avatar key (Arch-5C).
+  const selfFace = splitViewerFaceToken(readViewerScopedFaceToken(userId));
   const selfName = readLocal("my_display_name") || "You";
 
   return (
@@ -236,12 +239,14 @@ export default function GroupUpRequestGroupCard({
                   >
                     {slot.kind === "self" ? (
                       <Avatar
-                        url={selfUrl}
+                        url={selfFace.url}
+                        echoPreset={selfFace.echoPreset}
                         name={selfName}
                         userId={userId}
                         size={PREVIEW_AVATAR_PX}
                         tightLineBox
                         disableInnerPointer
+                        persistUrlToCache={false}
                         className="rounded-full"
                       />
                     ) : slot.requester ? (

@@ -47,17 +47,14 @@ import {
   resolveComposeCreateDismissRequest,
 } from "../../lib/composeCreateDraftGuard";
 import {
-  GROUP_UP_CREATE_PHOTO_PROMPT_DESCRIPTION,
-  GROUP_UP_CREATE_PHOTO_PROMPT_TITLE,
-} from "../../lib/pairUpPhotoPromptCopy";
+  ensureGroupUpPhotoParticipation,
+  recoverGroupUpPhotoRequiredError,
+} from "../../lib/groupUpPhotoParticipationGate";
 import {
   isPairUpPhotoPromptOpen,
-  openPairUpPhotoPrompt,
   shouldSuppressUnderlyingBackForPhotoPrompt,
   subscribePairUpPhotoPrompt,
 } from "../../lib/pairUpPhotoPromptStore";
-import { isPeoplePhotoPromptBypassed } from "../../lib/peoplePhotoPromptSession";
-import { resolvePhotoPromptOffer } from "../../lib/peoplePhotoPromptPolicy";
 import {
   CREATE_FLOW_DEFAULT_START_TIME,
   formatCreateFlowStartTimeCompact,
@@ -1045,6 +1042,17 @@ export default function GroupUpActiveOverlay() {
   }, [stackOpen, applyCreateBackPlan]);
 
   const proceedCreate = useCallback(async (payload: GroupUpCreatePayload) => {
+    const userId = authUserId;
+    if (!userId) return;
+    if (
+      !ensureGroupUpPhotoParticipation({
+        userId,
+        intentKey: `group-up-create:${payload.sourcePostId}`,
+      })
+    ) {
+      return;
+    }
+
     setCreateBusy(true);
     try {
       await createGroupUp({
@@ -1057,12 +1065,20 @@ export default function GroupUpActiveOverlay() {
       requestPeopleTabSuccessPulse("group");
       toast.success(peopleUiCopy.groupUpCreateSuccess);
       closeGroupUpOverlay();
-    } catch {
+    } catch (err) {
+      if (
+        recoverGroupUpPhotoRequiredError(err, {
+          userId,
+          intentKey: `group-up-create:${payload.sourcePostId}`,
+        })
+      ) {
+        return;
+      }
       toast.error(peopleUiCopy.groupUpCreateError);
     } finally {
       setCreateBusy(false);
     }
-  }, []);
+  }, [authUserId]);
 
   const handleCreate = async () => {
     if (!postId || createResolving || photoPromptOpen || createBusy) return;
@@ -1105,34 +1121,18 @@ export default function GroupUpActiveOverlay() {
     const userId = authUserId;
     if (!userId) return;
 
-    if (isPeoplePhotoPromptBypassed()) {
-      await proceedCreate(payload);
-      return;
-    }
-
     setCreateResolving(true);
     try {
-      const profile = resolvePhotoPromptOffer(userId, "group_up_create", false);
-      if (!profile) {
-        await proceedCreate(payload);
+      if (
+        !ensureGroupUpPhotoParticipation({
+          userId,
+          intentKey: `group-up-create:${postId}`,
+        })
+      ) {
+        /* Required prompt open; create draft stays on this overlay. */
         return;
       }
-
-      const opened = openPairUpPhotoPrompt({
-        intentKey: `group-up-create:${postId}`,
-        profileId: profile.profileId,
-        userId: profile.userId,
-        photos: profile.photos,
-        title: GROUP_UP_CREATE_PHOTO_PROMPT_TITLE,
-        description: GROUP_UP_CREATE_PHOTO_PROMPT_DESCRIPTION,
-        onContinue: () => {
-          void proceedCreate(payload);
-        },
-      });
-      if (!opened) {
-        /* Another participation intent already owns the singleton prompt. */
-        return;
-      }
+      await proceedCreate(payload);
     } finally {
       setCreateResolving(false);
     }

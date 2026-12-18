@@ -4,6 +4,7 @@
  * Keyset pages via p_limit / p_cursor (default page size 8).
  */
 
+import { sourceLocationFromRow } from "../../lib/contentGeographic";
 import { supabase } from "../../lib/supabaseClient";
 import { requestManager } from "../../lib/requestManager";
 import type {
@@ -97,6 +98,9 @@ export function parseProfileSocialOpportunity(
     source_type: row.source_type,
     source_caption:
       typeof row.source_caption === "string" ? row.source_caption : null,
+    source_timezone:
+      typeof row.source_timezone === "string" ? row.source_timezone : null,
+    ...sourceLocationFromRow(row),
     source_cover_url:
       typeof row.source_cover_url === "string" ? row.source_cover_url : null,
     source_author_id: row.source_author_id,
@@ -116,6 +120,16 @@ export function parseProfileSocialOpportunity(
       typeof row.source_author_avatar_url === "string"
         ? row.source_author_avatar_url
         : null,
+    ...(Object.prototype.hasOwnProperty.call(row, "source_author_echo_preset")
+      ? {
+          source_author_echo_preset:
+            typeof row.source_author_echo_preset === "string"
+              ? row.source_author_echo_preset
+              : row.source_author_echo_preset === null
+                ? null
+                : null,
+        }
+      : {}),
     source_selected_dates: parseStringArray(row.source_selected_dates),
     source_recurrence_days: parseStringArray(row.source_recurrence_days),
     source_is_recurring:

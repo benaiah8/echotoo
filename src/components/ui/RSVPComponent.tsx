@@ -5,7 +5,10 @@ import { getViewerAuthUserId } from "../../api/services/follows";
 import Avatar from "./Avatar";
 import RSVPListDrawer from "./RSVPListDrawer";
 import FollowButton from "./FollowButton";
-import { avatarDisplayUrl } from "../../lib/avatarDisplayUrl";
+import {
+  avatarDisplayUrl,
+  resolvePrimaryProfileFaceUrl,
+} from "../../lib/avatarDisplayUrl";
 import { isDraftPostId } from "../../lib/drafts";
 import { getCachedRSVPData, setCachedRSVPData } from "../../lib/rsvpCache";
 import { type RSVPData } from "../../types/legacy";
@@ -13,12 +16,15 @@ import { recordSignal } from "../../lib/feedPersonalization";
 import { type FeedItem } from "../../api/queries/getPublicFeed";
 import { incrementMyXp } from "../../api/services/xp";
 import useAuthActionGate from "../../hooks/useAuthActionGate";
+import { readViewerScopedCachedAvatar } from "../../lib/viewerAvatarPresentation";
 
 interface RSVPUser {
   id: string;
   username: string | null;
   display_name: string | null;
   avatar_url: string | null;
+  /** Compact Echo when hydrated via getProfilesByUserIds (Arch-5B). */
+  echo_preset?: string | null;
   status: "going" | "maybe" | "not_going";
   created_at: string;
 }
@@ -73,35 +79,34 @@ export default function RSVPComponent({
       if (session?.user) {
         setCurrentUser(session.user);
 
-        // Use cached profile data first (like BottomTab does)
-        const cachedAvatarUrl = localStorage.getItem("my_avatar_url");
+        // Viewer-scoped cache only — never unscoped my_avatar_url (Arch-5B).
+        const scopedAvatar = readViewerScopedCachedAvatar(session.user.id);
         const cachedDisplayName = localStorage.getItem("my_display_name");
         const cachedUsername = localStorage.getItem("my_username");
 
-        if (cachedAvatarUrl || cachedDisplayName || cachedUsername) {
+        if (scopedAvatar || cachedDisplayName || cachedUsername) {
           setCurrentUserProfile({
             id: session.user.id,
             username: cachedUsername,
             display_name: cachedDisplayName,
-            avatar_url: cachedAvatarUrl,
+            avatar_url: scopedAvatar,
           });
-        } else {
-          // [PHASE 2.3 - OPTIMIZATION] Use getProfileByUserId() for caching and deduplication
-          // Why: Centralizes profile fetching, reduces duplicate profiles?select=id requests
-          const { getProfileByUserId } = await import(
-            "../../api/services/follows"
-          );
-          const profileData = await getProfileByUserId(session.user.id);
+        }
 
-          if (!profileData) {
+        // Always resolve full profile for Echo + authoritative face when possible.
+        const { getProfileByUserId } = await import(
+          "../../api/services/follows"
+        );
+        const profileData = await getProfileByUserId(session.user.id);
+
+        if (!profileData) {
+          if (!scopedAvatar && !cachedDisplayName && !cachedUsername) {
             console.error(
               "Error loading current user profile: Profile not found"
             );
-            // Profile not found - getProfileByUserId() already handles errors internally
-            // No need to create profile here, as it's handled elsewhere
-          } else {
-            setCurrentUserProfile(profileData);
           }
+        } else {
+          setCurrentUserProfile(profileData);
         }
       }
     };
@@ -250,6 +255,7 @@ export default function RSVPComponent({
           username: p.username,
           display_name: p.display_name,
           avatar_url: p.avatar_url,
+          echo_preset: p.echo_preset ?? null,
         }));
       }
 
@@ -263,6 +269,7 @@ export default function RSVPComponent({
           username: profile?.username || null,
           display_name: profile?.display_name || null,
           avatar_url: profile?.avatar_url || null,
+          echo_preset: profile?.echo_preset ?? null,
           status: item.status,
           created_at: new Date().toISOString(), // Use current time as fallback
         };
@@ -458,6 +465,7 @@ export default function RSVPComponent({
                 username: currentUserProfile.username,
                 display_name: currentUserProfile.display_name,
                 avatar_url: currentUserProfile.avatar_url,
+                echo_preset: currentUserProfile.echo_preset ?? null,
                 status: "going",
                 created_at: new Date().toISOString(),
               },
@@ -497,7 +505,17 @@ export default function RSVPComponent({
   const spotsLeft = capacity - goingCount;
 
   // Always show creator as first circle, then current user if RSVP'd, then other RSVP users
-  const displayUsers = [
+  const displayUsers: Array<
+    RSVPUser | {
+      id: string;
+      username?: string | null;
+      display_name?: string | null;
+      avatar_url?: string | null;
+      echo_preset?: string | null;
+      status: string;
+      created_at: string;
+    }
+  > = [
     // Creator always first
     postAuthor
       ? {
@@ -505,6 +523,7 @@ export default function RSVPComponent({
           username: postAuthor.username,
           display_name: postAuthor.display_name,
           avatar_url: postAuthor.avatar_url,
+          echo_preset: (postAuthor as { echo_preset?: string | null }).echo_preset,
           status: "creator" as any,
           created_at: "",
         }
@@ -520,6 +539,7 @@ export default function RSVPComponent({
             username: currentUserProfile.username,
             display_name: currentUserProfile.display_name,
             avatar_url: currentUserProfile.avatar_url,
+            echo_preset: currentUserProfile.echo_preset ?? null,
             status: "going" as any,
             created_at: "",
           },
@@ -530,7 +550,17 @@ export default function RSVPComponent({
     ...rsvpUsers
       .filter((u) => u.id !== currentUserProfile?.id && u.id !== postAuthor?.id)
       .slice(0, 2),
-  ].filter(Boolean);
+  ].filter(Boolean) as Array<
+    RSVPUser | {
+      id: string;
+      username?: string | null;
+      display_name?: string | null;
+      avatar_url?: string | null;
+      echo_preset?: string | null;
+      status: string;
+      created_at: string;
+    }
+  >;
 
   // If post is anonymous, show nothing (do not render Follow—would leak author id)
   if (postAuthor?.is_anonymous) {
@@ -604,18 +634,27 @@ export default function RSVPComponent({
                       }}
                       aria-label="avatar"
                     >
-                      {avatarDisplayUrl(user.avatar_url) ? (
-                        <img
-                          src={avatarDisplayUrl(user.avatar_url)!}
-                          alt=""
-                          className="w-full h-full object-cover rounded-full"
-                          loading="lazy"
-                        />
-                      ) : (
-                        <div className="w-full h-full rounded-full flex items-center justify-center font-semibold bg-gray-600 text-white text-xs">
-                          {(user.display_name || "U")[0].toUpperCase()}
-                        </div>
-                      )}
+                      {(() => {
+                        const face =
+                          resolvePrimaryProfileFaceUrl({
+                            avatar_url: user.avatar_url,
+                            echo_preset: user.echo_preset,
+                            profile_photos: null,
+                          }) ?? null;
+                        const src = face ? avatarDisplayUrl(face) : null;
+                        return src ? (
+                          <img
+                            src={src}
+                            alt=""
+                            className="w-full h-full object-cover rounded-full"
+                            loading="lazy"
+                          />
+                        ) : (
+                          <div className="w-full h-full rounded-full flex items-center justify-center font-semibold bg-gray-600 text-white text-xs">
+                            {(user.display_name || "U")[0].toUpperCase()}
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
                 )}

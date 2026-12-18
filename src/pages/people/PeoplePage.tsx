@@ -149,28 +149,35 @@ function PeoplePage() {
     clearPeopleFeedScroll(PEOPLE_OPEN_PLANS_SCROLL_KEY);
   }, [plansFilterKey]);
 
+  const discoverLive =
+    isPeopleVisible && listTarget.mode === "p2p" && listTarget.scope === "discover";
+  const plansLive =
+    isPeopleVisible && listTarget.mode === "p2p" && listTarget.scope === "open_plans";
+  const groupsNewLive =
+    isPeopleVisible && listTarget.mode === "groups" && listTarget.groupsTab === "new";
   const myPlans = usePairUpCandidates({ filter: appliedFilters.duo });
   const discover = usePairUpCandidates({
     kind: PAIR_UP_DECK_KIND_DISCOVER,
     enabled: discoverOpened,
     filter: appliedFilters.discover,
+    followBrowsing: discoverLive,
     presentationActive:
-      isPeopleVisible &&
-      listTarget.mode === "p2p" &&
-      listTarget.scope === "discover" &&
-      discoverPairUpDeckOwnsPresentation(discoverPaintedFeed),
+      discoverLive && discoverPairUpDeckOwnsPresentation(discoverPaintedFeed),
   });
   const combinedDiscover = useCombinedDiscoverCandidates({
     enabled: PEOPLE_COMBINED_DISCOVER_RPC_ENABLED,
     filter: appliedFilters.discover,
+    followBrowsing: discoverLive,
   });
   const openPlans = useOpenPlanCandidates({
     enabled: openPlansOpened,
     filter: appliedFilters.plans,
+    followBrowsing: plansLive,
   });
   const groupUps = useGroupUpCandidates({
     enabled: groupUpsOpened,
     filter: appliedFilters.groups,
+    followBrowsing: groupsNewLive,
   });
 
   const onRequestDiscoverMount = useCallback(() => {

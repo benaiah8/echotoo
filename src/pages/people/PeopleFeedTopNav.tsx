@@ -29,7 +29,6 @@ import {
   PEOPLE_FEED_TOP_NAV_PILL_MAX_W_PX,
   peopleFeedTopNavOffset,
 } from "../../lib/people/peopleFeedLayout";
-
 export type PeopleFeedTopNavProps = {
   activeDestination: PeopleFlatDestination;
   discoverEnabled: boolean;
@@ -218,7 +217,7 @@ export default function PeopleFeedTopNav({
         )}
         {searchOpen ? null : (
         <div
-          className="flex min-w-0 items-center gap-0.5 px-2 max-[360px]:gap-0 max-[360px]:px-1"
+          className="flex min-w-0 items-center gap-0.5 px-1 max-[360px]:gap-0 max-[360px]:px-0.5"
           data-people-header-destinations="true"
         >
           {PEOPLE_FLAT_DESTINATION_ORDER.map((id) => {

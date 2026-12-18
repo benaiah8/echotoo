@@ -11,6 +11,7 @@ import {
   DATA_CACHE_MAX_MEMORY_ENTRIES,
   pickDataCacheEvictionKey,
 } from './dataCacheEviction';
+import { discoveryRequestScope } from './discoveryRequest';
 import { getSessionGeneration } from './sessionOwnership';
 
 export { DATA_CACHE_MAX_MEMORY_ENTRIES } from './dataCacheEviction';
@@ -432,7 +433,7 @@ class DataCache {
     occursTz?: string | null;
     occursFrom?: string | null;
     occursTo?: string | null;
-  }): string {
+  }, discoveryScope?: string): string {
     const {
       type,
       q,
@@ -457,9 +458,10 @@ class DataCache {
     const occursTzSeg = occursTz || "";
     const occursFromSeg = occursFrom || "";
     const occursToSeg = occursTo || "";
+    const scope = discoveryScope ?? discoveryRequestScope();
     return `feed:${type || "all"}:${q || ""}:${tags?.join(",") || ""}:${filtersKey}:${
       limit || 12
-    }:${offset || 0}:${occursOnSeg}:${occursTzSeg}:${occursFromSeg}:${occursToSeg}:${userId}`;
+    }:${offset || 0}:${occursOnSeg}:${occursTzSeg}:${occursFromSeg}:${occursToSeg}:${userId}${scope}`;
   }
 
   // [PHASE 2.2] Enhanced cache update with SmartCacheValidator

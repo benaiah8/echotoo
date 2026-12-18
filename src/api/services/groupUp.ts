@@ -3,16 +3,26 @@
  * G1: create/cancel/renew + batched own-state reads.
  */
 
+import { sourceLocationFromRow } from "../../lib/contentGeographic";
 import { supabase } from "../../lib/supabaseClient";
 import { requestManager } from "../../lib/requestManager";
 import { parseOccursTimeExplicit } from "../../lib/openPlanSchedule";
 import { assertPlainTextAllowedForUgc } from "../../lib/ugcTextPolicy";
+import { isPeopleConnectProfilePhotoRequiredError } from "../../lib/people/peopleConnectHardening";
 import { toPairUpRpcError } from "./pairUp";
 import {
   peopleListFilterCacheKey,
   peopleListRpcArgs,
   type PeopleListFilter,
 } from "../../lib/people/peopleListFilter";
+import {
+  cursorForActiveDiscovery,
+  discoveryRequestScope,
+  geographicRpcDisposition,
+  getDiscoveryGeneration,
+  settleDiscoveryPlan,
+  rememberDiscoveryCursor,
+} from "../../lib/discoveryRequest";
 import type {
   GroupUpCandidate,
   GroupUpCandidatesPage,
@@ -184,6 +194,8 @@ export function parseGroupUpCandidate(raw: unknown): GroupUpCandidate | null {
     created_at: asNullableString(row.created_at) ?? "",
     source_type,
     source_caption: asNullableString(row.source_caption),
+    source_timezone: asNullableString(row.source_timezone),
+    ...sourceLocationFromRow(row),
     source_selected_dates: parseStringArray(row.source_selected_dates),
     source_recurrence_days: parseStringArray(row.source_recurrence_days),
     source_is_recurring:
@@ -282,6 +294,8 @@ function parseGroupUpIncomingRequest(raw: unknown): GroupUpIncomingRequest | nul
     source_post_id: asNullableString(row.source_post_id) ?? "",
     source_type,
     source_caption: asNullableString(row.source_caption),
+    source_timezone: asNullableString(row.source_timezone),
+    ...sourceLocationFromRow(row),
     occurs_at: asNullableString(row.occurs_at),
     occurs_time_explicit: parseOccursTimeExplicit(row.occurs_time_explicit),
     discoverable_until: asNullableString(row.discoverable_until),
@@ -473,6 +487,10 @@ function parseGroupUpDeclineResult(raw: unknown): GroupUpDeclineResult {
 }
 
 export function classifyGroupUpRequestError(err: unknown): GroupUpRequestErrorKind {
+  // Reuse Duo photo-required classifier — do not treat as stale/unavailable.
+  if (isPeopleConnectProfilePhotoRequiredError(err)) {
+    return "photo_required";
+  }
   const message =
     err instanceof Error ? err.message : typeof err === "string" ? err : "";
   const lower = message.toLowerCase();
@@ -875,10 +893,14 @@ export async function listGroupUpCandidates(options?: {
   filter?: PeopleListFilter | null;
 }): Promise<GroupUpCandidatesPage> {
   const limit = options?.limit ?? 20;
-  const cursor = options?.cursor?.trim() || null;
+  const cursor = cursorForActiveDiscovery(
+    "group_up",
+    options?.cursor?.trim() || null
+  );
   const force = options?.force === true;
   const writeCache = options?.writeCache !== false;
-  const filterKey = peopleListFilterCacheKey(options?.filter);
+  const filterKey =
+    peopleListFilterCacheKey(options?.filter) + discoveryRequestScope();
   const filterArgs = peopleListRpcArgs(options?.filter, {
     includeSourceKind: true,
   });
@@ -897,17 +919,34 @@ export async function listGroupUpCandidates(options?: {
   const result = await requestManager.execute(
     dedupeKey,
     async () => {
-      const { data, error } = await supabase.rpc("list_group_up_candidates", {
+      const plan = await settleDiscoveryPlan({
         p_limit: limit,
         p_cursor: cursor,
         ...filterArgs,
       });
+      if (plan.action === "empty" || plan.action === "closed") {
+        return { candidates: [], has_more: false, next_cursor: null };
+      }
+      const started = getDiscoveryGeneration();
+      const { data, error } = await supabase.rpc(
+        "list_group_up_candidates",
+        plan.args
+      );
+      const disposition = geographicRpcDisposition(error, started);
+      if (disposition === "stale") throw new Error("discovery-superseded");
+      if (disposition === "closed") {
+        return { candidates: [], has_more: false, next_cursor: null };
+      }
       if (error) throw toPairUpRpcError(error);
+      rememberDiscoveryCursor("group_up");
       return parseGroupUpCandidatesPage(data);
     },
     "high"
   );
 
+  if (result.error?.message === "discovery-superseded") {
+    throw result.error;
+  }
   if (result.error) throw toPairUpRpcError(result.error);
   const page = result.data ?? {
     candidates: [],

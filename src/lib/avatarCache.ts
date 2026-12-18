@@ -1,6 +1,10 @@
 // Avatar cache to reduce egress
 // [OPTIMIZATION: Phase 3.2] Migrated to StorageManager for better performance and Capacitor support
-import { avatarDisplayUrl } from "./avatarDisplayUrl";
+import {
+  avatarDisplayUrl,
+  isAdmissibleAvatarCacheValue,
+  isPreloadableAvatarFace,
+} from "./avatarDisplayUrl";
 import { getStorageManager } from "./storage/StorageManager";
 import { getCacheDurationMultiplier } from "./connectionAware";
 
@@ -88,13 +92,21 @@ export function getCachedAvatar(userId: string): string | null {
   }
 }
 
-// [OPTIMIZATION: Phase 3.2] Now uses StorageManager with localStorage fallback
+/**
+ * Store a semantic face token for `userId`.
+ * Rejects unsupported values without overwriting, clearing, or bumping TTL
+ * on an existing valid entry. Invalid input is not a deletion.
+ */
 export function setCachedAvatar(userId: string, url: string): void {
   try {
+    const id = typeof userId === "string" ? userId.trim() : "";
+    if (!id) return;
+    if (!isAdmissibleAvatarCacheValue(url)) return;
+
     const storage = getStorage();
-    const storageKey = `${STORAGE_PREFIX}${userId}`;
+    const storageKey = `${STORAGE_PREFIX}${id}`;
     const entry: CachedAvatar = {
-      url,
+      url: url.trim(),
       timestamp: Date.now(),
     };
     const ttl = getCacheDuration();
@@ -112,15 +124,19 @@ export function setCachedAvatar(userId: string, url: string): void {
     // [OPTIMIZATION: Phase 3.2] Also store in legacy localStorage (for backward compatibility and sync access)
     const cache =
       getFromLocalStorageLegacy<AvatarCache>(AVATAR_CACHE_KEY) || {};
-    cache[userId] = entry;
+    cache[id] = entry;
     setToLocalStorageLegacy(AVATAR_CACHE_KEY, cache);
   } catch (error) {
     console.error("Error caching avatar:", error);
   }
 }
 
+/**
+ * Warm the browser image cache for a loadable photo face only.
+ * Echo `preset:` tokens resolve to bundled WebP and must not use this path.
+ */
 export function preloadAvatar(url: string): void {
-  if (!url) return;
+  if (!isPreloadableAvatarFace(url)) return;
 
   const resolved = avatarDisplayUrl(url);
   if (!resolved) return;

@@ -1,23 +1,30 @@
 /**
- * Phase 2C — public marketing SEO/AEO constants and document-head helpers.
- * Homepage metadata lives in index.html; this module keeps route-safe client updates
- * from inventing a global homepage canonical on unrelated paths.
+ * Phase 2C / 3D.2 — public marketing SEO/AEO constants and document-head helpers.
+ * Homepage title/description are sourced from landingMarketingCopy.json (shared with
+ * marketing prerender). Route helpers keep client updates from inventing a global
+ * homepage canonical on unrelated paths.
  */
 
 import { Paths } from "../router/Paths";
 import { PUBLIC_LINKS } from "./publicLinks";
 import { isDesktopPolicyHelpPath } from "./desktopPolicyRoutes";
+import marketingCopy from "./landingMarketingCopy.json";
 
 export const SITE_ORIGIN = "https://www.echotoo.com";
 export const SITE_NAME = "EchoToo";
 
-/** Suggested / shipped homepage title (Phase 2C). */
-export const HOME_TITLE =
-  "EchoToo — Meet New People, Find Events & Make Plans";
+/** Homepage title — single source: landingMarketingCopy.json `seo.title`. */
+export const HOME_TITLE = marketingCopy.seo.title;
 
-/** Suggested / shipped homepage description (Phase 2C). */
-export const HOME_DESCRIPTION =
-  "Meet new people, discover local events, find someone to go with, and make real-world plans. Explore Duo, Group Up and Open Plans with EchoToo.";
+/** Homepage description — single source: landingMarketingCopy.json `seo.description`. */
+export const HOME_DESCRIPTION = marketingCopy.seo.description;
+
+/**
+ * /support-echotoo meta description (Phase 3D.2).
+ * Matches the page: Ethiopia CBE + US Grey bank transfer details only.
+ */
+export const SUPPORT_ECHOTOO_DESCRIPTION =
+  "Bank transfer details to support EchoToo from Ethiopia (Commercial Bank of Ethiopia) or the US (Grey ACH).";
 
 /**
  * Existing square brand icon (512×512). Not a 1200×630 social preview —
@@ -136,7 +143,7 @@ export function resolvePublicSeo(pathname: string): PublicSeoDocument {
   if (path === Paths.supportEchoToo) {
     return {
       title: "Support EchoToo | EchoToo",
-      description: "Help EchoToo connect more people.",
+      description: SUPPORT_ECHOTOO_DESCRIPTION,
       canonicalUrl: absoluteUrl(Paths.supportEchoToo),
       robots: "index,follow",
       ogType: "website",

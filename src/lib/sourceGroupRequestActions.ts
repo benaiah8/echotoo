@@ -9,6 +9,10 @@ import {
   withdrawGroupUpRequest,
 } from "../api/services/groupUp";
 import {
+  ensureGroupUpPhotoParticipation,
+  recoverGroupUpPhotoRequiredError,
+} from "./groupUpPhotoParticipationGate";
+import {
   invalidateGroupUpSourceList,
   patchSourceGroupViewerState,
 } from "./groupUpSourceListCache";
@@ -125,6 +129,8 @@ type RequestCtx = {
   row: SourceGroupRow;
   /** Optional note from GroupUpRequestNoteComposer (same RPC as People). */
   note?: string;
+  /** Auth user id when known (avoids an extra session read). */
+  viewerUserId?: string | null;
   /** Called after a failed request when the source list should re-fetch. */
   reloadSourceList?: (sourcePostId: string) => void;
 };
@@ -139,6 +145,19 @@ export async function runSourceGroupRequest(ctx: RequestCtx): Promise<void> {
   const id = row.opportunity_id;
   if (!sourcePostId || !id) return;
   if (flights.has(id)) return;
+
+  const userId =
+    (typeof ctx.viewerUserId === "string" && ctx.viewerUserId) ||
+    (typeof flightsViewerId === "string" ? flightsViewerId : null);
+  if (!userId) return;
+  if (
+    !ensureGroupUpPhotoParticipation({
+      userId,
+      intentKey: `group-up-request:${id}`,
+    })
+  ) {
+    return;
+  }
 
   flights.set(id, { phase: "requesting", undoAfter: false });
   emitFlights();
@@ -205,16 +224,25 @@ export async function runSourceGroupRequest(ctx: RequestCtx): Promise<void> {
       viewer_state: row.viewer_state,
       request_id: row.request_id,
     });
-    const kind = classifyGroupUpRequestError(err);
-    if (kind === "unavailable" || kind === "declined") {
-      invalidateGroupUpSourceList(sourcePostId);
-      reloadSourceList?.(sourcePostId);
-      patchGroupUpCount(sourcePostId, -1);
-      toast.error(socialUiCopy.sourceGroupsUnavailableError);
-    } else if (kind === "full") {
-      toast.error(socialUiCopy.groupFull);
+    if (
+      recoverGroupUpPhotoRequiredError(err, {
+        userId,
+        intentKey: `group-up-request:${id}`,
+      })
+    ) {
+      /* Keep row; no stale removal or generic request toast. */
     } else {
-      toast.error(socialUiCopy.sourceGroupsRequestError);
+      const kind = classifyGroupUpRequestError(err);
+      if (kind === "unavailable" || kind === "declined") {
+        invalidateGroupUpSourceList(sourcePostId);
+        reloadSourceList?.(sourcePostId);
+        patchGroupUpCount(sourcePostId, -1);
+        toast.error(socialUiCopy.sourceGroupsUnavailableError);
+      } else if (kind === "full") {
+        toast.error(socialUiCopy.groupFull);
+      } else if (kind !== "photo_required") {
+        toast.error(socialUiCopy.sourceGroupsRequestError);
+      }
     }
   } finally {
     const f = flights.get(id);

@@ -1,0 +1,17 @@
+INSERT INTO public.conversations (id, kind, title, created_by)
+VALUES ('e1111111-1111-1111-1111-111111111101', 'group', 'Lab group', 'a4444444-4444-4444-4444-444444444444')
+ON CONFLICT (id) DO NOTHING;
+INSERT INTO public.conversation_members (conversation_id, user_id, role)
+VALUES
+  ('e1111111-1111-1111-1111-111111111101', 'a1111111-1111-1111-1111-111111111111', 'member'),
+  ('e1111111-1111-1111-1111-111111111101', 'a4444444-4444-4444-4444-444444444444', 'member')
+;
+INSERT INTO public.messages (id, conversation_id, sender_user_id, body, client_message_id)
+VALUES (
+  'e2222222-2222-2222-2222-222222222201',
+  'e1111111-1111-1111-1111-111111111101',
+  'a4444444-4444-4444-4444-444444444444',
+  'still here',
+  'e3333333-3333-3333-3333-333333333301'
+)
+ON CONFLICT (id) DO NOTHING;

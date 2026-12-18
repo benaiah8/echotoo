@@ -73,6 +73,25 @@ describe("filterDiscoverPresentationPhotos", () => {
       filterDiscoverPresentationPhotos([MANAGED, MANAGED2, MANAGED3], UID)
     ).toEqual([MANAGED, MANAGED2, MANAGED3]);
   });
+
+  it("drops Echo tokens and keeps supported legacy HTTPS", () => {
+    const legacy = "https://cdn.example.com/legacy-face.webp";
+    expect(
+      filterDiscoverPresentationPhotos(["preset:owl_01", MANAGED], UID)
+    ).toEqual([MANAGED]);
+    expect(
+      filterDiscoverPresentationPhotos([GOOGLE, legacy, MANAGED], UID)
+    ).toEqual([legacy, MANAGED]);
+  });
+
+  it("Arch-2B: leading rejects beyond the old cap still yield later managed photos", () => {
+    expect(
+      filterDiscoverPresentationPhotos(
+        [GOOGLE, GOOGLE, "preset:owl_01", MANAGED, MANAGED2, MANAGED3],
+        UID
+      )
+    ).toEqual([MANAGED, MANAGED2, MANAGED3]);
+  });
 });
 
 describe("mergeDiscoverPersonIdentity + Discover frame selection", () => {

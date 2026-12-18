@@ -10,6 +10,7 @@ import {
 import Comment from "./Comment";
 import FloatingCommentInput from "./FloatingCommentInput";
 import { getViewerAuthUserId } from "../../api/services/follows";
+import { readViewerScopedCachedAvatar } from "../../lib/viewerAvatarPresentation";
 import {
   getSessionGeneration,
   sessionStillOwns,
@@ -202,14 +203,17 @@ function buildOptimisticCommentAuthor(
     username?: string;
     display_name?: string;
     avatar_url?: string;
+    echo_preset?: string | null;
   } | null,
   currentUserId: string | null
 ): CommentWithDetails["author"] {
   const cachedUsername = localStorage.getItem("my_username") ?? "";
   const cachedDisplayName = localStorage.getItem("my_display_name") ?? "";
-  const cachedAvatar = localStorage.getItem("my_avatar_url") ?? undefined;
+  // Viewer-scoped cache only — never unscoped my_avatar_url (Arch-5B).
+  const cachedAvatar =
+    readViewerScopedCachedAvatar(currentUserId) ?? undefined;
 
-  return {
+  const author: CommentWithDetails["author"] = {
     id: commentData.author_id ?? currentUserId ?? "",
     username: userProfile?.username || cachedUsername,
     display_name:
@@ -220,6 +224,14 @@ function buildOptimisticCommentAuthor(
       "You",
     avatar_url: userProfile?.avatar_url || cachedAvatar,
   };
+  if (
+    userProfile &&
+    Object.prototype.hasOwnProperty.call(userProfile, "echo_preset")
+  ) {
+    (author as { echo_preset?: string | null }).echo_preset =
+      userProfile.echo_preset ?? null;
+  }
+  return author;
 }
 
 export default function CommentList({
@@ -260,15 +272,27 @@ export default function CommentList({
       const userId = await getViewerAuthUserId();
       setCurrentUserId(userId);
 
-      const cachedProfile = localStorage.getItem("my_avatar_url");
+      const scopedAvatar = readViewerScopedCachedAvatar(userId);
       const cachedUsername = localStorage.getItem("my_username");
       const cachedDisplayName = localStorage.getItem("my_display_name");
 
-      if (cachedProfile && cachedUsername && cachedDisplayName) {
+      if (scopedAvatar && cachedUsername && cachedDisplayName) {
         setUserProfile({
           username: cachedUsername,
           display_name: cachedDisplayName,
-          avatar_url: cachedProfile,
+          avatar_url: scopedAvatar,
+        });
+      }
+
+      if (!userId) return;
+      const { getProfileByUserId } = await import("../../api/services/follows");
+      const profile = await getProfileByUserId(userId);
+      if (profile) {
+        setUserProfile({
+          username: profile.username || "",
+          display_name: profile.display_name || "",
+          avatar_url: profile.avatar_url || undefined,
+          echo_preset: profile.echo_preset ?? null,
         });
       }
     };

@@ -4,7 +4,12 @@
  * hook or start another candidate hook.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  discoveryRequestScope,
+  subscribeDiscoveryIdentity,
+} from "../../lib/discoveryRequest";
 import toast from "react-hot-toast";
+import { DiscoveryBrowseEmpty } from "../../components/discovery/DiscoveryBrowseEmpty";
 import PeopleDiscoverFeedSkeleton from "../../components/people/PeopleDiscoverFeedSkeleton";
 import PeopleDiscoverOpportunityBox from "../../components/people/PeopleDiscoverOpportunityBox";
 import PeopleDiscoverPersonRow from "../../components/people/PeopleDiscoverPersonRow";
@@ -16,14 +21,28 @@ import OpenPlanRequestNoteComposer, {
   runOpenPlanRequestSubmit,
   type OpenPlanRequestComposerState,
 } from "../../components/people/OpenPlanRequestNoteComposer";
-import { PeopleFilteredEndFooter } from "../../components/people/PeopleFilteredEmptyPanel";
+import {
+  PeopleDiscoverExhaustedFooter,
+  PeopleFilteredEndFooter,
+} from "../../components/people/PeopleFilteredEmptyPanel";
 import PeopleOpenPlanFeedCard from "../../components/people/PeopleOpenPlanFeedCard";
-import { shouldShowPeopleFilteredEnd } from "../../lib/people/peopleFilteredEnd";
+import {
+  shouldShowPeopleDiscoverExhausted,
+  shouldShowPeopleFilteredEnd,
+} from "../../lib/people/peopleFilteredEnd";
 import PeoplePlansGroupsFeedSkeleton from "../../components/people/PeoplePlansGroupsFeedSkeleton";
 import {
   requestOpenPlan,
   withdrawOpenPlanRequest,
 } from "../../api/services/openPlans";
+import {
+  ensureOpenPlanPhotoParticipation,
+  recoverOpenPlanPhotoRequiredError,
+} from "../../lib/openPlanPhotoParticipationGate";
+import {
+  isPairUpPhotoPromptOpen,
+  subscribePairUpPhotoPrompt,
+} from "../../lib/pairUpPhotoPromptStore";
 import { openPlanFeedIdentitySource } from "../../lib/people/openPlanFeedIdentity";
 import type { DiscoverPersonAppearance } from "../../lib/people/groupDiscoverOpportunities";
 import { buildDiscoverIdentityByPersonKey } from "../../lib/people/mergeDiscoverPersonIdentity";
@@ -79,6 +98,7 @@ import type {
   PairUpCandidate,
 } from "../../lib/people/types";
 import { useDiscoverStagedPresentation } from "../../hooks/useDiscoverStagedPresentation";
+import { noteDiscoverBrowseScrollFromScroller } from "../../lib/peoplePhotoBrowseGate";
 import { peopleUiCopy } from "./peopleUiCopy";
 
 type SectionPage = {
@@ -105,6 +125,8 @@ type Props = {
   scrollResetKey: number | string;
   scrollMemoryKey: string;
   topPad: string;
+  /** Viewer auth user id for browsing photo requirement. */
+  viewerUserId?: string | null;
   /** Architecture B — when set, dual Events/Plans sections are unused. */
   rpc?: RpcFeed | null;
   appearances: DiscoverPersonAppearance<PairUpCandidate>[];
@@ -152,6 +174,7 @@ export default function PeopleDiscoverCombinedBody({
   scrollResetKey,
   scrollMemoryKey,
   topPad,
+  viewerUserId = null,
   rpc = null,
   appearances,
   events,
@@ -170,6 +193,11 @@ export default function PeopleDiscoverCombinedBody({
   onRemovePlan,
 }: Props) {
   const rpcMode = rpc != null;
+  const discoveryScope = useSyncExternalStore(
+    subscribeDiscoveryIdentity,
+    discoveryRequestScope,
+    () => ""
+  );
   const scrollKeyRef = useRef(scrollMemoryKey);
   scrollKeyRef.current = scrollMemoryKey;
   const combinedStagedFlagOn = isCombinedDiscoverStagedPresentationEnabled();
@@ -181,7 +209,7 @@ export default function PeopleDiscoverCombinedBody({
     isDiscoverScope: rpcMode,
     acceptedRows: acceptedStagedRows,
     peopleTabVisible: visible,
-    cancelKey: `${scrollMemoryKey}|${scrollResetKey}`,
+    cancelKey: `${scrollMemoryKey}|${scrollResetKey}|${discoveryScope}`,
     stagedFlagEnabled: combinedStagedFlagOn,
     loadPresentSurface: "combined",
   });
@@ -228,10 +256,15 @@ export default function PeopleDiscoverCombinedBody({
   const hiddenFeedRef = useRef(true);
   const pendingScrollRestoreRef = useRef(false);
   const applyingScrollRestoreRef = useRef(false);
+  const lastBrowseScrollTopRef = useRef(0);
   const [photoIndex, setPhotoIndex] = useState<Record<string, number>>({});
   const [planBusyId, setPlanBusyId] = useState<string | null>(null);
   const [composer, setComposer] = useState<OpenPlanRequestComposerState | null>(null);
   const submitFlightRef = useRef(false);
+  const photoPromptOpen = useSyncExternalStore(
+    subscribePairUpPhotoPrompt,
+    isPairUpPhotoPromptOpen,
+  );
   const heartRevision = useSyncExternalStore(
     subscribeDiscoverHeart,
     getDiscoverHeartRevision
@@ -263,18 +296,20 @@ export default function PeopleDiscoverCombinedBody({
     setRpcFlight(false);
   };
 
+  const rpcBlocks = useMemo(() => {
+    if (!rpcMode) return [] as ReturnType<typeof presentCombinedDiscoverItems>;
+    return presentCombinedDiscoverItems(presentedRpcItems);
+  }, [presentedRpcItems, rpcMode]);
+  const visibleAppearances = appearances;
+
   const eventRows = useMemo(
     () =>
       rpcMode
-        ? presentedRpcItems
-            .filter((item) => item.kind === "event")
-            .map((item) => item.row)
-        : appearances.flatMap((appearance) => appearance.opportunities),
-    [rpcMode, presentedRpcItems, appearances]
-  );
-  const rpcBlocks = useMemo(
-    () => (rpcMode ? presentCombinedDiscoverItems(presentedRpcItems) : []),
-    [rpcMode, presentedRpcItems]
+        ? rpcBlocks
+            .filter((block) => block.type === "events")
+            .flatMap((block) => block.appearance.opportunities)
+        : visibleAppearances.flatMap((appearance) => appearance.opportunities),
+    [rpcMode, rpcBlocks, visibleAppearances]
   );
   eventsContentCountRef.current = eventRows.length;
   plansContentCountRef.current = plans?.rows.length ?? 0;
@@ -352,13 +387,16 @@ export default function PeopleDiscoverCombinedBody({
       rootRef,
       visible,
       resetKey: eventsPaginationResetKey,
-      contentCount: rpcMode ? rpcEventAppearanceCount : appearances.length,
+      contentCount: rpcMode
+        ? rpcEventAppearanceCount
+        : visibleAppearances.length,
       // Progressive staging: avoid focus thrash on each chunk; scroll + final still apply.
       suspendContentCountReconcile:
         rpcMode &&
         (staged.stagingActive ||
           staged.presentedCount < staged.acceptedCount),
     });
+
   // Feed P7a latch from Combined-owned flight only — not overlay props.
   const eventsExpecting = usePeopleSectionPaginationExpecting({
     hasMore: rpcMode ? false : events.hasMore,
@@ -711,6 +749,17 @@ export default function PeopleDiscoverCombinedBody({
   maybePaginateRef.current = maybePaginate;
 
   const submitPlan = async (id: string, draft: string) => {
+    const userId = viewerUserId;
+    if (!userId) return;
+    if (
+      !ensureOpenPlanPhotoParticipation({
+        userId,
+        intentKey: `open-plan-request:${id}`,
+      })
+    ) {
+      /* Keep composer/draft; deliberate Request again after photo. */
+      return;
+    }
     const outcome = await runOpenPlanRequestSubmit({
       flight: submitFlightRef,
       opportunityId: id,
@@ -740,6 +789,14 @@ export default function PeopleDiscoverCombinedBody({
     };
     try {
       if (outcome.status === "error") {
+        if (
+          recoverOpenPlanPhotoRequiredError(outcome.error, {
+            userId,
+            intentKey: `open-plan-request:${id}`,
+          })
+        ) {
+          return;
+        }
         emitOpenPlanComposerToast("error", notify, toastCopy);
         return;
       }
@@ -763,7 +820,7 @@ export default function PeopleDiscoverCombinedBody({
 
   const onPlanHeart = async (row: OpenPlanCandidate) => {
     const id = row.opportunity_id;
-    if (planBusyId === id) return;
+    if (planBusyId === id || photoPromptOpen) return;
     if (row.my_request_status === "pending") {
       setPlanBusyId(id);
       try {
@@ -779,6 +836,17 @@ export default function PeopleDiscoverCombinedBody({
       return;
     }
     if (openPlanHeartIntent(row.my_request_status) === "compose") {
+      const userId = viewerUserId;
+      if (!userId) return;
+      if (
+        !ensureOpenPlanPhotoParticipation({
+          userId,
+          intentKey: `open-plan-request:${id}`,
+        })
+      ) {
+        /* Required prompt; preserve list context. Deliberate Heart again. */
+        return;
+      }
       const scheduleLabel = row.occurs_at
         ? formatOpenPlanSchedule(row.occurs_at, row.occurs_time_explicit !== false) || null
         : null;
@@ -849,6 +917,26 @@ export default function PeopleDiscoverCombinedBody({
           presentationComplete: true,
         }));
 
+  const discoverExhausted =
+    rpcMode &&
+    rpc &&
+    !combinedFilteredEnd &&
+    shouldShowPeopleDiscoverExhausted({
+      loaded: !rpc.loading,
+      visibleCount: staged.presentedCount,
+      hasMore: rpc.hasMore,
+      pending:
+        rpc.loading ||
+        rpcFlight ||
+        rpcExpecting.expectingPage ||
+        rpcExpecting.showPaginationSkeleton,
+      refreshing,
+      error: Boolean(rpc.error),
+      presentationComplete:
+        !staged.stagingActive &&
+        staged.presentedCount >= staged.acceptedCount,
+    });
+
   const rpcEmpty =
     rpcMode &&
     rpc &&
@@ -877,6 +965,14 @@ export default function PeopleDiscoverCombinedBody({
             pendingScrollRestoreRef.current = false;
             hiddenFeedRef.current = false;
             rememberPeopleFeedScroll(scrollKeyRef.current, root);
+            noteDiscoverBrowseScrollFromScroller({
+              userId: viewerUserId,
+              scroller: root,
+              lastScrollTopRef: lastBrowseScrollTopRef,
+              allow: true,
+            });
+          } else if (root) {
+            lastBrowseScrollTopRef.current = root.scrollTop;
           }
           armedRef.current = true;
           eventsSettleRearmRef.current = 0;
@@ -900,11 +996,7 @@ export default function PeopleDiscoverCombinedBody({
               {rpc.error && rpc.items.length === 0 ? (
                 <SectionError onRetry={rpc.onRetry} />
               ) : null}
-              {rpcEmpty ? (
-                <p className="m-0 py-6 text-center text-[14px] text-[var(--text)]/60">
-                  {peopleUiCopy.discoverEmpty}
-                </p>
-              ) : null}
+              {rpcEmpty ? <DiscoveryBrowseEmpty /> : null}
               {rpcBlocks.map((block) => {
                 if (block.type === "plan") {
                   const row = block.row;
@@ -1102,12 +1194,8 @@ export default function PeopleDiscoverCombinedBody({
             {events.error && appearances.length === 0 ? (
               <SectionError onRetry={events.onRetry} />
             ) : null}
-            {eventsEmpty ? (
-              <p className="m-0 py-6 text-center text-[14px] text-[var(--text)]/60">
-                {peopleUiCopy.discoverEmpty}
-              </p>
-            ) : null}
-            {appearances.map((appearance) => {
+            {eventsEmpty ? <DiscoveryBrowseEmpty /> : null}
+            {visibleAppearances.map((appearance) => {
               const lead = appearance.opportunities[0]!;
               const displayName = lead.display_name?.trim() || "Someone";
               const identity =
@@ -1282,6 +1370,7 @@ export default function PeopleDiscoverCombinedBody({
           ) : null}
             </>
           )}
+          {discoverExhausted ? <PeopleDiscoverExhaustedFooter /> : null}
           {combinedFilteredEnd && onClearDateFilter ? (
             <PeopleFilteredEndFooter onClear={onClearDateFilter} />
           ) : null}

@@ -1,4 +1,10 @@
 import { useEffect, useRef, useState } from "react";
+import { useLiveDiscoveryScope } from "../lib/useBrowsingDiscoveryScope";
+import {
+  getInternationalReleaseEpoch,
+  subscribeInternationalDiscoveryClosed,
+} from "../lib/discoveryRequest";
+import { useSyncExternalStore } from "react";
 import type { PeopleCalendarSurface } from "../api/queries/getPeopleOpportunityDayCounts";
 import { pickerMonthToStartYmd } from "../lib/homeCalendarMonthCountsCache";
 import {
@@ -24,15 +30,22 @@ export function usePeopleOpportunityDayCounts(params: {
 }): PeopleDayCountView {
   const { enabled, surface, displayMonth, query = "", userId = "" } = params;
   const monthStartYmd = pickerMonthToStartYmd(displayMonth);
+  const discoveryScope = useLiveDiscoveryScope();
+  const releaseEpoch = useSyncExternalStore(
+    subscribeInternationalDiscoveryClosed,
+    getInternationalReleaseEpoch,
+    () => 0
+  );
   const active = enabled && surface != null;
   const requestKey = active
-    ? peopleOpportunityDayCountCacheKey({
+    ? `${peopleOpportunityDayCountCacheKey({
         userId: userId || "pending",
         surface,
         monthStartYmd,
         query: surface === "discover_plans" ? "" : query,
-      })
+      })}${surface === "duo" ? "" : `|r${releaseEpoch}`}`
     : "";
+  void discoveryScope;
 
   const [state, setState] = useState<PeopleDayCountView>(IDLE);
   const [shownKey, setShownKey] = useState<string | null>(null);
@@ -76,6 +89,7 @@ export function usePeopleOpportunityDayCounts(params: {
         signal: controller.signal,
       });
       if (controller.signal.aborted || seq !== requestSeq.current) return;
+      if (result.status === "error" && result.error.message === "discovery-superseded") return;
       if (result.status === "ready" || result.status === "empty" || result.status === "error") {
         setState(
           result.status === "empty"
@@ -93,7 +107,7 @@ export function usePeopleOpportunityDayCounts(params: {
     return () => {
       controller.abort();
     };
-  }, [active, surface, monthStartYmd, query]);
+  }, [active, surface, monthStartYmd, query, requestKey]);
 
   return active ? state : IDLE;
 }

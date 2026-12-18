@@ -1,4 +1,6 @@
 import { supabase } from "../../lib/supabaseClient";
+import { contentGeographicFromRow } from "../../lib/contentGeographic";
+import { authoritativeUpdatedAt } from "../../lib/contentFreshness";
 import { type FeedItem } from "./getPublicFeed";
 import { seedSocialActionsFromFeedItem } from "../../lib/seedSocialActionsFromFeed";
 import { engagementFields } from "../../lib/postEngagement";
@@ -138,6 +140,8 @@ async function getPostByIdOptimizedImpl(
       anonymous_avatar: post.anonymous_avatar,
       created_at: post.created_at,
       selected_dates: post.selected_dates,
+      ...contentGeographicFromRow(post),
+      ...authoritativeUpdatedAt(post),
       tags: post.tags,
       author_id: post.author_id,
       author: post.author,

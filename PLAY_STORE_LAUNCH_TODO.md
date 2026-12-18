@@ -1,5 +1,7 @@
 # EchoToo — Google Play Closed Testing Launch Checklist
 
+**Public distribution is blocked.** The local release candidate has `GEOGRAPHIC_RELEASE_PERSISTENCE_ENABLED` set to true and no longer shows the deferred profile-city notice. Do not upload an AAB or ship closed testing until the Terms, Privacy Policy, Google Play Data Safety, and Apple privacy disclosures include the geographic facts. Production international gates stay false.
+
 **Goal:** Ship to closed testing as fast as possible. Only include items critical for launch.
 
 ---

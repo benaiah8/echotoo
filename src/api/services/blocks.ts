@@ -31,6 +31,8 @@ export type BlockedUserListRow = {
   username: string | null;
   display_name: string | null;
   avatar_url: string | null;
+  /** Compact Echo from getProfilesByUserIds (Arch-5B). */
+  echo_preset?: string | null;
 };
 
 /** True if the signed-in user has blocked `blockedUserId` (auth user id). */
@@ -184,7 +186,7 @@ export async function listMyBlockedUsersWithProfiles(): Promise<
 
   return blocks.map((block) => {
     const profile = profileByUserId.get(block.blocked_user_id);
-    return {
+    const row: BlockedUserListRow = {
       blockId: block.id,
       blockedUserId: block.blocked_user_id,
       blockedAt: block.created_at,
@@ -193,5 +195,40 @@ export async function listMyBlockedUsersWithProfiles(): Promise<
       display_name: profile?.display_name ?? null,
       avatar_url: profile?.avatar_url ?? null,
     };
+    if (profile && Object.prototype.hasOwnProperty.call(profile, "echo_preset")) {
+      row.echo_preset = profile.echo_preset ?? null;
+    }
+    return row;
   });
+}
+
+/**
+ * Arch-5B: pure map for blocked-list identity (testable without Supabase).
+ */
+export function mapBlockedUserListRow(args: {
+  blockId: string;
+  blockedUserId: string;
+  blockedAt: string;
+  profile?: {
+    id?: string | null;
+    username?: string | null;
+    display_name?: string | null;
+    avatar_url?: string | null;
+    echo_preset?: string | null;
+  } | null;
+}): BlockedUserListRow {
+  const profile = args.profile;
+  const row: BlockedUserListRow = {
+    blockId: args.blockId,
+    blockedUserId: args.blockedUserId,
+    blockedAt: args.blockedAt,
+    profileId: profile?.id ?? null,
+    username: profile?.username ?? null,
+    display_name: profile?.display_name ?? null,
+    avatar_url: profile?.avatar_url ?? null,
+  };
+  if (profile && Object.prototype.hasOwnProperty.call(profile, "echo_preset")) {
+    row.echo_preset = profile.echo_preset ?? null;
+  }
+  return row;
 }

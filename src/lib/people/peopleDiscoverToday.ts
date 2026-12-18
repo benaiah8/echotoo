@@ -17,6 +17,13 @@ import { supabase } from "../supabaseClient";
 import type { PairUpCandidatesPage } from "./types";
 import type { OpenPlanCandidatesPage } from "./types";
 import { peopleDateBounds, type PeopleDateChoice } from "./peopleSearchFilter";
+import {
+  cursorForActiveDiscovery,
+  geographicRpcDisposition,
+  getDiscoveryGeneration,
+  settleDiscoveryPlan,
+  rememberDiscoveryCursor,
+} from "../discoveryRequest";
 
 export const PEOPLE_TODAY_PAGE_LIMIT = 10;
 
@@ -191,6 +198,16 @@ export function shouldFetchPeopleToday(input: {
   return input.opened && input.visible;
 }
 
+/** Hidden Today drops the previous city. A visible Today reloads it. */
+export function peopleTodayScopeTransition(input: {
+  enabled: boolean;
+  previousScope: string;
+  nextScope: string;
+}): "ignore" | "invalidate" | "reload" {
+  if (input.previousScope === input.nextScope) return "ignore";
+  return input.enabled ? "reload" : "invalidate";
+}
+
 /**
  * Scroll- or settle-armed pagination for Combined. Threshold is one list
  * viewport from the section sentinel (P9a).
@@ -260,21 +277,47 @@ export async function fetchTodayDiscoverEvents(input: {
       viewerId: userId,
     };
   }
+  const cursor = cursorForActiveDiscovery("discover_today", input.cursor);
   const discoverWindow =
     PEOPLE_DISCOVER_V3_ENABLED ? ensureDiscoverSessionWindow(userId) : null;
-  const { data, error } = await supabase.rpc(
-    "list_discover_pair_up_candidates",
+  const plan = await settleDiscoveryPlan(
     discoverPairUpRpcArgs(
       {
         p_limit: PEOPLE_TODAY_PAGE_LIMIT,
-        p_cursor: input.cursor,
+        p_cursor: cursor,
         p_occurs_from: input.day,
         p_occurs_to: input.day,
       },
       discoverWindow
     )
   );
+  if (plan.action === "empty" || plan.action === "closed") {
+    return {
+      candidates: [],
+      has_more: false,
+      next_cursor: null,
+      discoverWindow,
+      viewerId: userId,
+    };
+  }
+  const started = getDiscoveryGeneration();
+  const { data, error } = await supabase.rpc(
+    "list_discover_pair_up_candidates",
+    plan.args
+  );
+  const disposition = geographicRpcDisposition(error, started);
+  if (disposition === "stale") throw new Error("discovery-superseded");
+  if (disposition === "closed") {
+    return {
+      candidates: [],
+      has_more: false,
+      next_cursor: null,
+      discoverWindow,
+      viewerId: userId,
+    };
+  }
   if (error) throw error;
+  rememberDiscoveryCursor("discover_today");
   return {
     ...parseDiscoverPairUpCandidatesPage(data),
     discoverWindow,
@@ -286,12 +329,24 @@ export async function fetchTodayOpenPlans(input: {
   day: string;
   cursor: string | null;
 }): Promise<OpenPlanCandidatesPage> {
-  const { data, error } = await supabase.rpc("list_open_plan_candidates", {
+  const cursor = cursorForActiveDiscovery("open_plan_today", input.cursor);
+  const plan = await settleDiscoveryPlan({
     p_limit: PEOPLE_TODAY_PAGE_LIMIT,
-    p_cursor: input.cursor,
+    p_cursor: cursor,
     p_occurs_from: input.day,
     p_occurs_to: input.day,
   });
+  if (plan.action === "empty" || plan.action === "closed") {
+    return { candidates: [], has_more: false, next_cursor: null };
+  }
+  const started = getDiscoveryGeneration();
+  const { data, error } = await supabase.rpc("list_open_plan_candidates", plan.args);
+  const plansDisposition = geographicRpcDisposition(error, started);
+  if (plansDisposition === "stale") throw new Error("discovery-superseded");
+  if (plansDisposition === "closed") {
+    return { candidates: [], has_more: false, next_cursor: null };
+  }
   if (error) throw error;
+  rememberDiscoveryCursor("open_plan_today");
   return parseOpenPlanCandidatesPage(data);
 }

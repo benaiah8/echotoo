@@ -1,7 +1,7 @@
 {
   "brand": "EchoToo",
-  "h1": "Find people. Make plans. Go out.",
-  "heroSupport": "Discover what's happening, find people to go with, and turn online discovery into real-world plans — friends, activity partners, groups, and social outings that actually happen.",
+  "h1": "Find things to do. Find people to do them with.",
+  "heroSupport": "Discover events, places, and activities around you. Share what you experience, explore what others are doing, and connect with people who share your interests.",
   "aboutHeading": "About & vision",
   "aboutBody": "EchoToo helps people spend less time endlessly scrolling and more time meeting people, building connections, and experiencing life together. Think of it as a social-discovery companion for going out and having fun — discovering activities, finding company, and making plans that leave the screen.",
   "howHeading": "How EchoToo works",
@@ -13,7 +13,7 @@
   "faqHeading": "Frequently asked questions",
   "downloadHeading": "Get EchoToo",
   "downloadSupport": "Download for iPhone or Android, or open the interactive web app right away.",
-  "openWebAppLabel": "Open Web App",
+  "openWebAppLabel": "Explore EchoToo",
   "nav": [
     { "href": "#features", "label": "Features" },
     { "href": "#how-it-works", "label": "How It Works" },
@@ -149,5 +149,274 @@
     "siteName": "EchoToo",
     "image": "https://www.echotoo.com/icons/icon-512.png",
     "robots": "index,follow"
+  },
+  "homepage": {
+    "version": 1,
+    "nav": [
+      { "href": "#discover", "label": "Discover" },
+      { "href": "#people", "label": "People" },
+      { "href": "#download", "label": "Start" },
+      { "href": "#faq", "label": "FAQ" },
+      { "href": "#about", "label": "About" }
+    ],
+    "sections": [
+      {
+        "id": "top",
+        "heading": "",
+        "usesSiteH1": true,
+        "support": "Discover events, places, and activities around you. Share what you experience, explore what others are doing, and connect with people who share your interests.",
+        "blocks": [],
+        "listItems": [],
+        "ctas": [
+          {
+            "id": "open-web-app",
+            "label": "Explore EchoToo",
+            "href": "/app"
+          },
+          {
+            "id": "app-store",
+            "label": "App Store",
+            "hrefRef": "appStore"
+          },
+          {
+            "id": "play-store",
+            "label": "Google Play",
+            "hrefRef": "playStore"
+          }
+        ]
+      },
+      {
+        "id": "discover",
+        "heading": "Life outside",
+        "usesSiteH1": false,
+        "support": "EchoToo is for sharing life outside — photos, videos, places, experiences, discoveries, recommendations and questions about the world around you.",
+        "blocks": [
+          {
+            "id": "events",
+            "heading": "Events",
+            "body": "See meetups, invites, and plans you can explore or share. EchoToo does not organize or guarantee offline events — details come from people on the platform."
+          },
+          {
+            "id": "posts",
+            "heading": "Posts",
+            "body": "Share places you like, recommendations, things you did, and multi-stop ideas worth experiencing."
+          }
+        ],
+        "listItems": [],
+        "ctas": [
+          {
+            "id": "discover-start",
+            "label": "Open Web App",
+            "href": "/app"
+          }
+        ]
+      },
+      {
+        "id": "people",
+        "heading": "Find your people",
+        "usesSiteH1": false,
+        "support": "When you want company for something real, EchoToo gives you three ways to express interest and connect — without treating interest as a confirmed plan or a match.",
+        "blocks": [
+          {
+            "id": "duo",
+            "heading": "Duo",
+            "body": "Duo (Pair Up) lets you show interest in going with someone around an activity or plan. Interest is a request to connect — not confirmed attendance, automatic matching, or dating."
+          },
+          {
+            "id": "group-up",
+            "heading": "Group Up",
+            "body": "Browse or create small groups around shared interests and plans, then request to take part."
+          },
+          {
+            "id": "open-plans",
+            "heading": "Open Plans",
+            "body": "Share or discover a plan that still needs company. Others can connect if they want to join."
+          }
+        ],
+        "listItems": [],
+        "ctas": []
+      },
+      {
+        "id": "plans",
+        "heading": "From interest to real plans",
+        "usesSiteH1": false,
+        "support": "After people connect, comments and messaging help coordinate details — so plans can move from “maybe” to a clearer time and place. Showing up is always your choice.",
+        "blocks": [
+          {
+            "id": "messaging",
+            "heading": "Comments & messaging",
+            "body": "Talk through the details in comments and messages after you connect. Messaging may include direct messages and plan-related group chats. EchoToo does not supervise offline meetings."
+          }
+        ],
+        "listItems": [],
+        "ctas": [
+          {
+            "id": "plans-download",
+            "label": "Start exploring",
+            "href": "#download"
+          }
+        ]
+      },
+      {
+        "id": "who",
+        "heading": "Who EchoToo is for",
+        "usesSiteH1": false,
+        "support": "Built for people who want company for real life — not another endless feed.",
+        "blocks": [],
+        "listItems": [
+          "New to a city and looking for people to meet",
+          "Wanting to make friends through shared activities",
+          "Looking for activity partners for hobbies and outings",
+          "Open to social outings that could lead to dating, naturally",
+          "Eager to join local groups and communities",
+          "Have an event or plan but need someone to go with"
+        ],
+        "ctas": []
+      },
+      {
+        "id": "download",
+        "heading": "Start exploring",
+        "usesSiteH1": false,
+        "support": "Open the interactive web app in your browser, or download EchoToo for iPhone and Android from the official stores.",
+        "blocks": [],
+        "listItems": [],
+        "ctas": [
+          {
+            "id": "download-web-app",
+            "label": "Open Web App",
+            "href": "/app"
+          },
+          {
+            "id": "download-app-store",
+            "label": "App Store",
+            "hrefRef": "appStore"
+          },
+          {
+            "id": "download-play-store",
+            "label": "Google Play",
+            "hrefRef": "playStore"
+          }
+        ]
+      },
+      {
+        "id": "faq",
+        "heading": "Frequently asked questions",
+        "usesSiteH1": false,
+        "support": "",
+        "blocks": [],
+        "listItems": [],
+        "ctas": []
+      },
+      {
+        "id": "about",
+        "heading": "About, safety and contact",
+        "usesSiteH1": false,
+        "support": "EchoToo helps people spend less time endlessly scrolling and more time meeting people and making plans that leave the screen.",
+        "blocks": [
+          {
+            "id": "safety-note",
+            "heading": "Safety",
+            "body": "Meeting people and attending user-posted activities is at your own discretion. Read Safety Tips and Community Guidelines before you go."
+          },
+          {
+            "id": "contact-general",
+            "heading": "General questions",
+            "body": "Product questions, feedback, and everyday support."
+          },
+          {
+            "id": "contact-partnership",
+            "heading": "Partnerships & business",
+            "body": "Collaborations, creator conversations, and business inquiries."
+          },
+          {
+            "id": "contact-investment",
+            "heading": "Investment interest",
+            "body": "Share investment interest through the same verified support inbox with a clear subject line."
+          }
+        ],
+        "listItems": [],
+        "ctas": [
+          {
+            "id": "safety",
+            "label": "Safety Tips",
+            "href": "/safety"
+          },
+          {
+            "id": "guidelines",
+            "label": "Community Guidelines",
+            "href": "/community-guidelines"
+          },
+          {
+            "id": "privacy",
+            "label": "Privacy",
+            "href": "/privacy"
+          },
+          {
+            "id": "terms",
+            "label": "Terms",
+            "href": "/terms"
+          },
+          {
+            "id": "support",
+            "label": "Support",
+            "href": "/support"
+          },
+          {
+            "id": "mailto-general",
+            "label": "Email support",
+            "hrefRef": "mailtoGeneral"
+          },
+          {
+            "id": "mailto-partnership",
+            "label": "Start a partnership note",
+            "hrefRef": "mailtoPartnership"
+          },
+          {
+            "id": "mailto-investment",
+            "label": "Express investment interest",
+            "hrefRef": "mailtoInvestment"
+          }
+        ]
+      }
+    ],
+    "faq": [
+      {
+        "q": "What is EchoToo?",
+        "a": "EchoToo is a social-discovery app for finding people, making plans, and going out — built around Events, Posts, Duo, Group Up, Open Plans, and messaging."
+      },
+      {
+        "q": "How do I meet people on EchoToo?",
+        "a": "Discover what’s nearby, express interest through Duo, Group Up, or Open Plans, then message to coordinate. Interest is not a confirmed outing."
+      },
+      {
+        "q": "Can I find someone to go to an event with?",
+        "a": "Yes. Duo, Group Up, and Open Plans help you find company for activities and events. Plans become real only when people agree on the details."
+      },
+      {
+        "q": "What is Duo?",
+        "a": "Duo (Pair Up) is a way to show interest in going with someone around an activity or plan. It is a connection request — not automatic matching, confirmed attendance, or dating."
+      },
+      {
+        "q": "How does Group Up work?",
+        "a": "Group Up lets you browse or create small groups around shared interests and plans, then request to join."
+      },
+      {
+        "q": "What are Open Plans?",
+        "a": "Open Plans are for when you have something in mind and want company. Others can discover the plan and connect if they’re interested in joining."
+      },
+      {
+        "q": "Is EchoToo a dating app?",
+        "a": "No. EchoToo is not exclusively a dating app and does not claim automated romantic matchmaking. People use it to make friends, find activity partners, join groups, and enjoy social outings — including connections that may become romantic naturally."
+      },
+      {
+        "q": "Can I use EchoToo in a browser?",
+        "a": "Yes. You can open the interactive web app from this site, or download EchoToo for iPhone and Android from the official store listings."
+      },
+      {
+        "q": "Where can I download it?",
+        "a": "Download EchoToo from the App Store and Google Play using the official links on this page, or open the web app directly."
+      }
+    ],
+    "contactEmailRef": "supportConfig"
   }
 }

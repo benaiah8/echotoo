@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import {
   buildPeopleConnectFailureLog,
   extractPeopleConnectErrorFields,
+  isPeopleConnectProfilePhotoRequiredError,
   isPeopleConnectStaleEligibilityError,
   peopleConnectUserToastKind,
 } from "./peopleConnectHardening";
@@ -42,6 +43,21 @@ describe("peopleConnectHardening", () => {
       "stale"
     );
     expect(peopleConnectUserToastKind({ message: "boom" })).toBe("generic");
+  });
+
+  it("profile_photo_required is not a stale Duo target", () => {
+    const err = {
+      message: "profile_photo_required",
+      code: "profile_photo_required",
+    };
+    expect(isPeopleConnectProfilePhotoRequiredError(err)).toBe(true);
+    expect(isPeopleConnectStaleEligibilityError(err)).toBe(false);
+    expect(peopleConnectUserToastKind(err)).toBe("photo_required");
+    expect(
+      isPeopleConnectStaleEligibilityError({
+        message: "Source is not eligible: profile_photo_required",
+      })
+    ).toBe(false);
   });
 
   it("builds diagnostics without auth tokens", () => {

@@ -165,6 +165,9 @@ export default defineConfig({
     __ECHOTOO_INTERNAL_TOOLS__: JSON.stringify(INCLUDE_INTERNAL_TOOLS),
   },
   server: {
+    // Auth redirects use this origin. A second server must not move to 5174.
+    port: 5173,
+    strictPort: true,
     // Check builds land inside the repo. Watching them makes Tailwind attach
     // hashed assets to src/index.css, which 404 after the folder is removed.
     watch: {

@@ -6,6 +6,7 @@
  */
 
 import { supabase } from "../../lib/supabaseClient";
+import { discoveryRequestScope, geographicRpcDisposition, getDiscoveryGeneration, settleDiscoveryPlan } from "../../lib/discoveryRequest";
 import {
   BOUNDED_TAG_CATALOG_CACHE_MAX_KEYS,
   BOUNDED_TAG_CATALOG_CACHE_TTL_MS,
@@ -84,7 +85,7 @@ const cache = new Map<string, CacheEntry>();
 const inFlight = new Map<string, InFlight>();
 
 function cacheKey(query: string, limit: number): string {
-  return `${query || "__popular__"}|l:${limit}`;
+  return `${query || "__popular__"}|l:${limit}${discoveryRequestScope()}`;
 }
 
 function isMissingRpcError(message: string | undefined): boolean {
@@ -170,8 +171,40 @@ async function fetchFromRpc(
     args.p_query = null;
   }
 
-  const { data, error } = await supabase.rpc("get_bounded_tag_catalog", args);
+  const plan = await settleDiscoveryPlan(args, undefined, {
+    occursTimezone: false,
+  });
+  if (plan.action === "empty" || plan.action === "closed") {
+    return {
+      ok: true,
+      source: "server",
+      entries: [],
+      fromCache: false,
+      query,
+    };
+  }
+  const started = getDiscoveryGeneration();
+  const { data, error } = await supabase.rpc("get_bounded_tag_catalog", plan.args);
 
+  const disposition = geographicRpcDisposition(error, started);
+  if (disposition === "stale") {
+    return {
+      ok: false,
+      error: new Error("discovery-superseded"),
+      missingRpc: false,
+      fallbackEntries: [],
+      query,
+    };
+  }
+  if (disposition === "closed") {
+    return {
+      ok: true,
+      source: "server",
+      entries: [],
+      fromCache: false,
+      query,
+    };
+  }
   if (error) {
     const missingRpc = isMissingRpcError(error.message);
     return {

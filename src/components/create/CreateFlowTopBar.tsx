@@ -61,6 +61,8 @@ export type CreateFlowTopBarPrimaryCta = {
     url?: string | null;
     name?: string | null;
     userId?: string | null;
+    /** Arch-5A.2: Echo fallback for admin-edit / compact identity. */
+    echoPreset?: string | null;
   } | null;
 };
 
@@ -256,6 +258,8 @@ function V4PrimaryCtaButton({ cta }: { cta: CreateFlowTopBarPrimaryCta }) {
           url={avatar.url}
           name={avatar.name}
           userId={avatar.userId}
+          echoPreset={avatar.echoPreset}
+          persistUrlToCache={false}
           className="h-8 w-10"
         />
       ) : null}

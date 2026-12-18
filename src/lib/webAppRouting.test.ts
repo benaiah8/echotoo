@@ -66,12 +66,13 @@ describe("webAppRouting (native)", () => {
   });
 });
 
-describe("webAppRouting (2A.2 responsive)", () => {
-  it("4. desktop viewport does not auto-enter; mobile without intent does", () => {
+describe("webAppRouting (3E marketing-first)", () => {
+  it("4. web never auto-enters /app from landing (mobile or desktop)", () => {
     expect(isDesktopWebViewport(DESKTOP_BREAKPOINT)).toBe(true);
     expect(shouldMobileWebAutoEnterAppFromLanding(DESKTOP_BREAKPOINT)).toBe(
       false
     );
-    expect(shouldMobileWebAutoEnterAppFromLanding(390)).toBe(true);
+    expect(shouldMobileWebAutoEnterAppFromLanding(390)).toBe(false);
+    expect(shouldMobileWebAutoEnterAppFromLanding(1200)).toBe(false);
   });
 });

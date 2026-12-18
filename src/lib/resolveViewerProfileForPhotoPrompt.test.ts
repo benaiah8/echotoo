@@ -1,8 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  getCachedViewerProfileForPhotoPrompt,
-  resolveViewerProfileForPhotoPrompt,
-} from "./resolveViewerProfileForPhotoPrompt";
+import { getCachedViewerProfileForPhotoPrompt } from "./resolveViewerProfileForPhotoPrompt";
 
 const USER_ID = "user-cache-test";
 const PROFILE_ID = "profile-cache-test";
@@ -39,6 +36,7 @@ describe("getCachedViewerProfileForPhotoPrompt", () => {
           id: PROFILE_ID,
           user_id: USER_ID,
           profile_photos: ["a.jpg", "b.jpg"],
+          profile_photos_known: true,
           timestamp: Date.now(),
         },
       }),
@@ -52,7 +50,7 @@ describe("getCachedViewerProfileForPhotoPrompt", () => {
     });
   });
 
-  it("resolveViewerProfileForPhotoPrompt resolves synchronously from cache", async () => {
+  it("returns authoritative empty photos when known", () => {
     storage.set("my_profile_id", PROFILE_ID);
     storage.set(
       "profile_cache",
@@ -61,15 +59,32 @@ describe("getCachedViewerProfileForPhotoPrompt", () => {
           id: PROFILE_ID,
           user_id: USER_ID,
           profile_photos: [],
+          profile_photos_known: true,
           timestamp: Date.now(),
         },
       }),
     );
 
-    await expect(resolveViewerProfileForPhotoPrompt(USER_ID)).resolves.toEqual({
+    expect(getCachedViewerProfileForPhotoPrompt(USER_ID)).toEqual({
       profileId: PROFILE_ID,
       userId: USER_ID,
       photos: [],
     });
+  });
+
+  it("returns null for thin primes that omit authoritative photos", () => {
+    storage.set(
+      "profile_cache",
+      JSON.stringify({
+        [PROFILE_ID]: {
+          id: PROFILE_ID,
+          user_id: USER_ID,
+          profile_photos: [],
+          profile_photos_known: false,
+          timestamp: Date.now(),
+        },
+      }),
+    );
+    expect(getCachedViewerProfileForPhotoPrompt(USER_ID)).toBeNull();
   });
 });

@@ -55,29 +55,20 @@ describe("shouldShowContextualPhotoPrompt", () => {
     expect(shouldShowContextualPhotoPrompt(USER_A, 0)).toBe(true);
   });
 
-  it("1 photo → first attempt may show, then interval", () => {
-    expect(shouldShowContextualPhotoPrompt(USER_A, 1)).toBe(true);
+  it("1 photo → never (one-photo policy)", () => {
+    expect(shouldShowContextualPhotoPrompt(USER_A, 1)).toBe(false);
     markPhotoPromptShown(USER_A, 1);
-    for (let i = 0; i < 4; i++) {
-      expect(shouldShowContextualPhotoPrompt(USER_A, 1)).toBe(false);
-    }
-    expect(shouldShowContextualPhotoPrompt(USER_A, 1)).toBe(true);
+    expect(shouldShowContextualPhotoPrompt(USER_A, 1)).toBe(false);
   });
 
-  it("2 photos → seeds quietly then rare interval", () => {
+  it("2 photos → never (one-photo policy)", () => {
     expect(shouldShowContextualPhotoPrompt(USER_A, 2)).toBe(false);
-    for (let i = 0; i < 18; i++) {
+    for (let i = 0; i < 25; i++) {
       expect(shouldShowContextualPhotoPrompt(USER_A, 2)).toBe(false);
     }
-    expect(shouldShowContextualPhotoPrompt(USER_A, 2)).toBe(true);
   });
 
-  it("tier change resets interval behavior", () => {
-    markPhotoPromptShown(USER_A, 0);
-    expect(shouldShowContextualPhotoPrompt(USER_A, 1)).toBe(true);
-  });
-
-  it("user A/B independent", () => {
+  it("user A/B independent at zero photos", () => {
     expect(shouldShowContextualPhotoPrompt(USER_A, 0)).toBe(true);
     markPhotoPromptShown(USER_A, 0);
     expect(shouldShowContextualPhotoPrompt(USER_A, 0)).toBe(false);

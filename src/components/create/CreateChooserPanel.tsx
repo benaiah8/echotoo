@@ -1,7 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { PiCalendarBlank, PiPath } from "react-icons/pi";
 import { useAppSelector } from "../../app/hooks";
-import { getCachedAvatar } from "../../lib/avatarCache";
 import ChooserPillAvatar from "./ChooserPillAvatar";
 import {
   postTypeCreateCta,
@@ -9,6 +8,10 @@ import {
   postTypeCreateSubtitle,
   postTypeCreateTitle,
 } from "../../lib/postTypeLabels";
+import {
+  readViewerScopedFaceToken,
+  splitViewerFaceToken,
+} from "../../lib/viewerAvatarPresentation";
 
 type PostType = "hangout" | "experience";
 
@@ -16,20 +19,24 @@ type ProfileLite = {
   display_name?: string | null;
   username?: string | null;
   avatar_url?: string | null;
+  echo_preset?: string | null;
 };
 
-/** Same sources as BottomTab: in-memory avatar cache, then localStorage — no network. */
+/** Viewer-scoped face + soft name seeds — never unscoped my_avatar_url (Arch-5C). */
 function readStoredProfileLite(uid: string | null): ProfileLite | null {
   try {
     const display_name = localStorage.getItem("my_display_name");
     const username = localStorage.getItem("my_username");
-    let avatar_url: string | null = localStorage.getItem("my_avatar_url");
-    if (uid) {
-      const cached = getCachedAvatar(uid);
-      if (cached) avatar_url = cached;
+    const face = splitViewerFaceToken(readViewerScopedFaceToken(uid));
+    if (!display_name && !username && !face.url && !face.echoPreset) {
+      return null;
     }
-    if (!display_name && !username && !avatar_url) return null;
-    return { display_name, username, avatar_url };
+    return {
+      display_name,
+      username,
+      avatar_url: face.url,
+      echo_preset: face.echoPreset,
+    };
   } catch {
     return null;
   }
@@ -48,7 +55,9 @@ export default function CreateChooserPanel({ variant, onContinue }: Props) {
   const [selected, setSelected] = useState<PostType | null>(null);
   const authUserId = useAppSelector((s) => s.auth?.user?.id ?? null);
   const [me, setMe] = useState<ProfileLite | null>(() =>
-    typeof window === "undefined" ? null : readStoredProfileLite(null)
+    typeof window === "undefined"
+      ? null
+      : readStoredProfileLite(authUserId)
   );
 
   useEffect(() => {
@@ -64,14 +73,17 @@ export default function CreateChooserPanel({ variant, onContinue }: Props) {
 
   const name = me?.display_name || me?.username || " ";
 
-  /** Prefer cache synchronously so ChooserPillAvatar matches BottomTab without waiting a frame. */
-  const avatarUrlForCta = useMemo(() => {
-    if (authUserId) {
-      const cached = getCachedAvatar(authUserId);
-      if (cached) return cached;
-    }
-    return me?.avatar_url ?? undefined;
-  }, [authUserId, me?.avatar_url]);
+  /** Scoped face only — matches BottomTab; never unscoped my_avatar_url. */
+  const faceForCta = useMemo(() => {
+    const fromCache = splitViewerFaceToken(
+      readViewerScopedFaceToken(authUserId),
+    );
+    if (fromCache.url || fromCache.echoPreset) return fromCache;
+    return {
+      url: me?.avatar_url ?? null,
+      echoPreset: me?.echo_preset ?? null,
+    };
+  }, [authUserId, me?.avatar_url, me?.echo_preset]);
 
   /** Match floating tab bar width so the CTA never reads wider than the pill nav. */
   const [ctaMaxW, setCtaMaxW] = useState<number | undefined>(undefined);
@@ -177,9 +189,11 @@ export default function CreateChooserPanel({ variant, onContinue }: Props) {
           style={ctaMaxW != null ? { maxWidth: ctaMaxW } : undefined}
         >
           <ChooserPillAvatar
-            url={avatarUrlForCta}
+            url={faceForCta.url}
+            echoPreset={faceForCta.echoPreset}
             name={name}
             userId={authUserId}
+            persistUrlToCache={false}
             className={
               selected ? undefined : "h-8 w-12"
             }

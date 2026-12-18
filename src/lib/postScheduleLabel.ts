@@ -9,6 +9,7 @@ import {
   normalizeCreateFlowStartTime,
   type CreateFlowStartTime,
 } from "./createFlowStartTime";
+import { timeZoneClarification } from "./timeZones";
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -46,6 +47,8 @@ export type PostScheduleLabelInput = {
    * day instead of the nearest upcoming occurrence.
    */
   matchedOccurrenceDayKey?: string | null;
+  /** When this differs from timeZone, the label names the event zone. */
+  eventTimeZone?: string | null;
 };
 
 export type PostScheduleLabelResult = {
@@ -980,7 +983,9 @@ export function getPostScheduleLabel(
   input: PostScheduleLabelInput
 ): PostScheduleLabelResult {
   const now = input.now ?? new Date();
-  const prepared = preparePostScheduleLabel({ ...input, now });
+  const discoveryZone = input.timeZone;
+  const clockZone = input.eventTimeZone?.trim() || discoveryZone;
+  const prepared = preparePostScheduleLabel({ ...input, now, timeZone: clockZone });
   const result = formatPreparedPostScheduleLabel(prepared, now);
   const recurring =
     Boolean(input.isRecurring) ||
@@ -996,7 +1001,13 @@ export function getPostScheduleLabel(
     highlight: result.highlight,
     timeZone: prepared.timeZone,
   });
-  return result;
+  const note =
+    input.eventTimeZone &&
+    discoveryZone &&
+    input.eventTimeZone !== discoveryZone
+      ? timeZoneClarification(input.eventTimeZone, discoveryZone)
+      : null;
+  return note ? { ...result, label: `${result.label} · ${note}` } : result;
 }
 
 /**

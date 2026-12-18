@@ -1,21 +1,32 @@
-/* Phase 2B / 2B.1a — marketing landing visuals (scoped). Reduced-motion aware. */
+/* Phase 4C.1 — clean editorial marketing system (scoped). Reduced-motion aware. */
 
 .landing-marketing {
-  --landing-charcoal: #121214;
+  --landing-charcoal: #141416;
   --landing-charcoal-deep: #0b0b0c;
-  --landing-glass: rgba(255, 255, 255, 0.055);
-  --landing-glass-border: rgba(255, 255, 255, 0.11);
-  --landing-glow: rgba(247, 208, 71, 0.32);
+  --landing-ink: #f4f1ea;
+  --landing-muted: rgba(244, 241, 234, 0.72);
+  --landing-cream: #f3ecdf;
+  --landing-cream-ink: #161512;
+  --landing-cream-muted: rgba(22, 21, 18, 0.68);
+  --landing-yellow: #f7d047;
+  --landing-border-dark: rgba(255, 255, 255, 0.12);
+  --landing-border-light: rgba(22, 21, 18, 0.16);
+  --landing-glass: rgba(255, 255, 255, 0.045);
+  --landing-glass-border: rgba(255, 255, 255, 0.1);
+  --landing-glow: rgba(247, 208, 71, 0.22);
   --landing-control-h: 44px;
+  --landing-radius: 0.85rem;
   --landing-radius-pill: 999px;
-  color: var(--text);
+  --landing-offset-yellow: 8px 8px 0 0 var(--landing-yellow);
+  --landing-offset-dark: 8px 8px 0 0 rgba(0, 0, 0, 0.45);
+  color: var(--landing-ink);
   background-color: var(--landing-charcoal-deep);
-  background-image:
-    radial-gradient(ellipse 90% 55% at 50% -8%, rgba(247, 208, 71, 0.18), transparent 58%),
-    radial-gradient(ellipse 55% 40% at 100% 18%, rgba(247, 208, 71, 0.09), transparent 52%),
-    radial-gradient(ellipse 50% 38% at 0% 55%, rgba(247, 208, 71, 0.05), transparent 48%),
-    radial-gradient(ellipse 70% 45% at 50% 100%, rgba(255, 255, 255, 0.03), transparent 55%),
-    linear-gradient(180deg, #141416 0%, var(--landing-charcoal-deep) 42%, #101012 100%);
+  background-image: linear-gradient(
+    180deg,
+    #121214 0%,
+    var(--landing-charcoal-deep) 48%,
+    #101012 100%
+  );
   font-family: "Poppins", sans-serif;
 }
 
@@ -24,38 +35,18 @@
   letter-spacing: -0.02em;
 }
 
-/* Soft section washes — still readable, not flat black slabs */
 .landing-section-tone {
-  background: linear-gradient(
-    180deg,
-    transparent 0%,
-    rgba(255, 255, 255, 0.015) 40%,
-    transparent 100%
-  );
+  background: transparent;
 }
 
 .landing-section-tone-alt {
-  background: linear-gradient(
-    180deg,
-    rgba(247, 208, 71, 0.025) 0%,
-    transparent 55%
-  );
+  background: rgba(255, 255, 255, 0.015);
 }
 
 .landing-glass {
   background: var(--landing-glass);
   border: 1px solid var(--landing-glass-border);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.04),
-    0 18px 40px -28px rgba(0, 0, 0, 0.65);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-}
-
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .landing-glass {
-    background: rgba(22, 22, 24, 0.94);
-  }
+  box-shadow: var(--landing-offset-dark);
 }
 
 /* —— Button system —— */
@@ -65,7 +56,7 @@
   justify-content: center;
   gap: 0.5rem;
   min-height: var(--landing-control-h);
-  border-radius: var(--landing-radius-pill);
+  border-radius: var(--landing-radius);
   font-size: 0.875rem;
   font-weight: 600;
   line-height: 1.2;
@@ -94,29 +85,37 @@
 }
 
 .landing-btn-secondary {
-  background: rgba(255, 255, 255, 0.045);
-  color: var(--text);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: transparent;
+  color: var(--landing-ink);
+  border: 1px solid var(--landing-border-dark);
   padding: 0 1.15rem;
 }
 
 .landing-btn-secondary:hover {
-  border-color: rgba(247, 208, 71, 0.4);
-  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(247, 208, 71, 0.45);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.landing-btn-editorial {
+  min-height: 2.85rem;
+  padding-inline: 1.4rem;
+  font-weight: 700;
+  box-shadow: var(--landing-offset-dark);
 }
 
 .landing-btn-icon {
   width: var(--landing-control-h);
   height: var(--landing-control-h);
   padding: 0;
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--text);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: var(--landing-radius);
+  background: transparent;
+  color: var(--landing-ink);
+  border: 1px solid var(--landing-border-dark);
 }
 
 .landing-btn-icon:hover {
   border-color: rgba(247, 208, 71, 0.35);
-  background: rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.05);
 }
 
 .landing-store-row {
@@ -191,7 +190,270 @@
   padding-right: 1rem;
 }
 
-/* —— Phone mockup —— */
+/* —— Site header (single nav) —— */
+.landing-site-header {
+  border-bottom: 1px solid var(--landing-border-dark);
+  background: rgba(11, 11, 12, 0.92);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.landing-site-header-cta {
+  display: none;
+}
+
+@media (min-width: 768px) {
+  .landing-site-header-cta {
+    display: inline-flex;
+  }
+
+  /* Beat .landing-btn { display: inline-flex } so the hamburger stays mobile-only */
+  .landing-site-header .landing-btn-icon {
+    display: none;
+  }
+}
+
+.landing-kicker {
+  margin: 0 0 0.85rem;
+  color: var(--landing-yellow);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.landing-kicker-on-cream {
+  color: rgba(22, 21, 18, 0.55);
+}
+
+/* —— Clean device frame —— */
+.landing-device {
+  width: min(100%, 17.5rem);
+}
+
+.landing-device-bezel {
+  position: relative;
+  aspect-ratio: 9 / 19.2;
+  border-radius: 1.35rem;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: #050506;
+  overflow: hidden;
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.35),
+    0 0 0 1px rgba(247, 208, 71, 0.18),
+    var(--landing-offset-dark);
+}
+
+.landing-device-bezel::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  z-index: 2;
+  width: 28%;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.72);
+  transform: translateX(-50%);
+}
+
+.landing-device-shot {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+}
+
+/* —— Hero —— */
+.landing-hero {
+  position: relative;
+  isolation: isolate;
+  padding: 2.25rem 1rem 2.5rem;
+  overflow: clip;
+}
+
+.landing-hero-inner {
+  display: grid;
+  gap: 2.25rem;
+  align-items: center;
+  width: min(100%, 68rem);
+  margin: 0 auto;
+}
+
+.landing-hero-copy {
+  max-width: 36rem;
+}
+
+.landing-hero-h1 {
+  margin: 0;
+  font-family: "Quicksand", "Poppins", sans-serif;
+  font-size: clamp(2.15rem, 7.2vw, 3.75rem);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  color: var(--landing-ink);
+}
+
+.landing-hero-h1-line {
+  display: inline;
+}
+
+.landing-hero-support {
+  margin: 1.15rem 0 0;
+  max-width: 32rem;
+  color: var(--landing-muted);
+  font-size: clamp(1rem, 2.1vw, 1.125rem);
+  line-height: 1.55;
+  font-weight: 500;
+}
+
+.landing-hero-ctas {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+  max-width: 22rem;
+}
+
+.landing-hero-visual {
+  display: flex;
+  justify-content: center;
+}
+
+.landing-hero-device {
+  width: min(100%, 15.5rem);
+  padding: 0.65rem;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 1.55rem;
+  box-shadow: 8px 8px 0 0 rgba(247, 208, 71, 0.55);
+}
+
+.landing-hero-device .landing-device-bezel {
+  width: 100%;
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.35),
+    0 12px 28px -16px rgba(0, 0, 0, 0.7);
+}
+
+/* —— Home Feed story —— */
+.landing-story {
+  position: relative;
+  padding: 1.5rem 1rem 3.5rem;
+}
+
+.landing-chapter {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 1.5rem;
+}
+
+.landing-echo-ring {
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 999px;
+  border: 2px solid var(--landing-yellow);
+  box-shadow: 0 0 0 6px rgba(247, 208, 71, 0.12);
+  opacity: 0.9;
+}
+
+.landing-poster {
+  display: grid;
+  gap: 2rem;
+  align-items: center;
+  width: min(100%, 72rem);
+  margin: 0 auto;
+  padding: 1.75rem 1.25rem;
+  background: var(--landing-cream);
+  color: var(--landing-cream-ink);
+  border: 1px solid var(--landing-border-light);
+  border-radius: 1.15rem;
+  box-shadow: var(--landing-offset-yellow);
+}
+
+.landing-poster-copy {
+  max-width: 34rem;
+}
+
+.landing-poster-h2 {
+  margin: 0;
+  font-family: "Quicksand", "Poppins", sans-serif;
+  font-size: clamp(2rem, 5.5vw, 3.25rem);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  color: var(--landing-cream-ink);
+}
+
+.landing-poster-support {
+  margin: 1rem 0 0;
+  color: var(--landing-cream-muted);
+  font-size: clamp(1rem, 1.8vw, 1.125rem);
+  line-height: 1.55;
+  font-weight: 500;
+}
+
+.landing-poster-points {
+  display: grid;
+  gap: 1rem;
+  margin-top: 1.5rem;
+}
+
+.landing-poster-point-title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.landing-poster-point-body {
+  margin: 0.35rem 0 0;
+  color: var(--landing-cream-muted);
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+
+.landing-poster-ctas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+}
+
+.landing-poster-ctas .landing-btn-primary {
+  box-shadow: 4px 4px 0 0 rgba(22, 21, 18, 0.2);
+}
+
+.landing-poster-ctas .landing-btn-secondary {
+  color: var(--landing-cream-ink);
+  border-color: var(--landing-border-light);
+  background: rgba(255, 255, 255, 0.45);
+}
+
+.landing-poster-ctas .landing-btn-secondary:hover {
+  background: #fff;
+  border-color: rgba(22, 21, 18, 0.28);
+}
+
+.landing-poster-visual {
+  display: flex;
+  justify-content: center;
+}
+
+.landing-poster-device {
+  width: min(100%, 14.5rem);
+}
+
+.landing-poster-device .landing-device-bezel {
+  border-color: rgba(22, 21, 18, 0.2);
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.2),
+    6px 6px 0 0 rgba(22, 21, 18, 0.18);
+}
+
+/* —— Phone mockup (download section, unchanged purpose) —— */
 .landing-phone {
   position: relative;
   width: min(100%, 240px);
@@ -200,9 +462,8 @@
   border: 10px solid rgba(255, 255, 255, 0.08);
   box-shadow:
     0 0 0 1px rgba(255, 255, 255, 0.06),
-    0 0 80px -20px var(--landing-glow),
     0 28px 56px -18px rgba(0, 0, 0, 0.65);
-  background: linear-gradient(165deg, #1a1a1c 0%, #101012 55%, #16140f 100%);
+  background: #101012;
   overflow: hidden;
 }
 
@@ -210,29 +471,104 @@
   .landing-phone {
     width: min(100%, 280px);
   }
+
+  .landing-hero {
+    padding: 2.75rem 1.5rem 3rem;
+  }
+
+  .landing-hero-ctas {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    max-width: none;
+  }
+
+  .landing-hero-ctas .landing-store-row {
+    width: auto;
+    max-width: none;
+  }
+
+  .landing-hero-ctas .landing-store-row .landing-btn {
+    flex: 0 0 auto;
+  }
+
+  .landing-poster {
+    padding: 2rem 1.75rem;
+  }
+
+  .landing-poster-points {
+    grid-template-columns: 1fr 1fr;
+    gap: 1.25rem;
+  }
 }
 
-.landing-phone::before {
-  content: "";
-  position: absolute;
-  top: 10px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 38%;
-  height: 18px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.55);
-  z-index: 2;
+@media (min-width: 768px) {
+  .landing-hero {
+    padding: 3rem 1.75rem 3.25rem;
+  }
+
+  .landing-hero-device {
+    width: min(100%, 16.5rem);
+  }
+
+  .landing-story {
+    padding: 2rem 1.5rem 4rem;
+  }
+
+  .landing-poster {
+    padding: 2.35rem 2.25rem;
+  }
 }
 
-.landing-phone-glow {
-  position: absolute;
-  inset: -20% -10% auto;
-  height: 45%;
-  background: radial-gradient(ellipse at center top, var(--landing-glow), transparent 70%);
-  pointer-events: none;
+/* Side-by-side only when there is real room for copy + device */
+@media (min-width: 1100px) {
+  .landing-hero {
+    padding: 3.5rem 2rem 3.75rem;
+  }
+
+  .landing-hero-inner {
+    grid-template-columns: minmax(0, 1.15fr) minmax(15rem, 0.85fr);
+    gap: 2.5rem;
+  }
+
+  .landing-hero-visual {
+    justify-content: flex-end;
+  }
+
+  .landing-hero-h1 {
+    font-size: 3.85rem;
+  }
+
+  .landing-hero-device {
+    width: min(100%, 17.5rem);
+  }
+
+  .landing-poster {
+    grid-template-columns: minmax(0, 1.2fr) minmax(14rem, 0.8fr);
+    gap: 2.25rem;
+    padding: 2.75rem 2.75rem;
+  }
+
+  .landing-poster-visual {
+    justify-content: flex-end;
+  }
+
+  .landing-poster-device {
+    width: 16rem;
+  }
 }
 
+@media (min-width: 1280px) {
+  .landing-hero-inner {
+    width: min(100%, 68rem);
+  }
+
+  .landing-poster {
+    width: min(100%, 72rem);
+  }
+}
+
+/* —— Reveal / chapter motion —— */
 .landing-reveal {
   opacity: 1;
   transform: none;
@@ -244,7 +580,8 @@
     transform: translateY(18px);
     transition:
       opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1),
-      transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+      transform 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 0.55s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .landing-reveal.is-visible {
@@ -252,21 +589,32 @@
     transform: none;
   }
 
-  /* Float only on larger viewports — avoids awkward mobile motion */
-  @media (min-width: 1024px) {
-    .landing-float {
-      animation: landing-float 7s ease-in-out infinite;
-    }
+  .landing-poster.landing-reveal {
+    transform: translateY(22px);
   }
 
-  @keyframes landing-float {
-    0%,
-    100% {
-      transform: translateY(0);
-    }
-    50% {
-      transform: translateY(-8px);
-    }
+  .landing-poster.landing-reveal.is-visible {
+    transform: translateY(0);
+  }
+
+  .landing-echo-ring {
+    transform: scale(0.72);
+    opacity: 0;
+    transition:
+      opacity 0.45s ease,
+      transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .landing-poster.is-visible ~ .landing-chapter .landing-echo-ring,
+  .landing-story:has(.landing-poster.is-visible) .landing-echo-ring {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+
+  /* Chapter ring appears with the poster via sibling structure: ring precedes poster */
+  .landing-story:has(.landing-poster.is-visible) .landing-echo-ring {
+    opacity: 0.9;
+    transform: scale(1);
   }
 
   .landing-nav-panel {
@@ -277,12 +625,14 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .landing-float {
-    animation: none !important;
-  }
-
   .landing-reveal {
     opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+
+  .landing-echo-ring {
+    opacity: 0.9 !important;
     transform: none !important;
     transition: none !important;
   }

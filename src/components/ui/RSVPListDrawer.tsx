@@ -10,6 +10,7 @@ import {
   getViewerId,
   getBatchFollowStatuses,
 } from "../../api/services/follows";
+import { readViewerScopedCachedAvatar } from "../../lib/viewerAvatarPresentation";
 import BottomDrawer from "./BottomDrawer";
 import DrawerProfileCard from "./DrawerProfileCard";
 // [OPTIMIZATION: Phase 3.5] Use optimized PostgreSQL function instead of 3 separate queries
@@ -19,6 +20,7 @@ interface RSVPUser {
   username: string | null;
   display_name: string | null;
   avatar_url: string | null;
+  echo_preset?: string | null;
   status: "going" | "maybe" | "not_going";
   created_at: string;
 }
@@ -32,6 +34,7 @@ interface RSVPListDrawerProps {
     username?: string | null;
     display_name?: string | null;
     avatar_url?: string | null;
+    echo_preset?: string | null;
     is_anonymous?: boolean;
   };
   onRSVPChange?: (newStatus: string, deltaGoingCount: number) => void; // Optimistic update: no refetch
@@ -68,67 +71,32 @@ export default function RSVPListDrawer({
         // console.log("🔍 RSVPListDrawer - Setting current user:", session.user);
         setCurrentUser(session.user);
 
-        // Use cached profile data first (like BottomTab does)
-        const cachedAvatarUrl = localStorage.getItem("my_avatar_url");
+        // Viewer-scoped cache only — never unscoped my_avatar_url (Arch-5B).
+        const scopedAvatar = readViewerScopedCachedAvatar(session.user.id);
         const cachedDisplayName = localStorage.getItem("my_display_name");
         const cachedUsername = localStorage.getItem("my_username");
 
-        if (cachedAvatarUrl || cachedDisplayName || cachedUsername) {
-          // console.log("🔍 RSVPListDrawer - Using cached profile data");
+        if (scopedAvatar || cachedDisplayName || cachedUsername) {
           setCurrentUserProfile({
             id: session.user.id,
             username: cachedUsername,
             display_name: cachedDisplayName,
-            avatar_url: cachedAvatarUrl,
+            avatar_url: scopedAvatar,
           });
-        } else {
-          // [PHASE 2.3 - OPTIMIZATION] Use getProfileByUserId() for caching and deduplication
-          const { getProfileByUserId } = await import(
-            "../../api/services/follows"
-          );
-          const profileData = await getProfileByUserId(session.user.id);
+        }
 
-          if (!profileData) {
-            // Profile doesn't exist - try to create one
-            console.log("Profile not found, attempting to create one");
-            try {
-              const { data: newProfile, error: createError } = await supabase
-                .from("profiles")
-                .insert({
-                  user_id: session.user.id,
-                  username: session.user.email?.split("@")[0] || "user",
-                  display_name: session.user.email?.split("@")[0] || "User",
-                  avatar_url: null,
-                })
-                .select()
-                .single();
-
-              if (createError) {
-                console.error("Error creating profile:", createError);
-              } else {
-                console.log("Profile created successfully:", newProfile);
-                setCurrentUserProfile({
-                  id: newProfile.id,
-                  username: newProfile.username,
-                  display_name: newProfile.display_name,
-                  avatar_url: newProfile.avatar_url,
-                });
-              }
-            } catch (createErr) {
-              console.error("Error creating profile:", createErr);
-            }
-          } else {
-            console.log(
-              "🔍 RSVPListDrawer - Current user profile:",
-              profileData
-            );
-            setCurrentUserProfile({
-              id: profileData.id,
-              username: profileData.username,
-              display_name: profileData.display_name,
-              avatar_url: profileData.avatar_url,
-            });
-          }
+        const { getProfileByUserId } = await import(
+          "../../api/services/follows"
+        );
+        const profileData = await getProfileByUserId(session.user.id);
+        if (profileData) {
+          setCurrentUserProfile({
+            id: profileData.id,
+            username: profileData.username,
+            display_name: profileData.display_name,
+            avatar_url: profileData.avatar_url,
+            echo_preset: profileData.echo_preset ?? null,
+          });
         }
       } else {
         // console.log("🔍 RSVPListDrawer - No user session found");
@@ -194,6 +162,9 @@ export default function RSVPListDrawer({
             username: postAuthor.username || null,
             display_name: postAuthor.display_name || null,
             avatar_url: postAuthor.avatar_url || null,
+            ...(Object.prototype.hasOwnProperty.call(postAuthor, "echo_preset")
+              ? { echo_preset: postAuthor.echo_preset ?? null }
+              : {}),
             status: "going",
             created_at: "", // Creator doesn't have a created_at for RSVP
           });
@@ -395,6 +366,11 @@ export default function RSVPListDrawer({
                 username={displayUser.username || null}
                 display_name={displayUser.display_name || null}
                 avatar_url={displayUser.avatar_url || null}
+                echoPreset={
+                  displayUser.echo_preset !== undefined
+                    ? displayUser.echo_preset
+                    : undefined
+                }
                 followStatus={
                   batchedFollowStatuses[user.id] ??
                   (user.id === viewerProfileId ? "self" : "none")

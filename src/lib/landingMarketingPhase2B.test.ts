@@ -28,17 +28,8 @@ describe("Phase 2B marketing landing", () => {
   const content = read("src/lib/landingMarketingContent.ts");
 
   it("1. marketing sections render (source anchors)", () => {
-    for (const id of [
-      "how-it-works",
-      "features",
-      "who",
-      "download",
-      "about",
-      "contact",
-      "faq",
-    ]) {
-      expect(view).toContain(`id="${id}"`);
-    }
+    expect(view).toContain("LANDING_HOMEPAGE_SECTIONS");
+    expect(view).toContain("id={section.id}");
     expect(view).toContain('aria-label="Marketing"');
     expect(LANDING_NAV.length).toBeGreaterThanOrEqual(5);
   });
@@ -46,8 +37,9 @@ describe("Phase 2B marketing landing", () => {
   it("2. Open Web App clears website intent and targets /app", () => {
     expect(view).toContain("clearWebWebsiteIntent()");
     expect(view).toContain("WEB_APP_HOME_PATH");
-    expect(view).toContain("Open Web App");
-    expect(entry).toContain("shouldMobileWebAutoEnterAppFromLanding");
+    expect(view).toContain("LANDING_OPEN_WEB_APP_LABEL");
+    expect(entry).toContain("MarketingLandingView");
+    expect(entry).not.toContain("shouldMobileWebAutoEnterAppFromLanding");
   });
 
   it("3. App Store / Google Play use verified store helpers", () => {
@@ -59,22 +51,23 @@ describe("Phase 2B marketing landing", () => {
     expect(String(PLAY_STORE_URL)).toContain("play.google.com");
   });
 
-  it("4. mobile website intent preserved via entry gate (unchanged)", () => {
-    expect(entry).toContain("shouldMobileWebAutoEnterAppFromLanding");
-    expect(entry).toContain("replace: true");
+  it("4. Phase 3E marketing-first: LandingPage has no mobile auto-enter redirect", () => {
+    expect(entry).not.toContain("shouldMobileWebAutoEnterAppFromLanding");
+    expect(entry).not.toContain("navigate(");
     expect(view).toContain("clearWebWebsiteIntent()");
   });
 
   it("5. semantic heading hierarchy — one H1, section H2s", () => {
     expect(view).toContain(`{LANDING_H1}`);
-    expect(LANDING_H1).toBe("Find people. Make plans. Go out.");
+    expect(LANDING_H1).toBe(
+      "Find things to do. Find people to do them with."
+    );
     expect(view).toContain('id="landing-hero-heading"');
     expect(view).toContain("<h1");
     const h1Count = (view.match(/<h1[\s>]/g) || []).length;
     expect(h1Count).toBe(1);
-    expect(view).toContain('id="how-heading"');
-    expect(view).toContain('id="features-heading"');
-    expect(view).toContain('id="faq-heading"');
+    expect(view).toContain("headingId");
+    expect(view).toContain("LANDING_HOMEPAGE_FAQ");
   });
 
   it("6. FAQ content accuracy (not dating-app claims)", () => {
@@ -106,8 +99,9 @@ describe("Phase 2B marketing landing", () => {
 
   it("9. responsive layouts (nav + grids)", () => {
     expect(view).toContain("lg:grid-cols");
-    expect(view).toContain("lg:hidden");
-    expect(view).toContain("hidden items-center gap-1 lg:flex");
+    expect(view).toContain("md:hidden");
+    expect(view).toContain("landing-site-header-nav");
+    expect(view).not.toContain("landing-paper-nav");
     expect(view).toContain("sm:grid-cols-2");
   });
 
@@ -130,6 +124,7 @@ describe("Phase 2B marketing landing", () => {
     expect(PUBLIC_LINKS.instagram).toContain("instagram.com/echotoo_app");
     expect(PUBLIC_LINKS.tiktok).toContain("tiktok.com/@echotoo_app");
     expect(view).toContain("LANDING_SOCIAL");
+    expect(view).toContain("LANDING_HOMEPAGE_NAV");
   });
 });
 
@@ -149,13 +144,17 @@ describe("Phase 2B.1a visual polish contracts", () => {
     );
   });
 
-  it("14. mobile has one phone mockup; decorative float icon removed; desktop hero keeps phone", () => {
+  it("14. editorial hero uses real screenshot; download keeps phone frame", () => {
     expect(view).not.toContain("icon-512.webp");
-    expect(view).toContain("hidden justify-end lg:flex");
+    expect(view).toContain("landing-hero");
+    expect(view).toContain("DeviceFrame");
+    expect(view).toContain("/marketing/hero-home-feed.png");
+    expect(view).not.toContain("HeroPaperPhones");
+    expect(view).not.toContain("paper-sheet-cream");
     const phoneCount = (view.match(/<PhoneMockup/g) || []).length;
-    expect(phoneCount).toBe(2); // desktop hero + download (mobile CSS hides hero)
+    expect(phoneCount).toBe(1); // download section only
     expect(css).toContain("min-width: 1024px");
-    expect(css).toContain(".landing-float");
+    expect(css).toContain(".landing-poster");
   });
 
   it("15. button system + deeper background tokens", () => {

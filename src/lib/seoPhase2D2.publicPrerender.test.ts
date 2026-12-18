@@ -158,7 +158,9 @@ describe("Phase 2D.2 public pages static prerender", () => {
   it("11. homepage prerender still works", () => {
     const landing = buildMarketingLandingHtmlDocument(assets);
     expect(landing).toContain("data-echotoo-prerender-marketing");
-    expect(landing).toContain("Find people. Make plans. Go out.");
+    expect(landing).toContain(
+      "Find things to do. Find people to do them with."
+    );
     expect(landing).toContain(`href="${HOME_CANONICAL_URL}"`);
   });
 

@@ -24,6 +24,14 @@ import {
   requestOpenPlan,
   withdrawOpenPlanRequest,
 } from "../../api/services/openPlans";
+import {
+  ensureOpenPlanPhotoParticipation,
+  recoverOpenPlanPhotoRequiredError,
+} from "../../lib/openPlanPhotoParticipationGate";
+import {
+  isPairUpPhotoPromptOpen,
+  subscribePairUpPhotoPrompt,
+} from "../../lib/pairUpPhotoPromptStore";
 import { openPlanFeedIdentitySource } from "../../lib/people/openPlanFeedIdentity";
 import { groupDiscoverOpportunities } from "../../lib/people/groupDiscoverOpportunities";
 import { buildDiscoverIdentityByPersonKey } from "../../lib/people/mergeDiscoverPersonIdentity";
@@ -64,6 +72,7 @@ import { usePeopleSectionPaginationExpecting } from "../../hooks/usePeopleSectio
 import { usePeopleDiscoverAppearanceFocus } from "../../hooks/usePeopleDiscoverAppearanceFocus";
 import type { ProfileIdentityMediaSource } from "../../lib/profileIdentityMedia";
 import type { OpenPlanCandidate, PairUpCandidate } from "../../lib/people/types";
+import { noteDiscoverBrowseScrollFromScroller } from "../../lib/peoplePhotoBrowseGate";
 import { peopleUiCopy } from "./peopleUiCopy";
 
 type Props = {
@@ -79,6 +88,8 @@ type Props = {
   sections: TodaySectionMode;
   scrollMemoryKey: string;
   topPad: string;
+  /** Viewer auth id for browsing photo requirement. */
+  viewerUserId?: string | null;
   seenIds: ReadonlySet<string>;
   onEventHeart: (row: PairUpCandidate) => void;
   onEventMessage: (
@@ -118,6 +129,7 @@ export default function PeopleDiscoverTodayBody({
   sections,
   scrollMemoryKey,
   topPad,
+  viewerUserId = null,
   seenIds,
   onEventHeart,
   onEventMessage,
@@ -150,12 +162,17 @@ export default function PeopleDiscoverTodayBody({
   const hiddenFeedRef = useRef(true);
   const pendingScrollRestoreRef = useRef(false);
   const applyingScrollRestoreRef = useRef(false);
+  const lastBrowseScrollTopRef = useRef(0);
   const [photoIndex, setPhotoIndex] = useState<Record<string, number>>({});
   const [planBusyId, setPlanBusyId] = useState<string | null>(null);
   const [composer, setComposer] = useState<OpenPlanRequestComposerState | null>(
     null
   );
   const submitFlightRef = useRef(false);
+  const photoPromptOpen = useSyncExternalStore(
+    subscribePairUpPhotoPrompt,
+    isPairUpPhotoPromptOpen,
+  );
   const heartRevision = useSyncExternalStore(
     subscribeDiscoverHeart,
     getDiscoverHeartRevision
@@ -270,13 +287,19 @@ export default function PeopleDiscoverTodayBody({
 
   const eventsPaginationResetKey = `${scrollMemoryKey}|${scrollResetKey}|${sections}|${deck.day ?? ""}|events`;
   const plansPaginationResetKey = `${scrollMemoryKey}|${scrollResetKey}|${sections}|${deck.day ?? ""}|plans`;
+
+  const appearances = useMemo(
+    () => groupDiscoverOpportunities(deck.events.rows),
+    [deck.events.rows],
+  );
+
   // P10a: Events portrait focus for media decode recovery — not seen-history.
   const { focusedAppearanceKey, noteScroll: noteAppearanceFocusScroll } =
     usePeopleDiscoverAppearanceFocus({
       rootRef,
       visible: opened && visible,
       resetKey: eventsPaginationResetKey,
-      contentCount: deck.events.rows.length,
+      contentCount: appearances.length,
     });
   const eventsExpecting = usePeopleSectionPaginationExpecting({
     hasMore: deck.events.hasMore,
@@ -443,7 +466,6 @@ export default function PeopleDiscoverTodayBody({
     plansSettleRearmRef.current = 0;
   }, [opened, visible]);
 
-  const appearances = groupDiscoverOpportunities(deck.events.rows);
   const todayIdentityByPerson = useMemo(
     () => buildDiscoverIdentityByPersonKey(deck.events.rows),
     [deck.events.rows]
@@ -501,6 +523,17 @@ export default function PeopleDiscoverTodayBody({
   }, [sourceContextBuild, scheduleClock.minuteBucket, scheduleClock.nowMs]);
 
   const submitPlan = async (id: string, draft: string) => {
+    const userId = viewerUserId;
+    if (!userId) return;
+    if (
+      !ensureOpenPlanPhotoParticipation({
+        userId,
+        intentKey: `open-plan-request:${id}`,
+      })
+    ) {
+      /* Keep composer/draft; deliberate Request again after photo. */
+      return;
+    }
     const outcome = await runOpenPlanRequestSubmit({
       flight: submitFlightRef,
       opportunityId: id,
@@ -530,6 +563,14 @@ export default function PeopleDiscoverTodayBody({
     };
     try {
       if (outcome.status === "error") {
+        if (
+          recoverOpenPlanPhotoRequiredError(outcome.error, {
+            userId,
+            intentKey: `open-plan-request:${id}`,
+          })
+        ) {
+          return;
+        }
         emitOpenPlanComposerToast("error", notify, toastCopy);
         return;
       }
@@ -553,7 +594,7 @@ export default function PeopleDiscoverTodayBody({
 
   const onPlanHeart = async (row: OpenPlanCandidate) => {
     const id = row.opportunity_id;
-    if (planBusyId === id) return;
+    if (planBusyId === id || photoPromptOpen) return;
     if (row.my_request_status === "pending") {
       setPlanBusyId(id);
       try {
@@ -569,6 +610,17 @@ export default function PeopleDiscoverTodayBody({
       return;
     }
     if (openPlanHeartIntent(row.my_request_status) === "compose") {
+      const userId = viewerUserId;
+      if (!userId) return;
+      if (
+        !ensureOpenPlanPhotoParticipation({
+          userId,
+          intentKey: `open-plan-request:${id}`,
+        })
+      ) {
+        /* Required prompt; preserve list context. Deliberate Heart again. */
+        return;
+      }
       const scheduleLabel = row.occurs_at
         ? formatOpenPlanSchedule(row.occurs_at, row.occurs_time_explicit !== false) ||
           null
@@ -610,6 +662,14 @@ export default function PeopleDiscoverTodayBody({
             pendingScrollRestoreRef.current = false;
             hiddenFeedRef.current = false;
             rememberPeopleFeedScroll(scrollKeyRef.current, root);
+            noteDiscoverBrowseScrollFromScroller({
+              userId: viewerUserId,
+              scroller: root,
+              lastScrollTopRef: lastBrowseScrollTopRef,
+              allow: opened && visible,
+            });
+          } else if (root) {
+            lastBrowseScrollTopRef.current = root.scrollTop;
           }
           armedRef.current = true;
           eventsSettleRearmRef.current = 0;
@@ -631,7 +691,9 @@ export default function PeopleDiscoverTodayBody({
             {deck.events.error && deck.events.rows.length === 0 ? (
               <SectionError onRetry={deck.retryEvents} />
             ) : null}
-            {deck.events.loaded && !deck.events.error && deck.events.rows.length === 0 ? (
+            {deck.events.loaded &&
+            !deck.events.error &&
+            deck.events.rows.length === 0 ? (
               <div className="flex flex-col items-center gap-2 py-6 text-center" data-people-today-empty="events">
                 <p className="m-0 text-[14px] text-[var(--text)]/60">
                   {peopleUiCopy.todayEventsEmpty}

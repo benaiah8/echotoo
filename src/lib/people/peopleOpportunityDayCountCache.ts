@@ -1,4 +1,5 @@
 import { supabase } from "../supabaseClient";
+import { discoveryRequestScope } from "../discoveryRequest";
 import {
   fetchPeopleOpportunityDayCounts,
   isPeopleCalendarSurface,
@@ -41,7 +42,8 @@ export function peopleOpportunityDayCountCacheKey(params: {
     (params.sourceKind === "hangout" || params.sourceKind === "experience")
       ? params.sourceKind
       : "";
-  return `${params.userId}|${params.surface}|${params.monthStartYmd}|q=${query}|k=${kind}`;
+  const scope = params.surface === "duo" ? "" : discoveryRequestScope();
+  return `${params.userId}|${params.surface}|${params.monthStartYmd}|q=${query}|k=${kind}${scope}`;
 }
 
 export function acceptPeopleDayCountWrite(input: {

@@ -221,6 +221,20 @@ import {
   shouldPromoteRequestAfterReply,
 } from "../../lib/dmInboxCache";
 import {
+  applyMessagingIdentityLivePatch,
+  patchMessagingGroupMembersArray,
+  patchMessagingOtherProfile,
+} from "../../lib/messagingIdentityLivePatch";
+import {
+  isMessagingIdentitySoftStale,
+  mergeRemoteGroupMemberIdentities,
+  remoteProfileToAuthorPayload,
+  resolveGroupIdentitySoftStale,
+  shouldIgnoreRemoteIdentityResult,
+  shouldStartMessagingIdentityRefresh,
+} from "../../lib/messagingIdentityRemoteRefresh";
+import { onProfileAuthorDisplayUpdated } from "../../lib/profileAuthorSync";
+import {
   clearConversationUnread,
   setActiveConversationId,
 } from "../../lib/messagesUnreadStore";
@@ -935,8 +949,66 @@ export default function DirectMessagePage() {
   );
   const viewerUserIdRef = useRef<string | null>(null);
   viewerUserIdRef.current = viewerUserId;
+  /** Arch-5A.1C: invalidate in-flight identity handlers on viewer change / unmount. */
+  const identityPatchGenerationRef = useRef(0);
+  /** Arch-5A.1D Stage R: separate from message focusMergeGenerationRef. */
+  const identityRefreshGenerationRef = useRef(0);
+  const identityRefreshInFlightRef = useRef(false);
+  /** Bumped on local Stage L apply so late remote responses cannot overwrite. */
+  const identityLocalRevisionRef = useRef(0);
+  /** Soft-fresh stamp for DM partner / mount-scoped identity. */
+  const identityFreshAtRef = useRef<number | null>(null);
+  const otherUserIdRef = useRef<string | null>(null);
+  otherUserIdRef.current = otherUserId;
+  const groupMembersRef = useRef(groupMembers);
+  groupMembersRef.current = groupMembers;
+  const conversationIdRef = useRef<string | undefined>(conversationId);
+  conversationIdRef.current = conversationId;
+  const isGroupRef = useRef(isGroup);
+  isGroupRef.current = isGroup;
+  const membershipInactiveRef = useRef(membershipInactive);
+  membershipInactiveRef.current = membershipInactive;
+  const loadingRef = useRef(loading);
+  loadingRef.current = loading;
+  const maybeRefreshParticipantIdentityRef = useRef<() => void>(() => {});
   const draftTextareaRef = useRef<HTMLTextAreaElement>(null);
   const pendingCaretAfterMentionRef = useRef<number | null>(null);
+
+  // Arch-5A.1C Stage L — local profile:updated → mounted messaging identity.
+  useEffect(() => {
+    const viewer = viewerUserId;
+    if (!viewer) return;
+    const generation = ++identityPatchGenerationRef.current;
+    const unsub = onProfileAuthorDisplayUpdated((payload) => {
+      if (identityPatchGenerationRef.current !== generation) return;
+      if (viewerUserIdRef.current !== viewer) return;
+
+      applyMessagingIdentityLivePatch(viewer, payload);
+
+      const subject = payload.user_id;
+      const touchesPartner = otherUserIdRef.current === subject;
+      const touchesMember = groupMembersRef.current.some(
+        (m) => m.user_id === subject,
+      );
+
+      setOtherProfile((prev) => {
+        if (!prev) return prev;
+        return patchMessagingOtherProfile(prev, payload);
+      });
+      setGroupMembers((prev) => patchMessagingGroupMembersArray(prev, payload));
+
+      if (touchesPartner || touchesMember) {
+        identityLocalRevisionRef.current += 1;
+        identityFreshAtRef.current = Date.now();
+      }
+    });
+    return () => {
+      identityPatchGenerationRef.current += 1;
+      identityRefreshGenerationRef.current += 1;
+      identityRefreshInFlightRef.current = false;
+      unsub();
+    };
+  }, [viewerUserId]);
   const prevMentionAtIndexRef = useRef<number | null>(null);
   const prevMentionQueryRef = useRef<string | null>(null);
   const lastComposerSelectionRef = useRef<{
@@ -1770,6 +1842,9 @@ export default function DirectMessagePage() {
       newestListSyncOkRef.current = false;
       lastSuccessfulNewestListAtRef.current = 0;
       focusMergeGenerationRef.current += 1;
+      identityRefreshGenerationRef.current += 1;
+      identityRefreshInFlightRef.current = false;
+      identityFreshAtRef.current = null;
       pendingForceReconcileRef.current = false;
       failedOpenNewestNeedsRecoveryRef.current = false;
       openNewestAutoRecoveryDoneRef.current = false;
@@ -1859,6 +1934,10 @@ export default function DirectMessagePage() {
           if (identity.members && identity.members.length > 0) {
             setGroupMembers(identity.members);
             setSeededMemberCount(identity.members.length);
+            identityFreshAtRef.current =
+              typeof identity.membersUpdatedAt === "number"
+                ? identity.membersUpdatedAt
+                : Date.now();
           }
           if (identity.sourceContext) {
             setGroupUpSourceContext(identity.sourceContext);
@@ -1880,6 +1959,7 @@ export default function DirectMessagePage() {
                 ? cachedParticipants.memberCount
                 : rows.length
             );
+            identityFreshAtRef.current = cachedParticipants.updatedAt;
           }
         }
 
@@ -2118,6 +2198,7 @@ export default function DirectMessagePage() {
                 ? routeOtherEchoPreset
                 : null,
           });
+          identityFreshAtRef.current = Date.now();
         }
 
         const needProfile = !seedComplete;
@@ -2203,6 +2284,7 @@ export default function DirectMessagePage() {
               avatar_url: profile.avatar_url,
               echo_preset: profile.echo_preset ?? null,
             });
+            identityFreshAtRef.current = Date.now();
           } else {
             setOtherProfile((prev) =>
               prev?.user_id === resolvedOther
@@ -2447,8 +2529,138 @@ export default function DirectMessagePage() {
       void reconcile(opts);
     };
 
+    /**
+     * Arch-5A.1D Stage R — sibling of message reconcile.
+     * Soft-stale identity only; never calls listMessages / reconcile.
+     */
+    const maybeRefreshParticipantIdentity = () => {
+      const visible =
+        typeof document === "undefined" ||
+        document.visibilityState !== "hidden";
+      const viewer = viewerUserIdRef.current;
+      const convId = conversationIdRef.current?.trim() || "";
+      const group = isGroupRef.current;
+
+      let softStale = false;
+      if (group && viewer && convId) {
+        softStale = resolveGroupIdentitySoftStale(
+          viewer,
+          convId,
+          identityFreshAtRef.current,
+        );
+      } else {
+        softStale = isMessagingIdentitySoftStale(identityFreshAtRef.current);
+      }
+
+      if (
+        !shouldStartMessagingIdentityRefresh({
+          visible,
+          softStale,
+          inFlight: identityRefreshInFlightRef.current,
+          loading: loadingRef.current,
+          membershipInactive: membershipInactiveRef.current,
+          hasConversation: Boolean(convId),
+          hasViewer: Boolean(viewer),
+        })
+      ) {
+        return;
+      }
+
+      identityRefreshInFlightRef.current = true;
+      const generationAtStart = identityRefreshGenerationRef.current;
+      const localRevisionAtStart = identityLocalRevisionRef.current;
+      const viewerAtStart = viewer!;
+      const conversationAtStart = convId;
+
+      void (async () => {
+        try {
+          if (group) {
+            const { data, error } =
+              await listConversationMembers(conversationAtStart);
+            if (
+              shouldIgnoreRemoteIdentityResult({
+                generationAtStart,
+                currentGeneration: identityRefreshGenerationRef.current,
+                viewerAtStart,
+                currentViewer: viewerUserIdRef.current,
+                conversationAtStart,
+                currentConversation: conversationIdRef.current ?? null,
+                localRevisionAtStart,
+                currentLocalRevision: identityLocalRevisionRef.current,
+              })
+            ) {
+              return;
+            }
+            if (error || !data?.members) return;
+
+            setGroupMembers((prev) => {
+              const merged = mergeRemoteGroupMemberIdentities(
+                prev,
+                data.members,
+              );
+              if (merged !== prev && viewerUserIdRef.current) {
+                setDmConversationParticipantsCache(
+                  viewerUserIdRef.current,
+                  conversationAtStart,
+                  merged,
+                );
+              }
+              return merged;
+            });
+            identityFreshAtRef.current = Date.now();
+            return;
+          }
+
+          const partner = otherUserIdRef.current?.trim() || "";
+          if (!partner) return;
+
+          const profile = await getProfileByUserId(partner, { force: true });
+          if (
+            shouldIgnoreRemoteIdentityResult({
+              generationAtStart,
+              currentGeneration: identityRefreshGenerationRef.current,
+              viewerAtStart,
+              currentViewer: viewerUserIdRef.current,
+              conversationAtStart,
+              currentConversation: conversationIdRef.current ?? null,
+              localRevisionAtStart,
+              currentLocalRevision: identityLocalRevisionRef.current,
+            })
+          ) {
+            return;
+          }
+          if (!profile || profile.user_id !== partner) return;
+
+          const payload = remoteProfileToAuthorPayload(profile);
+          applyMessagingIdentityLivePatch(viewerAtStart, payload);
+          setOtherProfile((prev) => {
+            if (!prev) {
+              return {
+                user_id: profile.user_id,
+                username: profile.username,
+                display_name: profile.display_name,
+                avatar_url: profile.avatar_url,
+                echo_preset: profile.echo_preset ?? null,
+              };
+            }
+            return patchMessagingOtherProfile(prev, payload);
+          });
+          identityFreshAtRef.current = Date.now();
+        } finally {
+          if (generationAtStart === identityRefreshGenerationRef.current) {
+            identityRefreshInFlightRef.current = false;
+          } else {
+            identityRefreshInFlightRef.current = false;
+          }
+        }
+      })();
+    };
+
+    maybeRefreshParticipantIdentityRef.current = maybeRefreshParticipantIdentity;
+
     const onFocus = () => {
       void reconcile({ force: false });
+      maybeRefreshParticipantIdentity();
     };
 
     const onVisibilityChange = () => {
@@ -2461,6 +2673,7 @@ export default function DirectMessagePage() {
       }
       // Same gate as focus — tip/syncOk decide; avoid refetch when already current.
       void reconcile({ force: false });
+      maybeRefreshParticipantIdentity();
     };
 
     const unsubPreview = subscribeConversationPreviewPatches((patch) => {
@@ -2487,6 +2700,7 @@ export default function DirectMessagePage() {
     // failed-open-with-cache recovery. Skip gate avoids redundant listMessages
     // when already synced; no continuous retry loop.
     void reconcile({ force: false });
+    maybeRefreshParticipantIdentity();
 
     return () => {
       window.removeEventListener("focus", onFocus);
@@ -2494,7 +2708,10 @@ export default function DirectMessagePage() {
       unsubPreview();
       // Invalidate in-flight post-open / focus merges on unmount or re-arm.
       focusMergeGenerationRef.current += 1;
+      identityRefreshGenerationRef.current += 1;
+      identityRefreshInFlightRef.current = false;
       pendingForceReconcileRef.current = false;
+      maybeRefreshParticipantIdentityRef.current = () => {};
       if (reconcileNewestRef.current) {
         reconcileNewestRef.current = () => {};
       }

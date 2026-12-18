@@ -12,19 +12,24 @@ import ProfilePhotoQuickSetup, {
   type ProfilePhotoQuickSetupHandle,
 } from "./ProfilePhotoQuickSetup";
 import FullScreenProfileCreation from "./FullScreenProfileCreation";
-import { avatarDisplayUrl } from "../../lib/avatarDisplayUrl";
+import {
+  avatarDisplayUrl,
+  listQualifyingUploadedProfilePhotos,
+} from "../../lib/avatarDisplayUrl";
 import { preloadImages } from "../../lib/imageOptimization";
 import { normalizeProfilePhotos } from "../../lib/profilePhotos";
 import { getCachedProfile } from "../../lib/profileCache";
 import {
   canCloseProfilePhotoPrompt,
   canFireProfilePhotoPromptContinue,
-  deriveProfilePhotoPromptCta,
+  deriveProfilePhotoPromptCtaFromPhotos,
   deriveProfilePhotoPromptSentenceParts,
+  type PhotoPromptMode,
 } from "../../lib/profilePhotoPromptOverlayPresentation";
 import { markPairUpPhotoPromptBackHandled } from "../../lib/pairUpPhotoPromptStore";
 import { useOverlayBackgroundScrollLock } from "../../hooks/useOverlayBackgroundScrollLock";
 import { subscribeAndroidHardwareBack } from "../../lib/androidPostDetailModalBack";
+import { fireProfilePhotoPromptContinue } from "../../lib/profilePhotoPromptOverlayContinue";
 
 /** Default root portal z-index (below Pair Up mount at social photoGate). */
 const DEFAULT_OVERLAY_Z = "z-[120]";
@@ -38,10 +43,21 @@ export type ProfilePhotoPromptOverlayProps = {
   title: string;
   description?: string;
   onPhotosChanged: (photos: string[]) => void;
-  onContinue: () => void;
+  /**
+   * Authorized continuation. Return `false` to refuse (overlay stays open).
+   * `true` / `void` means authorized — overlay will not also dismiss via onClose
+   * when the store already closed; callers that only clear UI may return void.
+   */
+  onContinue: () => boolean | void;
   onClose: () => void;
   continueLabel?: string;
   continueAnywayLabel?: string;
+  /** reminder = soft nudge; required = prepared gate (no Continue anyway). */
+  mode?: PhotoPromptMode;
+  /** Backend `profile_photo_required` recovery. */
+  recovery?: boolean;
+  /** Corrective same-user upload committed while recovery is open. */
+  recoveryResolved?: boolean;
   /** Root portal z-index class (default z-[120]). Social gate uses SOCIAL_OVERLAY_LAYER.photoGate. */
   overlayClassName?: string;
   /** MediaAcquisitionSheet portal z-index (default z-[135]). */
@@ -68,17 +84,23 @@ const subtleCtaClass =
 
 /**
  * Minimal floating photo encouragement — no outer card; backdrop + floating stack.
+ * Supports reminder and required modes on the same singleton mount.
  */
 export default function ProfilePhotoPromptOverlay({
   open,
   profileId,
   userId,
   photos,
+  title,
+  description,
   onPhotosChanged,
   onContinue,
   onClose,
   continueLabel,
   continueAnywayLabel,
+  mode = "reminder",
+  recovery = false,
+  recoveryResolved = false,
   overlayClassName = DEFAULT_OVERLAY_Z,
   acquisitionPortalClassName = DEFAULT_ACQUISITION_PORTAL,
 }: ProfilePhotoPromptOverlayProps) {
@@ -99,6 +121,14 @@ export default function ProfilePhotoPromptOverlay({
   const [editProfileOpen, setEditProfileOpen] = useState(false);
 
   useOverlayBackgroundScrollLock(open && !editProfileOpen);
+
+  useEffect(() => {
+    if (!open) {
+      continueFiredRef.current = false;
+      return;
+    }
+    setLocalPhotos(normalizeProfilePhotos(photos));
+  }, [open, photos]);
 
   useEffect(() => {
     if (!open) return;
@@ -129,19 +159,39 @@ export default function ProfilePhotoPromptOverlay({
     return () => window.removeEventListener("profile:updated", onUpdated);
   }, [editProfileOpen, profileId, syncPhotosFromCache]);
 
-  const photoCount = localPhotos.length;
+  const qualifyingPhotoCount = useMemo(
+    () => listQualifyingUploadedProfilePhotos(localPhotos).length,
+    [localPhotos],
+  );
   const cta = useMemo(
     () =>
-      deriveProfilePhotoPromptCta(photoCount, {
+      deriveProfilePhotoPromptCtaFromPhotos(localPhotos, {
         continueLabel,
         continueAnywayLabel,
+        mode,
+        userId,
+        recovery,
+        recoveryResolved,
       }),
-    [photoCount, continueLabel, continueAnywayLabel],
+    [
+      localPhotos,
+      continueLabel,
+      continueAnywayLabel,
+      mode,
+      userId,
+      recovery,
+      recoveryResolved,
+    ],
   );
 
   const sentenceParts = useMemo(
-    () => deriveProfilePhotoPromptSentenceParts(photoCount),
-    [photoCount],
+    () =>
+      deriveProfilePhotoPromptSentenceParts(
+        mode === "required" ? qualifyingPhotoCount : localPhotos.length,
+        mode,
+        { recovery, title },
+      ),
+    [localPhotos.length, mode, qualifyingPhotoCount, recovery, title],
   );
 
   const handlePhotosChanged = useCallback(
@@ -149,6 +199,7 @@ export default function ProfilePhotoPromptOverlay({
       const normalized = normalizeProfilePhotos(next);
       setLocalPhotos(normalized);
       onPhotosChanged(normalized);
+      // Do not auto-continue / auto-execute pending social mutations after upload.
     },
     [onPhotosChanged],
   );
@@ -163,13 +214,43 @@ export default function ProfilePhotoPromptOverlay({
   }, [busy]);
 
   const handleContinue = useCallback(() => {
-    if (!canFireProfilePhotoPromptContinue(busy) || continueFiredRef.current) {
+    const result = fireProfilePhotoPromptContinue({
+      busy,
+      alreadyFired: continueFiredRef.current,
+      mode,
+      photos: localPhotos,
+      userId,
+      recovery,
+      recoveryResolved,
+      onContinue: () => onContinueRef.current(),
+      onClose: () => onCloseRef.current(),
+    });
+    if (result.fired) {
+      continueFiredRef.current = true;
+    }
+    // Refused continuation must not sticky-lock the CTA; allow retry after upload.
+    if (result.fired && !result.closed && mode === "required") {
+      continueFiredRef.current = false;
+    }
+  }, [busy, mode, localPhotos, userId, recovery, recoveryResolved]);
+
+  const handlePrimary = useCallback(() => {
+    if (cta.primaryAction === "edit_profile") {
+      if (busy) return;
+      setEditProfileOpen(true);
       return;
     }
-    continueFiredRef.current = true;
-    onContinueRef.current();
-    onCloseRef.current();
-  }, [busy]);
+    if (cta.primaryAction === "add_photo") {
+      if (busy) return;
+      const opened = quickSetupRef.current?.openAddPhotos() ?? false;
+      // Never silent no-op when slots are full — route to replacement editor.
+      if (!opened) {
+        setEditProfileOpen(true);
+      }
+      return;
+    }
+    handleContinue();
+  }, [busy, cta.primaryAction, handleContinue]);
 
   const handleBackPriority = useCallback(() => {
     if (editProfileOpen) return;
@@ -213,7 +294,10 @@ export default function ProfilePhotoPromptOverlay({
 
   if (typeof document === "undefined" || !open) return null;
 
-  const continueDisabled = !canFireProfilePhotoPromptContinue(busy);
+  const continueDisabled =
+    cta.primaryAction === "add_photo"
+      ? busy
+      : !canFireProfilePhotoPromptContinue(busy);
   const continueClass =
     cta.continueStyle === "primary"
       ? prominentCtaClass
@@ -280,6 +364,11 @@ export default function ProfilePhotoPromptOverlay({
                 </>
               ) : null}
             </p>
+            {mode === "required" && description?.trim() ? (
+              <p className="pointer-events-auto mt-2 max-w-[18rem] text-center text-[13px] font-normal leading-snug text-[var(--text)]/70">
+                {description.trim()}
+              </p>
+            ) : null}
 
             <ProfilePhotoQuickSetup
               key={sessionGeneration}
@@ -300,7 +389,7 @@ export default function ProfilePhotoPromptOverlay({
                 className={continueClass}
                 disabled={continueDisabled}
                 aria-label={cta.primaryLabel}
-                onClick={handleContinue}
+                onClick={handlePrimary}
               >
                 {cta.primaryLabel}
               </button>

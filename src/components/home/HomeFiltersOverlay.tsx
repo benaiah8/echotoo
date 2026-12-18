@@ -8,14 +8,17 @@
  * Preferences opens in-sheet via footer Settings (backend gated off).
  */
 
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import {
   PiArrowCounterClockwise,
   PiArrowLeft,
   PiGear,
+  PiMapPinFill,
+  PiPencilSimple,
 } from "react-icons/pi";
 import { useOverlayBackgroundScrollLock } from "../../hooks/useOverlayBackgroundScrollLock";
+import { usePublishedVideoObscuringOverlay } from "../../lib/publishedMedia";
 import { subscribeAndroidHardwareBack } from "../../lib/androidPostDetailModalBack";
 import { decideFiltersHandleDrag } from "../../lib/homeFiltersHandleDrag";
 import { acquirePullToRefreshBlock } from "../../lib/pullToRefreshBlock";
@@ -53,6 +56,19 @@ import {
   noteHomeFiltersBackdropPointerDown,
 } from "../../lib/homeFiltersOpenGesture";
 import { echoDebugNoteFilterGesture } from "../../lib/echoFeedDebug";
+import {
+  discoveryLocationSheetCoversFilters,
+  openDiscoveryLocationSheet,
+  subscribeDiscoveryLocationSheet,
+} from "../../lib/discoveryLocationSheet";
+import {
+  discoveryLocationUiVisible,
+  discoverySourceDescription,
+} from "../../lib/discoveryLocationSelector";
+import {
+  getDiscoveryLocationState,
+  subscribeDiscoveryLocation,
+} from "../../lib/discoveryLocation";
 
 /**
  * F2: Whether a backdrop click should be ignored because it may be the same
@@ -75,10 +91,10 @@ type HomeFiltersDismissReason =
   | "drag";
 
 /** Match Profile Settings own-sheet glass (no per-control backdrop-filter). */
-const glassPill =
+export const glassPill =
   "rounded-full border border-[var(--bottom-tab-border)] bg-[var(--glass-bg)] shadow-[0_2px_10px_rgba(0,0,0,0.12),0_0_14px_color-mix(in_oklab,var(--brand)_12%,transparent)]";
 
-const sectionLabelClass =
+export const sectionLabelClass =
   "w-full pb-2 text-center text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--text)]/42 app-light:text-[var(--text)]/75";
 
 /** Date heading — extra air above shortcut chips (paired with tighter Social→Date divider). */
@@ -97,19 +113,30 @@ const socialToDateDividerClass =
  * Filters-only dismiss layer. Light enough that the Home feed stays visible.
  * Not the shared action-sheet scrim.
  */
-const homeFiltersDismissBackdropClass = [
+export const homeFiltersDismissBackdropClass = [
   "pointer-events-auto absolute inset-0 cursor-default border-0 transition-opacity",
   "bg-black/28 app-light:bg-black/18",
 ].join(" ");
 
-/** Frosted sheet surface — local to Home Filters. */
-const homeFiltersSheetSurfaceClass = [
-  "border-t border-[var(--border)]",
-  "bg-[color-mix(in_oklab,var(--surface)_84%,transparent)]",
-  "backdrop-blur-[18px] [-webkit-backdrop-filter:blur(18px)]",
-  "app-dark:bg-[color-mix(in_oklab,var(--surface)_80%,transparent)]",
+/**
+ * One sheet-level frost. Fill and blur are the shared glass tokens.
+ * The dismiss scrim stays a light dim with no second blur.
+ */
+export const homeFiltersSheetSurfaceClass = [
+  "relative border-t border-[var(--border)]",
+  "bg-[var(--glass-bg)]",
+  "backdrop-blur-[var(--glass-blur)] [-webkit-backdrop-filter:blur(var(--glass-blur))]",
   "shadow-[0_-10px_36px_rgba(0,0,0,0.18)]",
 ].join(" ");
+
+/**
+ * Same inset the bottom tab uses. The sheet fill moves into the system-nav
+ * band; padding keeps controls above it. Not a second inset.
+ */
+export const homeFiltersSheetSafeAreaStyle: CSSProperties = {
+  marginBottom: "calc(-1 * var(--safe-area-bottom-layout, 0px))",
+  paddingBottom: "var(--safe-area-bottom-layout, 0px)",
+};
 
 /** Anchored footer — Clear | primary | Settings/Back balance. */
 const footerBarClass = [
@@ -118,7 +145,7 @@ const footerBarClass = [
   "p-3.5",
 ].join(" ");
 
-const doneButtonClass = (filtersActive: boolean) =>
+export const doneButtonClass = (filtersActive: boolean) =>
   [
     "inline-flex h-11 min-w-[7.5rem] items-center justify-center whitespace-nowrap px-5",
     "rounded-full text-[14px] font-semibold leading-none",
@@ -158,7 +185,7 @@ const iconFooterButtonClass = [
 ].join(" ");
 
 /** Match compact Category unselected chip (h-7 / px-3). */
-const chipButtonClass = (
+export const chipButtonClass = (
   isSelected: boolean,
   options?: { disabled?: boolean }
 ) => {
@@ -188,7 +215,7 @@ const chipButtonClass = (
   ].join(" ");
 };
 
-const DISMISS_EXIT_MS = 260;
+export const DISMISS_EXIT_MS = 260;
 
 export type HomeFiltersOverlayProps = {
   open: boolean;
@@ -290,7 +317,18 @@ export default function HomeFiltersOverlay({
     }
   }
 
-  useOverlayBackgroundScrollLock(open);
+  useOverlayBackgroundScrollLock(open, "android-overflow");
+  usePublishedVideoObscuringOverlay(open, "home-filters-overlay");
+  const locationCoversFilters = useSyncExternalStore(
+    subscribeDiscoveryLocationSheet,
+    discoveryLocationSheetCoversFilters,
+    () => false
+  );
+  const discoveryState = useSyncExternalStore(
+    subscribeDiscoveryLocation,
+    getDiscoveryLocationState,
+    getDiscoveryLocationState
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -431,6 +469,7 @@ export default function HomeFiltersOverlay({
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (discoveryLocationSheetCoversFilters()) return;
         e.preventDefault();
         if (sheetPaneRef.current === "preferences") {
           leavePreferencesWithoutSaveRef.current();
@@ -441,6 +480,7 @@ export default function HomeFiltersOverlay({
     };
     window.addEventListener("keydown", onKeyDown);
     const unsubAndroid = subscribeAndroidHardwareBack(() => {
+      if (discoveryLocationSheetCoversFilters()) return;
       if (sheetPaneRef.current === "preferences") {
         leavePreferencesWithoutSaveRef.current();
         return;
@@ -466,7 +506,10 @@ export default function HomeFiltersOverlay({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[100] overscroll-none pointer-events-none"
+      className={[
+        "fixed inset-0 z-[100] overscroll-none pointer-events-none",
+        locationCoversFilters ? "hidden" : "",
+      ].join(" ")}
       data-home-filters-overlay="true"
       data-tour-target="home-filter-panel"
       role="presentation"
@@ -525,7 +568,7 @@ export default function HomeFiltersOverlay({
             homeFiltersSheetSurfaceClass,
           ].join(" ")}
           style={{
-            paddingBottom: "var(--safe-area-bottom-layout, 0px)",
+            ...homeFiltersSheetSafeAreaStyle,
             maxHeight:
               "calc(100% - env(safe-area-inset-top, 0px) - 12px)",
             transform:
@@ -569,6 +612,22 @@ export default function HomeFiltersOverlay({
               />
             ) : (
               <>
+                {discoveryLocationUiVisible() ? (
+                  <button
+                    type="button"
+                    className="mx-auto mb-3 flex h-11 w-full max-w-[min(100%,22rem)] items-center gap-2 rounded-full bg-[color-mix(in_oklab,var(--surface-2)_78%,white)] px-3 text-left shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_1px_2px_rgba(0,0,0,0.28)]"
+                    data-discovery-location-entry="true"
+                    aria-label={`Discovery location, ${discoverySourceDescription(discoveryState).title}`}
+                    onClick={() => openDiscoveryLocationSheet({ coverFilters: true })}
+                  >
+                    <PiMapPinFill className="h-4 w-4 shrink-0 text-[var(--brand)]" aria-hidden />
+                    <span className="shrink-0 text-[13px] font-semibold text-[var(--text)]">Location</span>
+                    <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--text)]/75">
+                      {discoverySourceDescription(discoveryState).title}
+                    </span>
+                    <PiPencilSimple className="h-3.5 w-3.5 shrink-0 text-[var(--text)]/55" aria-hidden />
+                  </button>
+                ) : null}
                 <section aria-labelledby="home-filters-social-heading">
                   <h3
                     id="home-filters-social-heading"

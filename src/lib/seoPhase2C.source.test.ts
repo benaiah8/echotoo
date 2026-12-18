@@ -27,7 +27,7 @@ function read(rel: string): string {
 }
 
 describe("Phase 2C technical SEO / AEO foundation", () => {
-  it("1. homepage metadata accuracy (constants + marketing copy parity)", () => {
+  it("1. homepage metadata accuracy (siteSeo reads marketing copy)", () => {
     const copy = JSON.parse(read("src/lib/landingMarketingCopy.json")) as {
       seo: {
         title: string;
@@ -37,6 +37,7 @@ describe("Phase 2C technical SEO / AEO foundation", () => {
         robots: string;
       };
     };
+    // Phase 3D.2: HOME_* is sourced from landingMarketingCopy.json (identity, not drift).
     expect(copy.seo.title).toBe(HOME_TITLE);
     expect(copy.seo.description).toBe(HOME_DESCRIPTION);
     expect(copy.seo.canonical).toBe(HOME_CANONICAL_URL);

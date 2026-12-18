@@ -37,6 +37,20 @@ describe("joinDuoPoolAfterCreatedComment", () => {
     expect(result).toBe("failed");
     expect(join).toHaveBeenCalledTimes(1);
   });
+
+  it("treats profile_photo_required as a policy skip, not a sticky failure", async () => {
+    const join = vi.fn().mockRejectedValue({
+      message: "profile_photo_required",
+      code: "profile_photo_required",
+    });
+    const result = await joinDuoPoolAfterCreatedComment({
+      created: true,
+      sourcePostId: "post-1",
+      join,
+    });
+    expect(result).toBe("photo_required");
+    expect(join).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("comment composer does not Connect", () => {
@@ -59,6 +73,7 @@ describe("comment composer does not Connect", () => {
       "utf8"
     );
     expect(actions).toContain("joinDuoPoolAfterCreatedComment");
+    expect(actions).toContain("resolveRequiredPhotoParticipation");
     expect(actions).toContain("join: input.join");
     expect(overlay).toContain("noteConfirmedDuoComment");
     expect(overlay).toContain("result.created");
@@ -80,3 +95,4 @@ describe("comment composer does not Connect", () => {
     expect(share).not.toContain("joinDuoPoolAfterCreatedComment");
   });
 });
+

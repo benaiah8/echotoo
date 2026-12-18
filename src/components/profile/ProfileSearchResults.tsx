@@ -99,6 +99,7 @@ const ProfileSearchResultItem = React.memo(
             url={profile.avatar_url || undefined}
             echoPreset={profile.echo_preset}
             name={profile.display_name || profile.username || "User"}
+            userId={profile.user_id}
             size={40}
           />
         </Link>

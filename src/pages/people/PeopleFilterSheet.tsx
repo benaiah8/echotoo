@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
-import { PiArrowCounterClockwise } from "react-icons/pi";
+import { PiArrowCounterClockwise, PiMapPinFill, PiPencilSimple } from "react-icons/pi";
 import CreateScheduleCalendarBody from "../../components/create/CreateScheduleCalendarBody";
 import { usePeopleOpportunityDayCounts } from "../../hooks/usePeopleOpportunityDayCounts";
 import type { PeopleCalendarSurface } from "../../api/queries/getPeopleOpportunityDayCounts";
 import { useOverlayBackgroundScrollLock } from "../../hooks/useOverlayBackgroundScrollLock";
+import { usePublishedVideoObscuringOverlay } from "../../lib/publishedMedia";
 import { pickerMonthToStartYmd } from "../../lib/homeCalendarMonthCountsCache";
 import { decideFiltersHandleDrag } from "../../lib/homeFiltersHandleDrag";
 import {
@@ -23,6 +24,15 @@ import {
   type PeopleDateChoice,
 } from "../../lib/people/peopleSearchFilter";
 import { peopleUiCopy } from "./peopleUiCopy";
+import { openDiscoveryLocationSheet, discoveryLocationSheetCoversFilters, registerDiscoveryLocationFiltersCloser, subscribeDiscoveryLocationSheet } from "../../lib/discoveryLocationSheet";
+import {
+  discoveryLocationUiVisible,
+  discoverySourceDescription,
+} from "../../lib/discoveryLocationSelector";
+import {
+  getDiscoveryLocationState,
+  subscribeDiscoveryLocation,
+} from "../../lib/discoveryLocation";
 
 const glassPill =
   "rounded-full border border-[var(--bottom-tab-border)] bg-[var(--glass-bg)] shadow-[0_2px_10px_rgba(0,0,0,0.12),0_0_14px_color-mix(in_oklab,var(--brand)_12%,transparent)]";
@@ -37,10 +47,9 @@ const sectionDividerClass =
   "mx-auto my-5 w-full max-w-[min(100%,22rem)] border-t border-[color-mix(in_oklab,var(--border)_50%,transparent)]";
 
 const sheetSurfaceClass = [
-  "border-t border-[var(--border)]",
-  "bg-[color-mix(in_oklab,var(--surface)_84%,transparent)]",
-  "backdrop-blur-[18px] [-webkit-backdrop-filter:blur(18px)]",
-  "app-dark:bg-[color-mix(in_oklab,var(--surface)_80%,transparent)]",
+  "relative border-t border-[var(--border)]",
+  "bg-[var(--glass-bg)]",
+  "backdrop-blur-[var(--glass-blur)] [-webkit-backdrop-filter:blur(var(--glass-blur))]",
   "shadow-[0_-10px_36px_rgba(0,0,0,0.18)]",
 ].join(" ");
 
@@ -118,7 +127,8 @@ export default function PeopleFilterSheet({
   const dragRef = useRef<{ id: number; x: number; y: number; t: number } | null>(null);
   const closingRef = useRef(false);
 
-  useOverlayBackgroundScrollLock(open);
+  useOverlayBackgroundScrollLock(open, "android-overflow");
+  usePublishedVideoObscuringOverlay(open, "people-filter-sheet");
 
   useEffect(() => {
     if (!open) return;
@@ -131,6 +141,25 @@ export default function PeopleFilterSheet({
     if (!open) return;
     return registerPeopleFilterSheetCloser(onClose);
   }, [open, onClose]);
+
+  useEffect(() => {
+    if (!open) return;
+    return registerDiscoveryLocationFiltersCloser(onClose);
+  }, [open, onClose]);
+
+  const locationCoversFilters = useSyncExternalStore(
+    subscribeDiscoveryLocationSheet,
+    discoveryLocationSheetCoversFilters,
+    () => false
+  );
+
+  const discoveryState = useSyncExternalStore(
+    subscribeDiscoveryLocation,
+    getDiscoveryLocationState,
+    getDiscoveryLocationState
+  );
+  const showDiscoveryLocation =
+    surface != null && surface !== "duo" && discoveryLocationUiVisible();
 
   const counts = usePeopleOpportunityDayCounts({
     enabled: open && surface != null,
@@ -222,7 +251,10 @@ export default function PeopleFilterSheet({
 
   return createPortal(
     <div
-      className="pointer-events-none fixed inset-0 z-[100] overscroll-none"
+      className={[
+        "pointer-events-none fixed inset-0 z-[100] overscroll-none",
+        locationCoversFilters ? "hidden" : "",
+      ].join(" ")}
       data-people-filter-sheet="true"
     >
       <button
@@ -242,6 +274,7 @@ export default function PeopleFilterSheet({
             sheetSurfaceClass,
           ].join(" ")}
           style={{
+            marginBottom: "calc(-1 * var(--safe-area-bottom-layout, 0px))",
             paddingBottom: "var(--safe-area-bottom-layout, 0px)",
             maxHeight: "calc(100% - env(safe-area-inset-top, 0px) - 12px)",
             transform: translateY > 0 ? `translate3d(0, ${translateY}px, 0)` : undefined,
@@ -274,6 +307,22 @@ export default function PeopleFilterSheet({
               </p>
             ) : (
               <>
+                {showDiscoveryLocation ? (
+                  <button
+                    type="button"
+                    className="mx-auto mb-4 flex h-11 w-full max-w-[min(100%,22rem)] items-center gap-2 rounded-full bg-[color-mix(in_oklab,var(--surface-2)_78%,white)] px-3 text-left shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_1px_2px_rgba(0,0,0,0.28)]"
+                    data-discovery-location-entry="people"
+                    aria-label={`Discovery location, ${discoverySourceDescription(discoveryState).title}`}
+                    onClick={() => openDiscoveryLocationSheet({ coverFilters: true })}
+                  >
+                    <PiMapPinFill className="h-4 w-4 shrink-0 text-[var(--brand)]" aria-hidden />
+                    <span className="shrink-0 text-[13px] font-semibold text-[var(--text)]">Location</span>
+                    <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--text)]/75">
+                      {discoverySourceDescription(discoveryState).title}
+                    </span>
+                    <PiPencilSimple className="h-3.5 w-3.5 shrink-0 text-[var(--text)]/55" aria-hidden />
+                  </button>
+                ) : null}
                 <section aria-labelledby="people-filters-date-heading">
                   <h3 id="people-filters-date-heading" className={dateSectionLabelClass}>
                     Date

@@ -5,6 +5,7 @@ import React, {
   useRef,
   useState,
   useCallback,
+  useSyncExternalStore,
 } from "react";
 import { useSelector, useDispatch } from "react-redux";
 import useScrollDirection, {
@@ -25,6 +26,8 @@ import {
 } from "../api/queries/getPublicFeed";
 import { supabase } from "../lib/supabaseClient";
 import { getViewerId } from "../api/services/follows";
+import { getSessionSnapshot } from "../lib/sessionOwnership";
+import { readBoundViewerProfileId } from "../lib/viewerIdentity";
 import { Paths } from "../router/Paths";
 import {
   useTabActive,
@@ -33,6 +36,11 @@ import {
 import WelcomeModal from "../components/ui/WelcomeModal";
 import HomeTour from "../components/homeTour/HomeTour";
 import { dataCache } from "../lib/dataCache";
+import {
+  discoveryRequestScope,
+  getInternationalReleaseEpoch,
+  subscribeInternationalDiscoveryClosed,
+} from "../lib/discoveryRequest";
 import {
   readHomeFeedHydrationSnapshot,
   writeHomeFeedDisplaySnapshot,
@@ -67,6 +75,7 @@ import { setAuthModal } from "../reducers/modalReducer";
 import type { WelcomeModalCloseSource } from "../components/ui/WelcomeModal";
 import Modal from "../components/modal/Modal";
 import { handleError, getErrorMessage } from "../lib/errorHandling";
+import { registerDiscoveryLocationFiltersCloser } from "../lib/discoveryLocationSheet";
 import {
   HOME_TAB_REFRESH_EVENT,
   type HomeTabRefreshDetail,
@@ -95,7 +104,11 @@ import {
   startHomeReloadScrollDebug,
 } from "../lib/homeBrowseScrollReloadDebug";
 import { useHomePullToRefresh } from "../hooks/useHomePullToRefresh";
-import { retainedPaneElement, retainedPaneScrollTop } from "../lib/tabSwipe";
+import {
+  retainedPaneElement,
+  retainedPaneScrollTop,
+  writeRetainedPaneScrollTop,
+} from "../lib/tabSwipe";
 import { useOverlayBackgroundScrollLock } from "../hooks/useOverlayBackgroundScrollLock";
 import { dispatchBottomTabPeek } from "../lib/bottomTabPeek";
 import { setHomeSearchTabChromeHidden } from "../lib/homeSearchTabChrome";
@@ -189,6 +202,14 @@ function HomePage() {
   const isHomeVisible = isHomeTabActive;
   /** Visual Home panel (CSS display). Create cover hides it with the URL tab. */
   const isHomeShellVisible = useTabShellVisible("home");
+  const homeScrollRootRef = useRef<HTMLElement | null>(null);
+  const [homeScrollRootToken, setHomeScrollRootToken] = useState(0);
+  useLayoutEffect(() => {
+    const pane = retainedPaneElement("home");
+    if (homeScrollRootRef.current === pane) return;
+    homeScrollRootRef.current = pane;
+    setHomeScrollRootToken((token) => token + 1);
+  }, []);
 
   // At top: main bar is full-width flush; scrolled: pill shape. Hysteresis prevents flicker at boundary.
   // Suspend while Home tab is display:none keep-alive so scroll work does not compete with other tabs.
@@ -503,8 +524,7 @@ function HomePage() {
   // Keep stable during session; fetched once
   const [viewerProfileId, setViewerProfileId] = useState<string | null>(() => {
     try {
-      const id = localStorage.getItem("my_profile_id");
-      return id ? id : null;
+      return readBoundViewerProfileId(getSessionSnapshot().userId);
     } catch {
       return null;
     }
@@ -673,9 +693,10 @@ function HomePage() {
     [browseFilterCtx]
   );
 
+  const [discoveryScope, setDiscoveryScope] = useState(discoveryRequestScope);
   const browseFeedCacheKey = useMemo(
     () => dataCache.generateFeedKey(browseVerticalFirstPageFeedKeyOptions),
-    [browseVerticalFirstPageFeedKeyOptions]
+    [browseVerticalFirstPageFeedKeyOptions, discoveryScope]
   );
   const browseFeedCacheKeyRef = useRef(browseFeedCacheKey);
   browseFeedCacheKeyRef.current = browseFeedCacheKey;
@@ -689,7 +710,7 @@ function HomePage() {
 
   const searchFeedCacheKey = useMemo(
     () => dataCache.generateFeedKey(searchVerticalFirstPageFeedKeyOptions),
-    [searchVerticalFirstPageFeedKeyOptions]
+    [searchVerticalFirstPageFeedKeyOptions, discoveryScope]
   );
 
   const saveScrollPosition = useCallback((key: string, value: number) => {
@@ -752,9 +773,7 @@ function HomePage() {
       if (homeSearchScrollRef.current) {
         homeSearchScrollRef.current.scrollTop = 0;
       }
-      window.scrollTo({ top: 0, behavior: "auto" });
-      const homePane = retainedPaneElement("home");
-      if (homePane) homePane.scrollTop = 0;
+      writeRetainedPaneScrollTop("home", 0);
     },
     [saveScrollPosition]
   );
@@ -763,7 +782,7 @@ function HomePage() {
     if (homeSearchScrollRef.current) {
       homeSearchScrollRef.current.scrollTop = 0;
     }
-    window.scrollTo({ top: 0, behavior: "auto" });
+    writeRetainedPaneScrollTop("home", 0);
     latestScrollRef.current = 0;
     skipBrowseScrollRestoreRef.current = true;
     saveScrollPosition(browseFeedCacheKey, 0);
@@ -780,7 +799,7 @@ function HomePage() {
   const prevSearchActiveForScrollRef = useRef(false);
   useLayoutEffect(() => {
     if (homePostSearchActive && !prevSearchActiveForScrollRef.current) {
-      const y = window.scrollY;
+      const y = retainedPaneScrollTop("home");
       preSearchScrollYRef.current = y;
       latestScrollRef.current = y;
       saveScrollPosition(browseFeedCacheKey, y);
@@ -872,6 +891,11 @@ function HomePage() {
     clearHomeFiltersOpenGesture();
     setFiltersOpen(false);
   }, []);
+
+  useEffect(
+    () => registerDiscoveryLocationFiltersCloser(handleCloseHomeFilters),
+    [handleCloseHomeFilters]
+  );
 
   const clearAllHomeFilters = useCallback(() => {
     homeSearchIgnoreFocusRef.current = true;
@@ -1017,6 +1041,42 @@ function HomePage() {
   const prevCycleViewerKeyRef = useRef<string | null>(null);
   const isHomeTabActiveRef = useRef(isHomeTabActive);
   isHomeTabActiveRef.current = isHomeTabActive;
+  const discoveryRefreshPendingRef = useRef(false);
+
+  useEffect(() => {
+    const onIdentity = () => {
+      setDiscoveryScope(discoveryRequestScope());
+      if (!isHomeTabActiveRef.current) {
+        discoveryRefreshPendingRef.current = true;
+        return;
+      }
+      setHomeRefreshEpoch((n) => n + 1);
+    };
+    window.addEventListener("echotoo:discovery-identity", onIdentity);
+    return () => window.removeEventListener("echotoo:discovery-identity", onIdentity);
+  }, []);
+
+  useEffect(() => {
+    if (!isHomeTabActive || !discoveryRefreshPendingRef.current) return;
+    discoveryRefreshPendingRef.current = false;
+    setHomeRefreshEpoch((n) => n + 1);
+  }, [isHomeTabActive]);
+
+  const releaseEpoch = useSyncExternalStore(
+    subscribeInternationalDiscoveryClosed,
+    getInternationalReleaseEpoch,
+    () => 0
+  );
+  const seenReleaseEpochRef = useRef(releaseEpoch);
+  useEffect(() => {
+    if (seenReleaseEpochRef.current === releaseEpoch) return;
+    seenReleaseEpochRef.current = releaseEpoch;
+    if (!isHomeTabActiveRef.current) {
+      discoveryRefreshPendingRef.current = true;
+      return;
+    }
+    setHomeRefreshEpoch((n) => n + 1);
+  }, [releaseEpoch]);
 
   const browseIsTrueDefaultAll = isTrueDefaultAllVerticalFeed(browseFilterCtx);
   const browseIsTrueDefaultAllRef = useRef(browseIsTrueDefaultAll);
@@ -1106,6 +1166,7 @@ function HomePage() {
             }),
             skipMemoryCache: true,
           });
+          if (page.discoveryStale) throw new Error("discovery-superseded");
           return {
             items: page.items,
             consumedOffset: page.consumedOffset ?? page.items.length,
@@ -1117,6 +1178,7 @@ function HomePage() {
           const page = await getPublicFeedOptimizedWithCount(
             buildVerticalLoadFeedOptions(defaultAllCtx, { offset, limit })
           );
+          if (page.discoveryStale) throw new Error("discovery-superseded");
           return {
             items: page.items,
             consumedOffset: page.consumedOffset ?? page.items.length,
@@ -1150,6 +1212,9 @@ function HomePage() {
       );
       setHomeListReplaceRevision((n) => n + 1);
       setHomeCycleTick((n) => n + 1);
+    } catch (error) {
+      if (error instanceof Error && error.message === "discovery-superseded") return;
+      throw error;
     } finally {
       homeReplaceInFlightRef.current = false;
     }
@@ -1412,7 +1477,7 @@ function HomePage() {
     if (homeSearchScrollRef.current) {
       homeSearchScrollRef.current.scrollTop = 0;
     }
-    window.scrollTo({ top: 0, behavior: "auto" });
+    writeRetainedPaneScrollTop("home", 0);
   }, [
     browseFeedCacheKey,
     homePostSearchActive,
@@ -1567,7 +1632,7 @@ function HomePage() {
       if (homeSearchScrollRef.current) {
         homeSearchScrollRef.current.scrollTop = 0;
       }
-      window.scrollTo({ top: 0, behavior: "auto" });
+      writeRetainedPaneScrollTop("home", 0);
       latestScrollRef.current = 0;
       saveScrollPosition(browseFeedCacheKey, 0);
       skipBrowseScrollRestoreRef.current = false;
@@ -1670,9 +1735,7 @@ function HomePage() {
     if (homeSearchScrollRef.current) {
       homeSearchScrollRef.current.scrollTop = 0;
     }
-    window.scrollTo({ top: 0, behavior: "auto" });
-    const homePane = retainedPaneElement("home");
-    if (homePane) homePane.scrollTop = 0;
+    writeRetainedPaneScrollTop("home", 0);
     homeReloadScrollInitCompleteRef.current = true;
     blockStoredMountRestoreOnceRef.current = false;
     skipBrowseScrollRestoreRef.current = false;
@@ -1749,10 +1812,10 @@ function HomePage() {
       setForceRevealHeader(true);
       setFiltersOpen(true);
       // F1: instant nudge (no smooth) so header can snap fully visible with the overlay.
-      window.scrollTo({
-        top: Math.max(window.scrollY - (HEADER_HEIGHT + 8), 0),
-        behavior: "auto",
-      });
+      writeRetainedPaneScrollTop(
+        "home",
+        retainedPaneScrollTop("home") - (HEADER_HEIGHT + 8)
+      );
       return;
     }
     // F4: explicit open/close (no functional toggle race with delayed click).
@@ -1912,7 +1975,8 @@ function HomePage() {
           viewerProfileId,
           offset,
           limit: 20,
-        })
+        }),
+        discoveryScope
       );
       const cached = dataCache.get<FeedItem[]>(cacheKey);
       if (!Array.isArray(cached)) return null;
@@ -1922,7 +1986,7 @@ function HomePage() {
       );
       return eventsOnly.length > 0 ? eventsOnly : null;
     },
-    [viewerProfileId]
+    [viewerProfileId, discoveryScope]
   );
 
   const railSetCachedItems = useCallback(
@@ -1932,11 +1996,12 @@ function HomePage() {
           viewerProfileId,
           offset,
           limit: 20,
-        })
+        }),
+        discoveryScope
       );
       dataCache.set(cacheKey, items, 10 * 60 * 1000);
     },
-    [viewerProfileId]
+    [viewerProfileId, discoveryScope]
   );
 
   // Top horizontal rail — fixed discovery; must be unconditional hooks; see HomeHangoutSection JSX.
@@ -1972,7 +2037,8 @@ function HomePage() {
         viewerProfileId,
         offset: 0,
         limit: 20,
-      })
+      }),
+      discoveryScope
     );
     const cached = dataCache.get<FeedItem[]>(cacheKey);
     if (!Array.isArray(cached)) return null;
@@ -1980,7 +2046,7 @@ function HomePage() {
       takeDiscoveryHangouts(cached, cached.length)
     );
     return eventsOnly.length > 0 ? eventsOnly : null;
-  }, [viewerProfileId]);
+  }, [viewerProfileId, discoveryScope]);
 
   const topRailSetCachedItems = useCallback(
     (items: FeedItem[]) => {
@@ -1989,11 +2055,12 @@ function HomePage() {
           viewerProfileId,
           offset: 0,
           limit: 20,
-        })
+        }),
+        discoveryScope
       );
       dataCache.set(cacheKey, items, 10 * 60 * 1000);
     },
-    [viewerProfileId]
+    [viewerProfileId, discoveryScope]
   );
 
   const searchFieldPlaceholder = homePostSearchActive
@@ -2019,8 +2086,28 @@ function HomePage() {
           consumedOffset,
           count,
           countIsAuthoritative,
+          discoveryStale,
+          discoveryClosed,
           __feedDiag,
         } = await getPublicFeedOptimizedWithCount(feedOptions);
+        if (discoveryStale) {
+          return {
+            items: [],
+            consumedOffset: 0,
+            count: 0,
+            countIsAuthoritative: false,
+            discoveryStale: true,
+          };
+        }
+        if (discoveryClosed) {
+          return {
+            items: [],
+            consumedOffset: 0,
+            count: 0,
+            countIsAuthoritative: false,
+            discoveryClosed: true,
+          };
+        }
 
         const shouldPersonalize = shouldPersonalizeHomeVerticalFeed({
           feedSearchQ: personalizeQ,
@@ -2186,6 +2273,7 @@ function HomePage() {
             limit,
           })
         );
+        if (page.discoveryStale) return null;
         const rawConsumed = page.consumedOffset ?? page.items.length;
         let delivered = filterUnseenCycleItems(
           page.items,
@@ -2381,6 +2469,8 @@ function HomePage() {
               isVisible={isHomeVisible}
               tabId="home"
               useProgressiveFeed={true}
+              scrollRootRef={homeScrollRootRef}
+              scrollRootToken={homeScrollRootToken}
               loadItems={searchPostsLoadItems}
               cancelInFlightLoadItems={cancelSearchPostsInFlight}
               initialItems={searchVerticalWarmInitialItems}
@@ -2488,7 +2578,7 @@ function HomePage() {
           {showHomeDiscoveryRails ? (
           <div className="w-full max-w-[640px] mx-auto px-0">
             <HomeHangoutSection
-              key={`rail-top-${viewerProfileId ?? "guest"}-e${homeRefreshEpoch}`}
+              key={`rail-top-${viewerProfileId ?? "guest"}-e${homeRefreshEpoch}${discoveryScope}`}
               items={[]}
               loading={false}
               batchedData={null}
@@ -2544,6 +2634,8 @@ function HomePage() {
                 isVisible={isHomeVisible && !homePostSearchActive}
                 tabId="home"
                 useProgressiveFeed={true}
+                scrollRootRef={homeScrollRootRef}
+              scrollRootToken={homeScrollRootToken}
                 loadItems={browsePostsLoadItems}
                 cancelInFlightLoadItems={cancelBrowsePostsInFlight}
                 initialItems={browseVerticalWarmInitialItemsStamped}

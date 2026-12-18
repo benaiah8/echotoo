@@ -28,7 +28,12 @@ import { clearGroupConversationIdentityCache } from "./groupConversationIdentity
 import { clearListMyConversationsInflight } from "../api/services/messaging";
 import { clearAllCommentsClientCache } from "../api/services/comments";
 import { requestManager } from "./requestManager";
-import { clearViewerIdentityBinding } from "./viewerIdentity";
+import {
+  clearViewerIdentityBinding,
+  readViewerBinding,
+} from "./viewerIdentity";
+import { clearPeoplePhotoBrowseGate } from "./peoplePhotoBrowseGate";
+import { invalidateProfileByUserIdCache } from "../api/services/follows";
 
 export function runPreviousAccountCleanup(): void {
   requestManager.abandonStaleSessionRequests();
@@ -52,10 +57,19 @@ export function runPreviousAccountCleanup(): void {
   clearGroupConversationIdentityCache();
   clearListMyConversationsInflight();
   clearAllCommentsClientCache();
+  // Discover photo-requirement latch must not survive account boundaries.
+  clearPeoplePhotoBrowseGate();
 
   try {
+    const binding = readViewerBinding();
+    const prevAuthUserId = binding?.authUserId ?? null;
     const profileId = localStorage.getItem("my_profile_id");
     if (profileId) clearCachedProfile(profileId);
+    // Drop dedupe + any remaining rows for this auth user so the next login
+    // cannot resolve eligibility from a thin prime or stale in-flight promise.
+    if (prevAuthUserId) {
+      invalidateProfileByUserIdCache(prevAuthUserId);
+    }
     clearViewerIdentityBinding();
     localStorage.removeItem(EDIT_POST_DATA_KEY);
   } catch (error) {

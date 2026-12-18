@@ -19,7 +19,6 @@ import { getViewerAuthUserId } from "../../api/services/follows";
 import { useCreateKeyboardInset } from "../../hooks/useCreateKeyboardInset";
 import { useOverlayBackgroundScrollLock } from "../../hooks/useOverlayBackgroundScrollLock";
 import { blurActiveEditableFirst } from "../../lib/blurActiveEditableFirst";
-
 /** Aligns with BottomDrawer / useCreateKeyboardInset — keyboard affects layout. */
 const KEYBOARD_MAX_HEIGHT_THRESHOLD_PX = 48;
 
@@ -175,7 +174,8 @@ export default function AdminAssignPostDialog({
       await invalidateCachesAfterPostOwnershipTransfer(
         result.postId,
         result.oldAuthorId,
-        result.newAuthorId
+        result.newAuthorId,
+        result.updatedAt
       );
 
       if (result.didChange) {
@@ -271,7 +271,9 @@ export default function AdminAssignPostDialog({
                     >
                       <Avatar
                         url={t.avatar_url}
+                        echoPreset={t.echo_preset}
                         name={label}
+                        userId={t.user_id}
                         size={22}
                         className="shrink-0"
                       />
@@ -325,7 +327,9 @@ export default function AdminAssignPostDialog({
                       >
                         <Avatar
                           url={r.avatar_url}
+                          echoPreset={r.echo_preset}
                           name={r.display_name || r.username || ""}
+                          userId={r.user_id}
                           size={36}
                         />
                         <div className="min-w-0 flex-1">

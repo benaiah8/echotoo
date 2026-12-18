@@ -92,7 +92,7 @@ describe("Home filter first-tap (F1) source", () => {
   it("10. does not change BottomTab or feed RPC / DayPicker / blur", () => {
     expect(bottomTab).not.toContain("homeFilterFirstTap");
     expect(bottomTab).not.toContain("onFilterTriggerPointerUp");
-    expect(overlay).toContain("backdrop-blur-[18px]");
+    expect(overlay).not.toContain("backdrop-blur-[18px]");
     expect(overlay).toContain("HomeFilterCalendarPanel");
     expect(home).not.toContain("get_feed_with_related_data");
   });

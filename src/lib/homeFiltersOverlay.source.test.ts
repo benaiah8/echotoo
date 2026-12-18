@@ -47,10 +47,10 @@ describe("HomeFiltersOverlay", () => {
     expect(overlay).not.toContain("glassActionSheetBackdropClass");
     expect(overlay).not.toContain("backdrop-blur-md");
     expect(overlay).toContain("homeFiltersSheetSurfaceClass");
-    expect(overlay).toContain("backdrop-blur-[18px]");
-    expect(overlay).toContain(
-      "bg-[color-mix(in_oklab,var(--surface)_84%,transparent)]"
-    );
+    expect(overlay).not.toContain("backdrop-blur-[18px]");
+    expect(overlay).toContain("bg-[var(--glass-bg)]");
+    expect(overlay).toContain("backdrop-blur-[var(--glass-blur)]");
+    expect(overlay).toContain("homeFiltersSheetSafeAreaStyle");
   });
 
   it("drops the visible Filters title and keeps Clear + Done anchored", () => {

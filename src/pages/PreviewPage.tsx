@@ -36,6 +36,12 @@ import {
 } from "../lib/ugcTextPolicy";
 import { navigateAfterEditPublish } from "../lib/editPostBootstrap";
 import { navigateToOwnProfileAfterPublish } from "../lib/profilePublishNavigation";
+import { resolvePrimaryProfileFaceUrl } from "../lib/avatarDisplayUrl";
+import {
+  publishVerifiedViewerFace,
+  readViewerScopedFaceToken,
+  splitViewerFaceToken,
+} from "../lib/viewerAvatarPresentation";
 
 const BOTTOM_NAV_H = 56;
 const GAP_BELOW_ACTIONS = 4;
@@ -446,16 +452,21 @@ export default function PreviewPage() {
 
   const SHEET_H = 64;
 
-  // Get current user profile using same efficient strategy as BottomTab
+  // Soft name seeds + scoped face — never unscoped my_avatar_url (Arch-5C).
   const [currentUserProfile, setCurrentUserProfile] = useState<{
     id?: string;
     display_name?: string;
     username?: string;
     avatar_url?: string;
-  }>({
-    display_name: localStorage.getItem("my_display_name") || undefined,
-    username: localStorage.getItem("my_username") || undefined,
-    avatar_url: localStorage.getItem("my_avatar_url") || undefined,
+    echo_preset?: string | null;
+  }>(() => {
+    const face = splitViewerFaceToken(readViewerScopedFaceToken(null));
+    return {
+      display_name: localStorage.getItem("my_display_name") || undefined,
+      username: localStorage.getItem("my_username") || undefined,
+      avatar_url: face.url || undefined,
+      echo_preset: face.echoPreset,
+    };
   });
 
   /** Auth user id for preview post.author_id (never use sentinel "me" — breaks profiles.user_id queries) */
@@ -473,6 +484,17 @@ export default function PreviewPage() {
         return;
       }
 
+      const scoped = splitViewerFaceToken(
+        readViewerScopedFaceToken(session.user.id),
+      );
+      if (scoped.url || scoped.echoPreset) {
+        setCurrentUserProfile((prev) => ({
+          ...prev,
+          avatar_url: scoped.url || undefined,
+          echo_preset: scoped.echoPreset,
+        }));
+      }
+
       // [PHASE 2.3 - OPTIMIZATION] Use getProfileByUserId() for caching and deduplication
       const { getProfileByUserId } = await import("../api/services/follows");
       const profile = await getProfileByUserId(session.user.id);
@@ -483,17 +505,28 @@ export default function PreviewPage() {
           display_name: profile.display_name ?? undefined,
           username: profile.username ?? undefined,
           avatar_url: profile.avatar_url ?? undefined,
+          echo_preset: profile.echo_preset ?? null,
         });
-        // Cache for next mount to avoid flicker (same as BottomTab)
-        if (profile.display_name) {
-          localStorage.setItem("my_display_name", profile.display_name);
-        }
         if (profile.username) {
-          localStorage.setItem("my_username", profile.username);
+          try {
+            localStorage.setItem("my_username", profile.username);
+          } catch {
+            /* ignore */
+          }
         }
-        if (profile.avatar_url) {
-          localStorage.setItem("my_avatar_url", profile.avatar_url);
-        }
+        const face =
+          resolvePrimaryProfileFaceUrl({
+            avatar_url: profile.avatar_url,
+            profile_photos: profile.profile_photos,
+            echo_preset: profile.echo_preset,
+          }) ?? null;
+        const split = splitViewerFaceToken(face);
+        publishVerifiedViewerFace({
+          userId: session.user.id,
+          face: split.url,
+          echoOrPresetFace: split.echoPreset,
+          displayName: profile.display_name ?? null,
+        });
       }
     };
     getCurrentUserProfile();
@@ -540,6 +573,7 @@ export default function PreviewPage() {
       display_name: currentUserProfile.display_name ?? "You",
       username: currentUserProfile.username ?? "you",
       avatar_url: currentUserProfile.avatar_url ?? null,
+      echo_preset: currentUserProfile.echo_preset ?? null,
     },
     tags: tags.length ? tags : undefined,
     activities: sanitizedActivities.map((a: DraftActivity, i: number) => ({

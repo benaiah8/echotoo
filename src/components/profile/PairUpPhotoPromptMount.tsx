@@ -37,6 +37,9 @@ export default function PairUpPhotoPromptMount() {
   return (
     <ProfilePhotoPromptOverlay
       open
+      mode={prompt.mode}
+      recovery={prompt.recovery}
+      recoveryResolved={prompt.recoveryResolved}
       profileId={prompt.profileId}
       userId={prompt.userId}
       photos={prompt.photos}

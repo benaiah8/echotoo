@@ -35,10 +35,11 @@ describe("Phase 2A landing-first routing foundation", () => {
   it("2. LandingPage Open Web App + stores + policy links; no tab tree", () => {
     const marketing = read("src/pages/landing/MarketingLandingView.tsx");
     expect(landing).toContain("MarketingLandingView");
-    expect(landing).toContain("WEB_APP_HOME_PATH");
+    expect(landing).not.toContain("shouldMobileWebAutoEnterAppFromLanding");
     expect(landing).not.toContain("PersistentTabContainer");
     expect(landing).not.toContain("HomePage");
-    expect(marketing).toContain("Open Web App");
+    expect(marketing).toContain("LANDING_OPEN_WEB_APP_LABEL");
+    expect(marketing).toContain("WEB_APP_HOME_PATH");
     expect(marketing).toContain("data-echotoo-landing");
     expect(marketing).toContain("WEB_APP_HOME_PATH");
     expect(marketing).not.toContain("PersistentTabContainer");

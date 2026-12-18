@@ -4,6 +4,8 @@
  * changes immediately without refetch.
  */
 
+import { CONTENT_GEOGRAPHIC_KEYS, contentGeographicFromRow } from "./contentGeographic";
+import { orderMutablePostContent } from "./contentFreshness";
 import type { PostPatch } from "./postEvents";
 
 /**
@@ -154,6 +156,18 @@ export function applyPostPatch<T extends Record<string, unknown>>(
   if (p.image_count !== undefined) {
     (updated as any).image_count = p.image_count;
   }
+  if (typeof p.updated_at === "string" && p.updated_at.trim()) {
+    (updated as any).updated_at = p.updated_at;
+  }
+  if (p.media_order !== undefined) {
+    (updated as any).media_order = p.media_order;
+  }
+  const geographicPatch = contentGeographicFromRow(p);
+  if (Object.keys(geographicPatch).length === CONTENT_GEOGRAPHIC_KEYS.length) {
+    for (const key of CONTENT_GEOGRAPHIC_KEYS) {
+      (updated as any)[key] = geographicPatch[key];
+    }
+  }
 
   return updated as T;
 }
@@ -167,7 +181,10 @@ export function preserveViewerLocalFeedFields<
 >(fresh: T, prev: T | undefined): T {
   if (!prev) return fresh;
 
-  const out = { ...fresh } as Record<string, unknown>;
+  const out = orderMutablePostContent(
+    prev as Record<string, unknown>,
+    fresh as Record<string, unknown>
+  );
   const p = prev as Record<string, unknown>;
 
   if (out.is_liked === undefined && p.is_liked !== undefined) {

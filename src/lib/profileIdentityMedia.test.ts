@@ -77,6 +77,121 @@ describe("resolveProfileIdentityMedia", () => {
     expect(result.kind).toBe("legacy-photo");
     expect(result.photos).toEqual([]);
   });
+
+  const GOOGLE =
+    "https://lh3.googleusercontent.com/a/ACg8ocLTEVzPatQHyV5iqBlSWqzaN4K4fe2e2ukjzH5Os6MBQlfYZA=s96-c";
+  const MANAGED = "11111111-1111-4111-8111-111111111111/avatar/face.webp";
+  const MANAGED_B = "11111111-1111-4111-8111-111111111111/avatar/face-b.webp";
+  const LEGACY = "https://cdn.example.com/legacy-face.webp";
+  const ECHO = "preset:owl_03";
+
+  it("Arch-2: managed photo selected as primary over Google avatar_url", () => {
+    const result = resolveProfileIdentityMedia({
+      profile_photos: [MANAGED],
+      avatar_url: GOOGLE,
+      echo_preset: ECHO,
+    });
+    expect(result.kind).toBe("photos");
+    expect(result.primaryPhoto).toBe(MANAGED);
+    expect(result.photos).toEqual([MANAGED]);
+    expect(result.fallbackAvatar).toBe(MANAGED);
+  });
+
+  it("Arch-2: supported legacy HTTPS photo displayed", () => {
+    const result = resolveProfileIdentityMedia({
+      profile_photos: [LEGACY],
+      avatar_url: LEGACY,
+      echo_preset: null,
+    });
+    expect(result.kind).toBe("photos");
+    expect(result.primaryPhoto).toBe(LEGACY);
+  });
+
+  it("Arch-2: Google-only photo excluded → empty without Echo", () => {
+    const result = resolveProfileIdentityMedia({
+      profile_photos: [GOOGLE],
+      avatar_url: GOOGLE,
+      echo_preset: null,
+    });
+    expect(result.kind).toBe("empty");
+    expect(result.primaryPhoto).toBeNull();
+    expect(result.photos).toEqual([]);
+  });
+
+  it("Arch-2: Google-only + Echo falls back to Echo (no Google primary)", () => {
+    const result = resolveProfileIdentityMedia({
+      profile_photos: [GOOGLE],
+      avatar_url: GOOGLE,
+      echo_preset: ECHO,
+    });
+    expect(result.kind).toBe("echo");
+    expect(result.primaryPhoto).toBeNull();
+    expect(result.echoPreset).toBe(ECHO);
+    expect(result.fallbackAvatar).toBe(ECHO);
+  });
+
+  it("Arch-2: Google + managed photo selects managed and drops Google from carousel", () => {
+    const result = resolveProfileIdentityMedia({
+      profile_photos: [GOOGLE, MANAGED, MANAGED_B],
+      avatar_url: GOOGLE,
+      echo_preset: ECHO,
+    });
+    expect(result.kind).toBe("photos");
+    expect(result.photos).toEqual([MANAGED, MANAGED_B]);
+    expect(result.primaryPhoto).toBe(MANAGED);
+    expect(result.photos).not.toContain(GOOGLE);
+  });
+
+  it("Arch-2: mixed array preserves supported ordering", () => {
+    const result = resolveProfileIdentityMedia({
+      profile_photos: [GOOGLE, LEGACY, MANAGED],
+      avatar_url: null,
+      echo_preset: null,
+    });
+    expect(result.photos).toEqual([LEGACY, MANAGED]);
+    expect(result.primaryPhoto).toBe(LEGACY);
+  });
+
+  it("Arch-2: Google-only legacy avatar_url without photos → empty", () => {
+    const result = resolveProfileIdentityMedia({
+      profile_photos: [],
+      avatar_url: GOOGLE,
+      echo_preset: null,
+    });
+    expect(result.kind).toBe("empty");
+    expect(result.primaryPhoto).toBeNull();
+  });
+
+  it("Arch-2: same candidate payload is stable across repeated resolve", () => {
+    const source = {
+      profile_photos: [GOOGLE, MANAGED],
+      avatar_url: GOOGLE,
+      echo_preset: ECHO,
+    };
+    expect(resolveProfileIdentityMedia(source)).toEqual(
+      resolveProfileIdentityMedia(source),
+    );
+  });
+
+  it("Arch-2: incomplete payload does not invent empty authoritative photos", () => {
+    const result = resolveProfileIdentityMedia({});
+    expect(result.kind).toBe("empty");
+    expect(result.photos).toEqual([]);
+  });
+
+  it("Arch-2B: three leading rejects do not hide three later managed photos", () => {
+    const p1 = "11111111-1111-4111-8111-111111111111/avatar/a.webp";
+    const p2 = "11111111-1111-4111-8111-111111111111/avatar/b.webp";
+    const p3 = "11111111-1111-4111-8111-111111111111/avatar/c.webp";
+    const result = resolveProfileIdentityMedia({
+      profile_photos: [GOOGLE, GOOGLE, "preset:owl_01", p1, p2, p3],
+      avatar_url: GOOGLE,
+      echo_preset: ECHO,
+    });
+    expect(result.kind).toBe("photos");
+    expect(result.photos).toEqual([p1, p2, p3]);
+    expect(result.primaryPhoto).toBe(p1);
+  });
 });
 
 describe("resolveDisplayEchoPreset", () => {

@@ -46,6 +46,89 @@ export function deriveEmptyCardCopyLines(photoCount: number): [string, string] {
   return ["Add another", "photo"];
 }
 
+/**
+ * Brief dwell after the just-added image is paint-ready, before advancing
+ * once to the next empty slot. Not a load timeout — load uses img signals.
+ */
+export const QUICK_SETUP_POST_SAVE_CONFIRM_MS = 520;
+
+/**
+ * Setup heading while cards are open.
+ * After the first qualifying save, encourage optional photos 2–3 inside the
+ * empty card (`deriveEmptyCardEncourageLabel`) — not as a large overlay title.
+ */
+export function deriveQuickSetupHeading(photoCount: number): {
+  accent: string;
+  rest: string;
+  encourageAnother: boolean;
+  /** When false, overlay title stays sr-only; in-card copy owns the prompt. */
+  showAboveCards: boolean;
+} {
+  const count = clampPhotoCount(photoCount);
+  if (count >= 1 && count < PROFILE_PHOTOS_MAX) {
+    return {
+      accent: "Add Another Image",
+      rest: "",
+      encourageAnother: true,
+      showAboveCards: false,
+    };
+  }
+  if (count >= PROFILE_PHOTOS_MAX) {
+    return {
+      accent: "Profile photos",
+      rest: "",
+      encourageAnother: false,
+      showAboveCards: true,
+    };
+  }
+  return {
+    accent: "Add a profile photo",
+    rest: " to keep discovering people",
+    encourageAnother: false,
+    showAboveCards: true,
+  };
+}
+
+/**
+ * In-card prompt above camera/gallery on the active empty slot.
+ * Null for zero photos (first-photo experience) and when complete.
+ */
+export function deriveEmptyCardEncourageLabel(
+  photoCount: number,
+): string | null {
+  const count = clampPhotoCount(photoCount);
+  if (count >= 1 && count < PROFILE_PHOTOS_MAX) return "Add Another Image";
+  return null;
+}
+
+/** Index of the photo just added (last filled slot), or -1. */
+export function deriveJustAddedPhotoCycleIndex(photoCount: number): number {
+  const count = clampPhotoCount(photoCount);
+  return count > 0 ? count - 1 : -1;
+}
+
+/** Plan for post-save: show just-added, then optionally advance once. */
+export function derivePostSaveAdvancePlan(photoCount: number): {
+  justAdded: number;
+  emptyTarget: number;
+  shouldConfirmThenAdvance: boolean;
+} {
+  const justAdded = deriveJustAddedPhotoCycleIndex(photoCount);
+  const emptyTarget = deriveCycleIndexAfterPhotoAdd(photoCount);
+  return {
+    justAdded,
+    emptyTarget,
+    shouldConfirmThenAdvance: justAdded >= 0 && emptyTarget !== justAdded,
+  };
+}
+
+/** True when a mounted <img> has decoded pixels available to paint. */
+export function isQuickSetupImagePaintReady(
+  img: HTMLImageElement | null | undefined,
+): boolean {
+  return Boolean(img && img.complete && img.naturalWidth > 0);
+}
+
 export function deriveEmptyCardButtonLabel(photoCount: number): string {
   const [line1, line2] = deriveEmptyCardCopyLines(photoCount);
   return `${line1} ${line2}`;

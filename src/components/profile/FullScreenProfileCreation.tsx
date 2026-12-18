@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import toast from "react-hot-toast";
 import { supabase } from "../../lib/supabaseClient";
+import { ProfilePublicCityField } from "./ProfilePublicCityField";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import { deleteAccount } from "../../api/services/account";
 import { deleteMyPushDevices } from "../../api/services/pushDevices";
@@ -260,7 +261,11 @@ export default function FullScreenProfileCreation({
   /** Discover preference — saved immediately via RPC (not deferred to Save). Default ON. */
   const [p2pDiscoverEnabled, setP2pDiscoverEnabledState] = useState(true);
   const [discoverPrefSaving, setDiscoverPrefSaving] = useState(false);
-  /** Privacy block: collapsed whenever the full-screen editor opens (not persisted). */
+  /**
+   * Privacy block expansion — follows Private Account, not persisted.
+   * Open resets collapsed until hydrate applies saved `is_private` (avoids
+   * prior-account stale expansion on account switch).
+   */
   const [privacyAccordionOpen, setPrivacyAccordionOpen] = useState(false);
   /** Owner-only private metadata — editor-local; never on public Profile. */
   const [dateOfBirth, setDateOfBirth] = useState<string | null>(null);
@@ -432,11 +437,23 @@ export default function FullScreenProfileCreation({
 
   const updateProfilePhotosInDb = useCallback(
     async (nextPhotos: string[]) => {
-      const data = await persistProfilePhotosInDb(profileId, nextPhotos);
+      let authUserId = user?.id ?? null;
+      if (!authUserId) {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        authUserId = session?.user?.id ?? null;
+      }
+      if (!authUserId) throw new Error("User not authenticated");
+      const data = await persistProfilePhotosInDb(
+        profileId,
+        nextPhotos,
+        authUserId,
+      );
       applyIdentityRowToEditor(data);
       return data;
     },
-    [profileId, applyIdentityRowToEditor],
+    [profileId, user?.id, applyIdentityRowToEditor],
   );
 
   const updateEchoPresetInDb = useCallback(
@@ -1147,6 +1164,7 @@ export default function FullScreenProfileCreation({
       setTiktokUrl(tt);
       setTelegramUrl(tg);
       setIsPrivate(priv);
+      setPrivacyAccordionOpen(priv);
       setSocialMediaPublic(soc);
       setP2pDiscoverEnabledState(discoverOn);
 
@@ -1826,9 +1844,23 @@ export default function FullScreenProfileCreation({
 
         clearCachedFollowCounts(profileId);
 
+        const privacyChanged =
+          existing != null &&
+          (Boolean(existing.is_private) !== Boolean(isPrivate) ||
+            Boolean(existing.social_media_public) !==
+              Boolean(socialMediaPublic));
+
         window.dispatchEvent(
           new CustomEvent("profile:updated", {
-            detail: { id: profileId, profile: profilePayload },
+            detail: {
+              id: profileId,
+              user_id: profilePayload?.user_id,
+              profile: profilePayload,
+              // Privacy/visibility → structural Home wipe; otherwise identity-only.
+              feedInvalidation: privacyChanged
+                ? ("structural" as const)
+                : ("identity" as const),
+            },
           }),
         );
 
@@ -2104,6 +2136,8 @@ export default function FullScreenProfileCreation({
                 </p>
               )}
             </div>
+
+            {!isFirstTime ? <ProfilePublicCityField profileId={profileId} /> : null}
 
             {/* Bio - Optional */}
             <div ref={bioSectionRef}>
@@ -2567,6 +2601,7 @@ export default function FullScreenProfileCreation({
                       onClick={() => {
                         const newIsPrivate = !isPrivate;
                         setIsPrivate(newIsPrivate);
+                        setPrivacyAccordionOpen(newIsPrivate);
                         // When enabling private account, default social media toggle to ON
                         if (newIsPrivate && !socialMediaPublic) {
                           setSocialMediaPublic(true);
@@ -2716,7 +2751,7 @@ export default function FullScreenProfileCreation({
 
         {/* Footer - fixed at bottom, gradient (solid at bottom → transparent) theme-aware */}
         <div
-          className="fixed left-0 right-0 bottom-0 z-30 flex flex-col items-center border-t border-[var(--border)]/25 px-4 pb-[calc(8px+var(--safe-area-bottom-layout))] pt-4 pointer-events-none"
+          className="fixed left-0 right-0 bottom-0 z-30 flex flex-col items-center px-4 pb-[calc(8px+var(--safe-area-bottom-layout))] pt-4 pointer-events-none"
           style={{ background: "var(--gradient-from-bottom)" }}
         >
           <div className="pointer-events-auto w-full max-w-[640px]">

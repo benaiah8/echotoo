@@ -1,6 +1,18 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
+const resolveRequiredPhotoParticipation = vi.fn(
+  (_userId: string): { status: "allow" | "unknown" | "require_photo" } => ({
+    status: "allow",
+  }),
+);
+
+vi.mock("../peoplePhotoPromptPolicy", () => ({
+  resolveRequiredPhotoParticipation: (userId: string) =>
+    resolveRequiredPhotoParticipation(userId),
+}));
+
 import { parseOptionalBoolean } from "./duoCommentFields";
 import {
   applyDuoCommentListFlags,
@@ -35,6 +47,10 @@ function key(post = "post-1", recipient = "user-1", viewer = "viewer-1") {
 }
 
 describe("duo comment reliability", () => {
+  beforeEach(() => {
+    resolveRequiredPhotoParticipation.mockReturnValue({ status: "allow" });
+  });
+
   it("treats a missing list flag as unknown and keeps a confirmed send", () => {
     expect(parseOptionalBoolean(undefined)).toBeNull();
     expect(parseOptionalBoolean(true)).toBe(true);

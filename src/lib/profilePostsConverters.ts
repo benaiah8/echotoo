@@ -6,6 +6,8 @@
  */
 
 import { type FeedItem } from "../api/queries/getPublicFeed";
+import { contentGeographicFromRow } from "./contentGeographic";
+import { authoritativeUpdatedAt } from "./contentFreshness";
 import { type LikedPostWithDetails } from "../api/services/likes";
 import { type SavedPostWithDetails } from "../api/services/savedPosts";
 import {
@@ -30,7 +32,9 @@ export function convertLikedToFeedItem(liked: LikedPostWithDetails): FeedItem {
     anonymous_name: row.anonymous_name || null,
     anonymous_avatar: row.anonymous_avatar || null,
     created_at: liked.posts.created_at,
-    selected_dates: null,
+    selected_dates: Array.isArray(row.selected_dates) ? row.selected_dates : null,
+    ...contentGeographicFromRow(row),
+    ...authoritativeUpdatedAt(row),
     tags: null,
     author_id: liked.posts.author_id,
     author: {
@@ -38,6 +42,16 @@ export function convertLikedToFeedItem(liked: LikedPostWithDetails): FeedItem {
       username: liked.posts.profiles?.username || null,
       display_name: liked.posts.profiles?.display_name || null,
       avatar_url: liked.posts.profiles?.avatar_url || null,
+      ...(Object.prototype.hasOwnProperty.call(
+        liked.posts.profiles ?? {},
+        "echo_preset",
+      )
+        ? {
+            echo_preset:
+              (liked.posts.profiles as { echo_preset?: string | null })
+                .echo_preset ?? null,
+          }
+        : {}),
     },
     follow_status: row.follow_status ?? undefined,
     is_liked: true, // Always true for interacted tab
@@ -87,7 +101,11 @@ export function convertSavedToFeedItem(saved: SavedPostWithDetails): FeedItem {
     anonymous_name: row.anonymous_name || null,
     anonymous_avatar: row.anonymous_avatar || null,
     created_at: saved.posts.created_at,
-    selected_dates: null,
+    selected_dates: Array.isArray((row as unknown as { selected_dates?: unknown }).selected_dates)
+      ? ((row as unknown as { selected_dates: string[] }).selected_dates)
+      : null,
+    ...contentGeographicFromRow(row),
+    ...authoritativeUpdatedAt(row),
     tags: null,
     author_id: saved.posts.author_id,
     author: {
@@ -95,6 +113,16 @@ export function convertSavedToFeedItem(saved: SavedPostWithDetails): FeedItem {
       username: saved.posts.profiles?.username || null,
       display_name: saved.posts.profiles?.display_name || null,
       avatar_url: saved.posts.profiles?.avatar_url || null,
+      ...(Object.prototype.hasOwnProperty.call(
+        saved.posts.profiles ?? {},
+        "echo_preset",
+      )
+        ? {
+            echo_preset:
+              (saved.posts.profiles as { echo_preset?: string | null })
+                .echo_preset ?? null,
+          }
+        : {}),
     },
     follow_status: row.follow_status ?? undefined,
     is_liked: row.is_liked ?? false,

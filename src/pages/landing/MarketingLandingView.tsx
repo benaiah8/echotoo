@@ -1,5 +1,6 @@
 /**
- * Phase 2B — premium marketing website body (no app tab tree).
+ * Phase 2B / 3C.2 / 4C.1 — marketing website body from shared homepage sections.
+ * No app tab tree. Theme/chrome preserved; content from LANDING_HOMEPAGE_*.
  */
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
@@ -18,22 +19,19 @@ import {
 } from "react-icons/pi";
 import { getOwlLogoPath } from "../../lib/assets";
 import {
-  LANDING_ABOUT_BODY,
-  LANDING_ABOUT_HEADING,
-  LANDING_AUDIENCES,
   LANDING_BRAND,
-  LANDING_FAQ,
-  LANDING_FEATURES,
   LANDING_FOOTER_POLICY,
   LANDING_H1,
-  LANDING_HERO_SUPPORT,
-  LANDING_NAV,
+  LANDING_HOMEPAGE_FAQ,
+  LANDING_HOMEPAGE_NAV,
+  LANDING_HOMEPAGE_SECTIONS,
+  LANDING_OPEN_WEB_APP_LABEL,
   LANDING_SOCIAL,
-  LANDING_STEPS,
   SUPPORT_EMAIL,
+  type LandingHomepageCta,
+  type LandingHomepageSection,
   getLandingGeneralMailto,
-  getLandingInvestmentMailto,
-  getLandingPartnershipMailto,
+  resolveLandingHomepageCtaHref,
 } from "../../lib/landingMarketingContent";
 import { openExternalUrl } from "../../lib/openExternalUrl";
 import { isNativeApp } from "../../lib/storage/utils/capacitorDetection";
@@ -49,14 +47,21 @@ import {
 } from "../../lib/webAppRouting";
 import "./landingMarketing.css";
 
-const FEATURE_ICONS: Record<string, ReactNode> = {
-  discover: <PiCompass className="text-xl" aria-hidden />,
+/** Real product screenshots (marketing). */
+const HERO_SHOTS = {
+  feed: "/marketing/hero-home-feed.png",
+  people: "/marketing/hero-people.png",
+  event: "/marketing/hero-event-detail.png",
+} as const;
+
+const BLOCK_ICONS: Record<string, ReactNode> = {
+  events: <PiConfetti className="text-xl" aria-hidden />,
+  posts: <PiMapTrifold className="text-xl" aria-hidden />,
   duo: <PiUsers className="text-xl" aria-hidden />,
   "group-up": <PiUsersThree className="text-xl" aria-hidden />,
   "open-plans": <PiCalendarBlank className="text-xl" aria-hidden />,
-  events: <PiConfetti className="text-xl" aria-hidden />,
-  posts: <PiMapTrifold className="text-xl" aria-hidden />,
   messaging: <PiChatCircle className="text-xl" aria-hidden />,
+  "safety-note": <PiCompass className="text-xl" aria-hidden />,
 };
 
 function useLandingReveals(enabled: boolean) {
@@ -112,43 +117,518 @@ function StoreButtons({ className = "" }: { className?: string }) {
   );
 }
 
-function PhoneMockup() {
+function DeviceFrame({
+  src,
+  className = "",
+  eager = false,
+}: {
+  src: string;
+  className?: string;
+  eager?: boolean;
+}) {
   return (
-    <div className="landing-phone landing-float mx-auto" aria-hidden>
-      <div className="landing-phone-glow" />
-      <div className="relative z-[1] flex h-full flex-col px-4 pb-5 pt-10">
-        <div className="mb-4 flex items-center gap-2">
-          <img
-            src={getOwlLogoPath()}
-            alt=""
-            width={28}
-            height={28}
-            className="object-contain"
-            draggable={false}
-          />
-          <span className="text-xs font-semibold tracking-tight">EchoToo</span>
-        </div>
-        <div className="mb-3 rounded-2xl border border-[var(--brand)]/25 bg-[rgba(247,208,71,0.1)] px-3 py-3">
-          <p className="text-[11px] font-semibold text-[var(--brand)]">Today near you</p>
-          <p className="mt-1 text-[12px] leading-snug text-white/85">
-            Discover events &amp; posts worth showing up for
-          </p>
-        </div>
-        <div className="grid flex-1 gap-2">
-          {["Discover", "Duo", "Group Up", "Open Plans"].map((label) => (
-            <div
-              key={label}
-              className="rounded-xl border border-white/[0.08] bg-white/[0.04] px-3 py-2.5 text-[11px] font-medium text-white/80"
-            >
-              {label}
-            </div>
-          ))}
-        </div>
-        <p className="mt-3 text-center text-[10px] text-white/45">
-          Product preview illustration
-        </p>
+    <div className={`landing-device ${className}`.trim()} aria-hidden>
+      <div className="landing-device-bezel">
+        <img
+          src={src}
+          alt=""
+          width={390}
+          height={844}
+          className="landing-device-shot"
+          loading={eager ? "eager" : "lazy"}
+          decoding="async"
+          {...(eager ? { fetchPriority: "high" as const } : {})}
+          draggable={false}
+        />
       </div>
     </div>
+  );
+}
+
+function PhoneMockup() {
+  return (
+    <div className="landing-phone mx-auto" aria-hidden>
+      <div className="landing-phone-glow" />
+      <div className="relative z-[1] flex h-full flex-col overflow-hidden rounded-[1.55rem]">
+        <img
+          src={HERO_SHOTS.feed}
+          alt=""
+          width={390}
+          height={844}
+          className="h-full w-full object-cover object-top"
+          loading="lazy"
+          decoding="async"
+          draggable={false}
+        />
+      </div>
+    </div>
+  );
+}
+
+function OpenWebAppButton({
+  label = LANDING_OPEN_WEB_APP_LABEL,
+  className = "landing-btn landing-btn-primary",
+}: {
+  label?: string;
+  className?: string;
+}) {
+  return (
+    <Link
+      to={WEB_APP_HOME_PATH}
+      onClick={() => clearWebWebsiteIntent()}
+      className={className}
+    >
+      {label}
+    </Link>
+  );
+}
+
+function HomepageCtaControl({ cta }: { cta: LandingHomepageCta }) {
+  const href = resolveLandingHomepageCtaHref(cta);
+  if (!href) return null;
+
+  if (href === "/app" || cta.href === "/app") {
+    return <OpenWebAppButton label={cta.label} />;
+  }
+
+  if (href.startsWith("mailto:") || href.startsWith("http")) {
+    return (
+      <button
+        type="button"
+        onClick={() => void openExternalUrl(href)}
+        className="landing-btn landing-btn-secondary"
+      >
+        {cta.label}
+      </button>
+    );
+  }
+
+  if (href.startsWith("#")) {
+    return (
+      <a href={href} className="landing-btn landing-btn-secondary">
+        {cta.label}
+      </a>
+    );
+  }
+
+  if (href.startsWith("/")) {
+    return (
+      <Link to={href} className="landing-btn landing-btn-secondary">
+        {cta.label}
+      </Link>
+    );
+  }
+
+  return null;
+}
+
+function sectionToneClass(index: number): string {
+  return index % 2 === 1
+    ? "landing-section-tone px-4 py-16 sm:px-6 sm:py-20"
+    : "landing-section-tone-alt px-4 py-16 sm:px-6 sm:py-20";
+}
+
+function HeroSection({ section }: { section: LandingHomepageSection }) {
+  const primaryCta =
+    section.ctas.find((cta) => cta.href === "/app") ?? section.ctas[0];
+  const headlineLines = LANDING_H1.split(/(?<=\.)\s+/).filter(Boolean);
+
+  return (
+    <section
+      id={section.id}
+      className="landing-hero"
+      aria-labelledby="landing-hero-heading"
+    >
+      <div className="landing-hero-inner landing-reveal is-visible">
+        <div className="landing-hero-copy">
+          <p className="landing-kicker">{LANDING_BRAND}</p>
+          <h1 id="landing-hero-heading" className="landing-hero-h1">
+            {headlineLines.map((line, index) => (
+              <span key={line} className="landing-hero-h1-line">
+                {index > 0 ? <br /> : null}
+                {line}
+              </span>
+            ))}
+          </h1>
+          <p className="landing-hero-support">{section.support}</p>
+          <div className="landing-hero-ctas">
+            <OpenWebAppButton
+              label={primaryCta?.label}
+              className="landing-btn landing-btn-primary landing-btn-editorial"
+            />
+            <StoreButtons />
+          </div>
+        </div>
+        <div className="landing-hero-visual">
+          <DeviceFrame src={HERO_SHOTS.feed} className="landing-hero-device" eager />
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function DiscoverStorySection({
+  section,
+}: {
+  section: LandingHomepageSection;
+}) {
+  const headingId = `${section.id}-heading`;
+
+  return (
+    <section
+      id={section.id}
+      className="landing-story"
+      aria-labelledby={headingId}
+    >
+      <div className="landing-chapter" aria-hidden>
+        <span className="landing-echo-ring" />
+      </div>
+
+      <div
+        className="landing-poster landing-reveal"
+        data-landing-reveal
+      >
+        <div className="landing-poster-copy">
+          <p className="landing-kicker landing-kicker-on-cream">Home Feed</p>
+          <h2 id={headingId} className="landing-poster-h2">
+            {section.heading}
+          </h2>
+          {section.support ? (
+            <p className="landing-poster-support">{section.support}</p>
+          ) : null}
+
+          {section.blocks.length > 0 ? (
+            <div className="landing-poster-points">
+              {section.blocks.map((block) => (
+                <div key={block.id} id={`${section.id}-${block.id}`}>
+                  <h3 className="landing-poster-point-title">{block.heading}</h3>
+                  <p className="landing-poster-point-body">{block.body}</p>
+                </div>
+              ))}
+            </div>
+          ) : null}
+
+          {section.ctas.length > 0 ? (
+            <div className="landing-poster-ctas">
+              {section.ctas.map((cta) => (
+                <HomepageCtaControl key={cta.id} cta={cta} />
+              ))}
+            </div>
+          ) : null}
+        </div>
+
+        <div className="landing-poster-visual">
+          <DeviceFrame
+            src={HERO_SHOTS.feed}
+            className="landing-poster-device"
+          />
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function DownloadSection({
+  section,
+  toneClass,
+}: {
+  section: LandingHomepageSection;
+  toneClass: string;
+}) {
+  const headingId = `${section.id}-heading`;
+  return (
+    <section
+      id={section.id}
+      className={toneClass}
+      aria-labelledby={headingId}
+    >
+      <div className="mx-auto grid max-w-6xl items-center gap-10 lg:grid-cols-2">
+        <div
+          className="landing-reveal order-2 text-center lg:order-1"
+          data-landing-reveal
+        >
+          <div className="mx-auto flex justify-center">
+            <PhoneMockup />
+          </div>
+        </div>
+        <div
+          className="landing-reveal order-1 text-center lg:order-2 lg:text-left"
+          data-landing-reveal
+        >
+          <h2
+            id={headingId}
+            className="landing-display text-3xl font-bold tracking-tight sm:text-4xl"
+          >
+            {section.heading}
+          </h2>
+          {section.support ? (
+            <p className="mx-auto mt-3 max-w-lg text-base text-white/72 lg:mx-0">
+              {section.support}
+            </p>
+          ) : null}
+          <div className="landing-cta-stack landing-cta-stack-row landing-cta-stack-start mt-8">
+            <OpenWebAppButton />
+            <StoreButtons />
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function FaqSection({
+  section,
+  toneClass,
+}: {
+  section: LandingHomepageSection;
+  toneClass: string;
+}) {
+  const headingId = `${section.id}-heading`;
+  return (
+    <section
+      id={section.id}
+      className={toneClass}
+      aria-labelledby={headingId}
+    >
+      <div className="mx-auto max-w-3xl">
+        <h2
+          id={headingId}
+          className="landing-display landing-reveal text-3xl font-bold tracking-tight sm:text-4xl"
+          data-landing-reveal
+        >
+          {section.heading}
+        </h2>
+        <div className="mt-8 space-y-3">
+          {LANDING_HOMEPAGE_FAQ.map((item) => (
+            <details
+              key={item.q}
+              className="landing-reveal landing-glass group rounded-2xl px-4 py-1 open:pb-4"
+              data-landing-reveal
+            >
+              <summary className="cursor-pointer list-none py-4 text-left text-base font-semibold tracking-tight marker:content-none [&::-webkit-details-marker]:hidden">
+                <span className="flex items-start justify-between gap-3">
+                  {item.q}
+                  <span className="mt-0.5 text-white/40 transition group-open:rotate-45">
+                    +
+                  </span>
+                </span>
+              </summary>
+              <p className="pr-6 text-sm leading-relaxed text-white/72">
+                {item.a}
+              </p>
+            </details>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function AboutSection({
+  section,
+  toneClass,
+}: {
+  section: LandingHomepageSection;
+  toneClass: string;
+}) {
+  const headingId = `${section.id}-heading`;
+  const safety = section.blocks.find((b) => b.id === "safety-note");
+  const contactBlocks = section.blocks.filter((b) =>
+    b.id.startsWith("contact-")
+  );
+  const policyCtas = section.ctas.filter((c) => c.href?.startsWith("/"));
+  const mailtoCtas = section.ctas.filter((c) =>
+    c.hrefRef?.startsWith("mailto")
+  );
+
+  return (
+    <section
+      id={section.id}
+      className={toneClass}
+      aria-labelledby={headingId}
+    >
+      <div className="mx-auto max-w-6xl">
+        <div className="landing-reveal mb-8 max-w-2xl" data-landing-reveal>
+          <h2
+            id={headingId}
+            className="landing-display text-3xl font-bold tracking-tight sm:text-4xl"
+          >
+            {section.heading}
+          </h2>
+          {section.support ? (
+            <p className="mt-3 text-base text-white/72">{section.support}</p>
+          ) : null}
+        </div>
+
+        {safety ? (
+          <article
+            className="landing-reveal landing-glass mb-6 rounded-3xl p-5"
+            data-landing-reveal
+            id={`${section.id}-${safety.id}`}
+          >
+            <div className="mb-3 inline-flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-[rgba(247,208,71,0.08)] text-[var(--brand)]">
+              {BLOCK_ICONS[safety.id]}
+            </div>
+            <h3 className="text-lg font-semibold tracking-tight">
+              {safety.heading}
+            </h3>
+            <p className="mt-2 text-sm leading-relaxed text-white/72">
+              {safety.body}
+            </p>
+            {policyCtas.length > 0 ? (
+              <div className="mt-4 flex flex-wrap gap-2">
+                {policyCtas.map((cta) => (
+                  <HomepageCtaControl key={cta.id} cta={cta} />
+                ))}
+              </div>
+            ) : null}
+          </article>
+        ) : null}
+
+        <div className="grid gap-4 sm:grid-cols-3">
+          {contactBlocks.map((block, index) => {
+            const mailto = mailtoCtas[index];
+            return (
+              <article
+                key={block.id}
+                id={`${section.id}-${block.id}`}
+                className="landing-reveal landing-glass flex flex-col rounded-3xl p-5"
+                data-landing-reveal
+              >
+                <h3 className="text-lg font-semibold tracking-tight">
+                  {block.heading}
+                </h3>
+                <p className="mt-2 flex-1 text-sm leading-relaxed text-white/72">
+                  {block.body}
+                </p>
+                {mailto ? (
+                  <div className="mt-5">
+                    <HomepageCtaControl cta={mailto} />
+                  </div>
+                ) : null}
+              </article>
+            );
+          })}
+        </div>
+
+        <p className="mt-6 text-sm text-white/55">
+          Contact email:{" "}
+          <button
+            type="button"
+            className="font-medium text-[var(--brand)] underline-offset-2 hover:underline"
+            onClick={() => void openExternalUrl(getLandingGeneralMailto())}
+          >
+            {SUPPORT_EMAIL}
+          </button>
+        </p>
+      </div>
+    </section>
+  );
+}
+
+function ContentSection({
+  section,
+  index,
+}: {
+  section: LandingHomepageSection;
+  index: number;
+}) {
+  const toneClass = sectionToneClass(index);
+  const headingId = `${section.id}-heading`;
+
+  if (section.usesSiteH1) return <HeroSection section={section} />;
+  if (section.id === "discover") {
+    return <DiscoverStorySection section={section} />;
+  }
+  if (section.id === "download") {
+    return <DownloadSection section={section} toneClass={toneClass} />;
+  }
+  if (section.id === "faq") {
+    return <FaqSection section={section} toneClass={toneClass} />;
+  }
+  if (section.id === "about") {
+    return <AboutSection section={section} toneClass={toneClass} />;
+  }
+
+  const isWho = section.id === "who";
+
+  return (
+    <section
+      id={section.id}
+      className={toneClass}
+      aria-labelledby={headingId}
+    >
+      <div className="mx-auto max-w-6xl">
+        <div
+          className={`landing-reveal mb-10 max-w-2xl${
+            isWho ? " landing-glass overflow-hidden rounded-[2rem] p-6 sm:p-10 mb-0" : ""
+          }`}
+          data-landing-reveal
+        >
+          <h2
+            id={headingId}
+            className="landing-display text-3xl font-bold tracking-tight sm:text-4xl"
+          >
+            {section.heading}
+          </h2>
+          {section.support ? (
+            <p className="mt-3 text-base text-white/72">{section.support}</p>
+          ) : null}
+
+          {section.listItems.length > 0 ? (
+            <ul className="mt-8 grid gap-3 sm:grid-cols-2">
+              {section.listItems.map((item) => (
+                <li
+                  key={item}
+                  className="rounded-2xl border border-white/[0.08] bg-black/20 px-4 py-3.5 text-sm leading-relaxed text-white/82"
+                >
+                  {item}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+
+        {section.blocks.length > 0 ? (
+          <div
+            className={`grid gap-4 ${
+              section.blocks.length >= 3
+                ? "sm:grid-cols-2 lg:grid-cols-3"
+                : "sm:grid-cols-2"
+            }${isWho ? " mt-6" : ""}`}
+          >
+            {section.blocks.map((block) => (
+              <article
+                key={block.id}
+                id={`${section.id}-${block.id}`}
+                className="landing-reveal landing-glass group rounded-3xl p-5 transition duration-200 hover:-translate-y-0.5 hover:border-[var(--brand)]/35"
+                data-landing-reveal
+              >
+                {BLOCK_ICONS[block.id] ? (
+                  <div className="mb-4 inline-flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-[rgba(247,208,71,0.08)] text-[var(--brand)] transition group-hover:border-[var(--brand)]/30">
+                    {BLOCK_ICONS[block.id]}
+                  </div>
+                ) : null}
+                <h3 className="text-lg font-semibold tracking-tight">
+                  {block.heading}
+                </h3>
+                <p className="mt-2 text-sm leading-relaxed text-white/72">
+                  {block.body}
+                </p>
+              </article>
+            ))}
+          </div>
+        ) : null}
+
+        {section.ctas.length > 0 ? (
+          <div className="landing-cta-stack landing-cta-stack-row mt-8">
+            {section.ctas.map((cta) => (
+              <HomepageCtaControl key={cta.id} cta={cta} />
+            ))}
+          </div>
+        ) : null}
+      </div>
+    </section>
   );
 }
 
@@ -175,8 +655,8 @@ export default function MarketingLandingView() {
         Skip to content
       </a>
 
-      <header className="sticky top-0 z-50 border-b border-white/[0.06] bg-[rgba(12,12,14,0.82)] backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
+      <header className="landing-site-header sticky top-0 z-50">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
           <a
             href="#top"
             className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full"
@@ -187,20 +667,20 @@ export default function MarketingLandingView() {
               alt=""
               width={36}
               height={36}
-              className="object-contain drop-shadow-[0_4px_18px_rgba(247,208,71,0.3)]"
+              className="object-contain"
               draggable={false}
             />
           </a>
 
           <nav
-            className="hidden items-center gap-1 lg:flex"
+            className="landing-site-header-nav hidden items-center gap-1 md:flex"
             aria-label="Marketing"
           >
-            {LANDING_NAV.map((item) => (
+            {LANDING_HOMEPAGE_NAV.map((item) => (
               <a
                 key={item.href}
                 href={item.href}
-                className="rounded-full px-3 py-2 text-sm font-medium text-white/70 transition hover:bg-white/[0.05] hover:text-white"
+                className="rounded-lg px-3 py-2 text-sm font-medium text-white/70 transition hover:bg-white/[0.05] hover:text-white"
               >
                 {item.label}
               </a>
@@ -208,16 +688,10 @@ export default function MarketingLandingView() {
           </nav>
 
           <div className="landing-header-actions">
-            <Link
-              to={WEB_APP_HOME_PATH}
-              onClick={() => clearWebWebsiteIntent()}
-              className="landing-btn landing-btn-primary"
-            >
-              Open Web App
-            </Link>
+            <OpenWebAppButton className="landing-btn landing-btn-primary landing-site-header-cta" />
             <button
               type="button"
-              className="landing-btn landing-btn-icon lg:hidden"
+              className="landing-btn landing-btn-icon md:hidden"
               aria-expanded={menuOpen}
               aria-controls={menuId}
               aria-label={menuOpen ? "Close menu" : "Open menu"}
@@ -231,10 +705,10 @@ export default function MarketingLandingView() {
         {menuOpen ? (
           <div
             id={menuId}
-            className="landing-nav-panel border-t border-white/[0.06] px-4 py-3 lg:hidden"
+            className="landing-nav-panel border-t border-white/[0.08] px-4 py-3 md:hidden"
           >
             <nav className="flex flex-col gap-1" aria-label="Marketing mobile">
-              {LANDING_NAV.map((item) => (
+              {LANDING_HOMEPAGE_NAV.map((item) => (
                 <a
                   key={item.href}
                   href={item.href}
@@ -250,352 +724,16 @@ export default function MarketingLandingView() {
       </header>
 
       <main id="main">
-        {/* Hero — phone mockup desktop-only; mobile uses download showcase */}
-        <section
-          id="top"
-          className="relative overflow-hidden px-4 pb-16 pt-10 sm:px-6 sm:pb-20 sm:pt-14"
-          aria-labelledby="landing-hero-heading"
-        >
-          <div className="mx-auto grid max-w-6xl items-center gap-12 lg:grid-cols-[1.15fr_0.85fr]">
-            <div className="landing-reveal is-visible text-center lg:text-left">
-              <p className="mb-4 text-sm font-semibold uppercase tracking-[0.16em] text-[var(--brand)]/90">
-                {LANDING_BRAND}
-              </p>
-              <h1
-                id="landing-hero-heading"
-                className="landing-display text-balance text-4xl font-bold leading-[1.08] tracking-tight sm:text-5xl lg:text-[3.35rem]"
-              >
-                {LANDING_H1}
-              </h1>
-              <p className="mx-auto mt-5 max-w-xl text-base leading-relaxed text-white/78 sm:text-lg lg:mx-0">
-                {LANDING_HERO_SUPPORT}
-              </p>
-              <div className="landing-cta-stack landing-cta-stack-row landing-cta-stack-start mt-8">
-                <Link
-                  to={WEB_APP_HOME_PATH}
-                  onClick={() => clearWebWebsiteIntent()}
-                  className="landing-btn landing-btn-primary"
-                >
-                  Open Web App
-                </Link>
-                <StoreButtons />
-              </div>
-            </div>
-            <div className="landing-reveal is-visible hidden justify-end lg:flex">
-              <PhoneMockup />
-            </div>
-          </div>
-        </section>
-
-        {/* How it works */}
-        <section
-          id="how-it-works"
-          className="landing-section-tone px-4 py-16 sm:px-6 sm:py-20"
-          aria-labelledby="how-heading"
-        >
-          <div className="mx-auto max-w-6xl">
-            <div
-              className="landing-reveal mb-10 max-w-2xl"
-              data-landing-reveal
-            >
-              <h2
-                id="how-heading"
-                className="landing-display text-3xl font-bold tracking-tight sm:text-4xl"
-              >
-                How EchoToo works
-              </h2>
-              <p className="mt-3 text-base text-white/72">
-                Four simple steps from discovery to showing up in real life.
-              </p>
-            </div>
-            <ol className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              {LANDING_STEPS.map((step) => (
-                <li
-                  key={step.step}
-                  className="landing-reveal landing-glass rounded-3xl p-5 shadow-[0_20px_50px_-28px_rgba(0,0,0,0.55)]"
-                  data-landing-reveal
-                >
-                  <span className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[var(--brand)]/35 bg-[rgba(247,208,71,0.1)] text-sm font-bold text-[var(--brand)]">
-                    {step.step}
-                  </span>
-                  <h3 className="mt-4 text-lg font-semibold tracking-tight">
-                    {step.title}
-                  </h3>
-                  <p className="mt-2 text-sm leading-relaxed text-white/72">
-                    {step.body}
-                  </p>
-                </li>
-              ))}
-            </ol>
-          </div>
-        </section>
-
-        {/* Features */}
-        <section
-          id="features"
-          className="landing-section-tone-alt px-4 py-16 sm:px-6 sm:py-20"
-          aria-labelledby="features-heading"
-        >
-          <div className="mx-auto max-w-6xl">
-            <div
-              className="landing-reveal mb-10 max-w-2xl"
-              data-landing-reveal
-            >
-              <h2
-                id="features-heading"
-                className="landing-display text-3xl font-bold tracking-tight sm:text-4xl"
-              >
-                Features built for going out
-              </h2>
-              <p className="mt-3 text-base text-white/72">
-                Grounded tools for discovery, company, plans, and conversation —
-                Events for what’s happening, Posts for what’s worth sharing.
-              </p>
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {LANDING_FEATURES.map((feature) => (
-                <article
-                  key={feature.id}
-                  className="landing-reveal landing-glass group rounded-3xl p-5 transition duration-200 hover:-translate-y-0.5 hover:border-[var(--brand)]/35"
-                  data-landing-reveal
-                >
-                  <div className="mb-4 inline-flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-[rgba(247,208,71,0.08)] text-[var(--brand)] transition group-hover:border-[var(--brand)]/30">
-                    {FEATURE_ICONS[feature.id]}
-                  </div>
-                  <h3 className="text-lg font-semibold tracking-tight">
-                    {feature.title}
-                  </h3>
-                  <p className="mt-2 text-sm leading-relaxed text-white/72">
-                    {feature.body}
-                  </p>
-                </article>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* Who it's for */}
-        <section
-          id="who"
-          className="landing-section-tone px-4 py-16 sm:px-6 sm:py-20"
-          aria-labelledby="who-heading"
-        >
-          <div className="mx-auto max-w-6xl">
-            <div
-              className="landing-reveal landing-glass overflow-hidden rounded-[2rem] p-6 sm:p-10"
-              data-landing-reveal
-            >
-              <h2
-                id="who-heading"
-                className="landing-display text-3xl font-bold tracking-tight sm:text-4xl"
-              >
-                Who EchoToo is for
-              </h2>
-              <p className="mt-3 max-w-2xl text-base text-white/72">
-                Inclusive, welcoming spaces for people who want company for real
-                life — not another endless feed.
-              </p>
-              <ul className="mt-8 grid gap-3 sm:grid-cols-2">
-                {LANDING_AUDIENCES.map((item) => (
-                  <li
-                    key={item}
-                    className="rounded-2xl border border-white/[0.08] bg-black/20 px-4 py-3.5 text-sm leading-relaxed text-white/82"
-                  >
-                    {item}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
-        </section>
-
-        {/* Download showcase — sole phone mockup on mobile */}
-        <section
-          id="download"
-          className="landing-section-tone-alt px-4 py-16 sm:px-6 sm:py-20"
-          aria-labelledby="download-heading"
-        >
-          <div className="mx-auto grid max-w-6xl items-center gap-10 lg:grid-cols-2">
-            <div
-              className="landing-reveal order-2 text-center lg:order-1"
-              data-landing-reveal
-            >
-              <div className="mx-auto flex justify-center">
-                <PhoneMockup />
-              </div>
-              <p className="mt-4 text-center text-xs text-white/45">
-                Illustration using EchoToo branding. Official screenshots may be
-                added when available.
-              </p>
-            </div>
-            <div
-              className="landing-reveal order-1 text-center lg:order-2 lg:text-left"
-              data-landing-reveal
-            >
-              <h2
-                id="download-heading"
-                className="landing-display text-3xl font-bold tracking-tight sm:text-4xl"
-              >
-                Get EchoToo
-              </h2>
-              <p className="mx-auto mt-3 max-w-lg text-base text-white/72 lg:mx-0">
-                Download for iPhone or Android, or open the interactive web app
-                right away.
-              </p>
-              <div className="landing-cta-stack landing-cta-stack-row landing-cta-stack-start mt-8">
-                <Link
-                  to={WEB_APP_HOME_PATH}
-                  onClick={() => clearWebWebsiteIntent()}
-                  className="landing-btn landing-btn-primary"
-                >
-                  Open Web App
-                </Link>
-                <StoreButtons />
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* About */}
-        <section
-          id="about"
-          className="px-4 py-16 sm:px-6 sm:py-20"
-          aria-labelledby="about-heading"
-        >
-          <div
-            className="landing-reveal mx-auto max-w-3xl text-center"
-            data-landing-reveal
-          >
-            <h2
-              id="about-heading"
-              className="landing-display text-3xl font-bold tracking-tight sm:text-4xl"
-            >
-              {LANDING_ABOUT_HEADING}
-            </h2>
-            <p className="mt-5 text-base leading-relaxed text-white/78 sm:text-lg">
-              {LANDING_ABOUT_BODY}
-            </p>
-          </div>
-        </section>
-
-        {/* Contact */}
-        <section
-          id="contact"
-          className="px-4 py-16 sm:px-6 sm:py-20"
-          aria-labelledby="contact-heading"
-        >
-          <div className="mx-auto max-w-6xl">
-            <div
-              className="landing-reveal mb-8 max-w-2xl"
-              data-landing-reveal
-            >
-              <h2
-                id="contact-heading"
-                className="landing-display text-3xl font-bold tracking-tight sm:text-4xl"
-              >
-                Contact &amp; investment interest
-              </h2>
-              <p className="mt-3 text-base text-white/72">
-                Reach the EchoToo team for questions, partnerships, business
-                inquiries, or investment interest. We use our verified support
-                inbox — no invented contact channels.
-              </p>
-            </div>
-            <div className="grid gap-4 sm:grid-cols-3">
-              {[
-                {
-                  title: "General questions",
-                  body: "Product questions, feedback, and everyday support.",
-                  cta: "Email support",
-                  href: getLandingGeneralMailto(),
-                },
-                {
-                  title: "Partnerships & business",
-                  body: "Collaborations, creator conversations, and business inquiries.",
-                  cta: "Start a partnership note",
-                  href: getLandingPartnershipMailto(),
-                },
-                {
-                  title: "Investment interest",
-                  body: "Share investment interest through the same verified inbox with a clear subject line.",
-                  cta: "Express investment interest",
-                  href: getLandingInvestmentMailto(),
-                },
-              ].map((card) => (
-                <article
-                  key={card.title}
-                  className="landing-reveal landing-glass flex flex-col rounded-3xl p-5"
-                  data-landing-reveal
-                >
-                  <h3 className="text-lg font-semibold tracking-tight">
-                    {card.title}
-                  </h3>
-                  <p className="mt-2 flex-1 text-sm leading-relaxed text-white/72">
-                    {card.body}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => void openExternalUrl(card.href)}
-                    className="landing-btn landing-btn-secondary mt-5 w-full"
-                  >
-                    {card.cta}
-                  </button>
-                </article>
-              ))}
-            </div>
-            <p className="mt-6 text-sm text-white/55">
-              Contact email:{" "}
-              <button
-                type="button"
-                className="font-medium text-[var(--brand)] underline-offset-2 hover:underline"
-                onClick={() => void openExternalUrl(getLandingGeneralMailto())}
-              >
-                {SUPPORT_EMAIL}
-              </button>
-            </p>
-          </div>
-        </section>
-
-        {/* FAQ */}
-        <section
-          id="faq"
-          className="px-4 py-16 sm:px-6 sm:py-20"
-          aria-labelledby="faq-heading"
-        >
-          <div className="mx-auto max-w-3xl">
-            <h2
-              id="faq-heading"
-              className="landing-display landing-reveal text-3xl font-bold tracking-tight sm:text-4xl"
-              data-landing-reveal
-            >
-              Frequently asked questions
-            </h2>
-            <div className="mt-8 space-y-3">
-              {LANDING_FAQ.map((item) => (
-                <details
-                  key={item.q}
-                  className="landing-reveal landing-glass group rounded-2xl px-4 py-1 open:pb-4"
-                  data-landing-reveal
-                >
-                  <summary className="cursor-pointer list-none py-4 text-left text-base font-semibold tracking-tight marker:content-none [&::-webkit-details-marker]:hidden">
-                    <span className="flex items-start justify-between gap-3">
-                      {item.q}
-                      <span className="mt-0.5 text-white/40 transition group-open:rotate-45">
-                        +
-                      </span>
-                    </span>
-                  </summary>
-                  <p className="pr-6 text-sm leading-relaxed text-white/72">
-                    {item.a}
-                  </p>
-                </details>
-              ))}
-            </div>
-          </div>
-        </section>
+        {LANDING_HOMEPAGE_SECTIONS.map((section, index) => (
+          <ContentSection
+            key={section.id}
+            section={section}
+            index={index}
+          />
+        ))}
       </main>
 
-      <footer className="border-t border-white/[0.06] px-4 py-12 sm:px-6">
+      <footer className="border-t border-white/[0.08] px-4 py-12 sm:px-6">
         <div className="mx-auto flex max-w-6xl flex-col gap-10">
           <div className="flex flex-col gap-6 sm:flex-row sm:items-start sm:justify-between">
             <div>
@@ -612,7 +750,7 @@ export default function MarketingLandingView() {
                 </span>
               </div>
               <p className="mt-3 max-w-sm text-sm text-white/60">
-                Find people. Make plans. Go out.
+                {LANDING_H1}
               </p>
               <StoreButtons className="mt-5" />
             </div>
@@ -622,7 +760,7 @@ export default function MarketingLandingView() {
                   Explore
                 </p>
                 <ul className="mt-3 space-y-2">
-                  {LANDING_NAV.map((item) => (
+                  {LANDING_HOMEPAGE_NAV.map((item) => (
                     <li key={item.href}>
                       <a
                         href={item.href}
@@ -632,14 +770,6 @@ export default function MarketingLandingView() {
                       </a>
                     </li>
                   ))}
-                  <li>
-                    <a
-                      href="#faq"
-                      className="text-sm text-white/70 hover:text-[var(--brand)]"
-                    >
-                      FAQ
-                    </a>
-                  </li>
                 </ul>
               </div>
               <div>

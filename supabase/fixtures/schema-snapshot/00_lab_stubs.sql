@@ -1,0 +1,2 @@
+-- The production reviewer function is zero-argument and reads auth.uid().
+-- 19_auth_contracts.sql installs that body. Do not add an overload.

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useSelector } from "react-redux";
 import { RootState } from "../../app/store";
 import { supabase } from "../../lib/supabaseClient";
+import { setDiscoveryOnboardingCover } from "../../lib/discoveryInitialLocation";
 import { SKIP_WELCOME_ONBOARDING } from "../../lib/featureFlags";
 import {
   clearAuthCache,
@@ -624,6 +625,22 @@ export default function OnboardingWrapper({
     // Refresh the onboarding check
     checkOnboardingStatus();
   };
+
+  useEffect(() => {
+    const covered =
+      (showProfileCreation && !profileDefaultsSyncing) ||
+      showOnboarding ||
+      (showInterestOnboarding && firstTimeProfileCreationCompleted) ||
+      (interestPrefsLoading && firstTimeProfileCreationCompleted);
+    setDiscoveryOnboardingCover(covered);
+  }, [
+    showProfileCreation,
+    profileDefaultsSyncing,
+    showOnboarding,
+    showInterestOnboarding,
+    firstTimeProfileCreationCompleted,
+    interestPrefsLoading,
+  ]);
 
   if (showProfileDefaultsOverlay) {
     return (

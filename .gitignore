@@ -44,5 +44,11 @@ _incoming_ios_artifact/
 # Supabase CLI linked-project temp (never commit)
 supabase/.temp/
 
+# Official GeoNames and Natural Earth downloads. Not part of the frontend build.
+.geo-datasets/
+
+# Certificate-verified production schema export. Definitions only; never commit.
+supabase/fixtures/schema-snapshot/production-schema.sql
+
 # Generated icons (if created at project root when running without --android --ios)
 /icons

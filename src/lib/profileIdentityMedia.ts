@@ -2,7 +2,9 @@
  * Public Profile identity media resolver for social surfaces (People, Group Up, etc.).
  * Zero network I/O — resolves from an inline public identity payload only.
  *
- * Priority: real profile_photos → Echo → legacy avatar_url → empty.
+ * Priority: displayable profile_photos → Echo → loadable legacy avatar_url → empty.
+ * Google OAuth / unloadable sources never become primaryPhoto or carousel entries
+ * (aligned with Discover presentation + Arch-1B loadable-face contract).
  * Echo is never appended to the real-photo carousel.
  */
 
@@ -10,9 +12,12 @@ import {
   isAvatarPresetValue,
 } from "./avatarPresets";
 import {
+  isLoadableUploadedAvatar,
+  listQualifyingUploadedProfilePhotos,
+  resolvePrimaryProfileFaceUrl,
+} from "./avatarDisplayUrl";
+import {
   normalizeEchoPreset,
-  normalizeProfilePhotos,
-  resolveCompatAvatarUrl,
 } from "./profilePhotos";
 import {
   deterministicEchoPresetForIdentity,
@@ -60,21 +65,31 @@ export type ProfileIdentityMediaResolved = {
 export function resolveProfileIdentityMedia(
   source: ProfileIdentityMediaSource,
 ): ProfileIdentityMediaResolved {
-  const photos = normalizeProfilePhotos(source.profile_photos);
+  // Displayable faces only — Google / presets / unloadable entries dropped.
+  // Not Phase C managed-own participation.
+  const photos = listQualifyingUploadedProfilePhotos(
+    Array.isArray(source.profile_photos)
+      ? (source.profile_photos as string[])
+      : null,
+  );
   const echoPreset = normalizeEchoPreset(source.echo_preset);
   const avatarRaw =
     typeof source.avatar_url === "string" ? source.avatar_url.trim() : "";
 
   if (photos.length > 0) {
+    const primaryPhoto = photos[0] ?? null;
     return {
       photos,
-      primaryPhoto: photos[0] ?? null,
+      primaryPhoto,
       echoPreset,
-      fallbackAvatar: resolveCompatAvatarUrl({
-        avatar_url: source.avatar_url,
-        profile_photos: photos,
-        echo_preset: echoPreset,
-      }),
+      fallbackAvatar:
+        resolvePrimaryProfileFaceUrl({
+          avatar_url: source.avatar_url,
+          profile_photos: photos,
+          echo_preset: echoPreset,
+        }) ??
+        primaryPhoto ??
+        echoPreset,
       kind: "photos",
     };
   }
@@ -99,13 +114,16 @@ export function resolveProfileIdentityMedia(
         kind: "echo",
       };
     }
-    return {
-      photos: [],
-      primaryPhoto: avatarRaw,
-      echoPreset: null,
-      fallbackAvatar: avatarRaw,
-      kind: "legacy-photo",
-    };
+    // Supported legacy HTTPS / storage path only — never start a Google request.
+    if (isLoadableUploadedAvatar(avatarRaw)) {
+      return {
+        photos: [],
+        primaryPhoto: avatarRaw,
+        echoPreset: null,
+        fallbackAvatar: avatarRaw,
+        kind: "legacy-photo",
+      };
+    }
   }
 
   return {

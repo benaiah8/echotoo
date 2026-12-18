@@ -10,12 +10,21 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import toast from "react-hot-toast";
 import {
   requestOpenPlan,
   withdrawOpenPlanRequest,
 } from "../../api/services/openPlans";
+import {
+  ensureOpenPlanPhotoParticipation,
+  recoverOpenPlanPhotoRequiredError,
+} from "../../lib/openPlanPhotoParticipationGate";
+import {
+  isPairUpPhotoPromptOpen,
+  subscribePairUpPhotoPrompt,
+} from "../../lib/pairUpPhotoPromptStore";
 import type { UseOpenPlanCandidatesResult } from "../../hooks/useOpenPlanCandidates";
 import { useCreateChooser } from "../../context/CreateChooserContext";
 import PeopleDeckEmptyCard from "../../components/people/PeopleDeckEmptyCard";
@@ -38,6 +47,7 @@ import {
 import {
   PEOPLE_DISCOVER_FEED_ROW_DIVIDER_HIDE_CLASS,
   discoverPersonUsesPhotoFrame,
+  peopleFeedContentBottomPad,
   peopleFeedContentTopPad,
 } from "../../lib/people/peopleFeedLayout";
 import {
@@ -255,7 +265,11 @@ export default function OpenPlanDeckBody({
         ? 0
         : lastValidIndexRef.current;
   const current = foundIndex >= 0 ? deckRows[foundIndex] : null;
-  const controlsLocked = busyId != null;
+  const photoPromptOpen = useSyncExternalStore(
+    subscribePairUpPhotoPrompt,
+    isPairUpPhotoPromptOpen,
+  );
+  const controlsLocked = busyId != null || photoPromptOpen;
 
   useEffect(() => {
     if (!composer || submitFlightRef.current) return;
@@ -444,6 +458,17 @@ export default function OpenPlanDeckBody({
 
   const submitOpenPlanRequest = useCallback(
     async (id: string, draft: string) => {
+      const userId = authUserId;
+      if (!userId) return;
+      if (
+        !ensureOpenPlanPhotoParticipation({
+          userId,
+          intentKey: `open-plan-request:${id}`,
+        })
+      ) {
+        /* Keep composer/draft; deliberate Request again after photo. */
+        return;
+      }
       const outcome = await runOpenPlanRequestSubmit({
         flight: submitFlightRef,
         opportunityId: id,
@@ -473,6 +498,15 @@ export default function OpenPlanDeckBody({
           },
         };
         if (outcome.status === "error") {
+          if (
+            recoverOpenPlanPhotoRequiredError(outcome.error, {
+              userId,
+              intentKey: `open-plan-request:${id}`,
+            })
+          ) {
+            /* Preserve composer + card; no stale removal. */
+            return;
+          }
           emitOpenPlanComposerToast("error", notify, toastCopy);
           return;
         }
@@ -494,14 +528,26 @@ export default function OpenPlanDeckBody({
         setBusyId(null);
       }
     },
-    [onRemoveCandidate, patchRequestStatus, refresh]
+    [authUserId, onRemoveCandidate, patchRequestStatus, refresh]
   );
 
   const handleImDown = useCallback(() => {
     if (!current || controlsLocked) return;
     if (current.my_request_status === "pending") return;
-    openRequestComposer(current.opportunity_id);
-  }, [controlsLocked, current, openRequestComposer]);
+    const userId = authUserId;
+    if (!userId) return;
+    const id = current.opportunity_id;
+    if (
+      !ensureOpenPlanPhotoParticipation({
+        userId,
+        intentKey: `open-plan-request:${id}`,
+      })
+    ) {
+      /* Required prompt; card/scroll retained. Deliberate I'm down again. */
+      return;
+    }
+    openRequestComposer(id);
+  }, [authUserId, controlsLocked, current, openRequestComposer]);
 
   const handleWithdraw = useCallback(async () => {
     if (!current || controlsLocked) return;
@@ -880,16 +926,21 @@ export default function OpenPlanDeckBody({
     }
     return (
       <div
-        className="relative flex min-h-0 flex-1 flex-col"
-        style={{ paddingTop: listTopChromePad }}
+        className="relative flex min-h-0 flex-1 flex-col items-center justify-center"
+        style={{ paddingTop: listTopChromePad, paddingBottom: peopleFeedContentBottomPad() }}
         data-people-feed-out-of-list-chrome="true"
       >
         <PeopleDeckEmptyCard
           kind="plans"
-          title={peopleUiCopy.openPlansEmpty}
-          body={peopleUiCopy.openPlansEmptyBody}
-          ctaLabel={peopleUiCopy.openPlansEmptyCta}
-          onCta={() => enterCreateAsDefaultPost()}
+          discovery={{
+            geographic: true,
+            base: {
+              title: peopleUiCopy.openPlansEmpty,
+              body: peopleUiCopy.openPlansEmptyBody,
+              ctaLabel: peopleUiCopy.openPlansEmptyCta,
+              onCta: () => enterCreateAsDefaultPost(),
+            },
+          }}
         />
       </div>
     );
@@ -919,6 +970,17 @@ export default function OpenPlanDeckBody({
       return;
     }
     if (openPlanHeartIntent(row.my_request_status) === "compose") {
+      const userId = authUserId;
+      if (!userId) return;
+      if (
+        !ensureOpenPlanPhotoParticipation({
+          userId,
+          intentKey: `open-plan-request:${id}`,
+        })
+      ) {
+        /* Required prompt; preserve card. Deliberate Heart again. */
+        return;
+      }
       openRequestComposer(id);
     }
   };

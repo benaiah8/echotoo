@@ -12,9 +12,20 @@ import {
   peopleListRpcArgs,
   type PeopleListFilter,
 } from "../../lib/people/peopleListFilter";
+import { sourceLocationFromRow } from "../../lib/contentGeographic";
 import { supabase } from "../../lib/supabaseClient";
+import { getSessionSnapshot } from "../../lib/sessionOwnership";
+import { readBoundViewerProfileId } from "../../lib/viewerIdentity";
 import { trackUsage } from "../../lib/usageAnalytics";
 import { requestManager } from "../../lib/requestManager";
+import {
+  cursorForActiveDiscovery,
+  discoveryRequestScope,
+  geographicRpcDisposition,
+  getDiscoveryGeneration,
+  settleDiscoveryPlan,
+  rememberDiscoveryCursor,
+} from "../../lib/discoveryRequest";
 import { assertPlainTextAllowedForUgc } from "../../lib/ugcTextPolicy";
 import type {
   PairUpCandidate,
@@ -320,7 +331,7 @@ export async function setP2pDiscoverEnabled(
 
   invalidatePairUpDeckKind(userId, PAIR_UP_DECK_KIND_DISCOVER);
 
-  const storedProfileId = localStorage.getItem("my_profile_id");
+  const storedProfileId = readBoundViewerProfileId(userId);
   const existing = storedProfileId
     ? getCachedProfile(storedProfileId)
     : null;
@@ -329,7 +340,13 @@ export async function setP2pDiscoverEnabled(
     setCachedProfile(patched);
     window.dispatchEvent(
       new CustomEvent("profile:updated", {
-        detail: { id: existing.id, profile: patched },
+        detail: {
+          id: existing.id,
+          user_id: existing.user_id,
+          profile: patched,
+          // People Discover membership already invalidated above; Home posts unchanged.
+          feedInvalidation: "identity" as const,
+        },
       })
     );
   }
@@ -440,7 +457,9 @@ function parseSourceType(value: unknown): "hangout" | "experience" | null {
 export function isOwnP2pDiscoverDisabled(
   viewerUserId?: string | null
 ): boolean {
-  const storedProfileId = localStorage.getItem("my_profile_id");
+  const storedProfileId = readBoundViewerProfileId(
+    viewerUserId ?? getSessionSnapshot().userId
+  );
   if (!storedProfileId) return false;
   const existing = getCachedProfile(storedProfileId);
   if (!existing) return false;
@@ -525,6 +544,8 @@ function parseCandidate(raw: unknown): PairUpCandidate | null {
     profile_id: typeof row.profile_id === "string" ? row.profile_id : null,
     bio: typeof row.bio === "string" ? row.bio : null,
     source_caption: typeof row.source_caption === "string" ? row.source_caption : null,
+    source_timezone: typeof row.source_timezone === "string" ? row.source_timezone : null,
+    ...sourceLocationFromRow(row),
     source_type: parseSourceType(row.source_type),
     source_created_at:
       typeof row.source_created_at === "string" ? row.source_created_at : null,
@@ -559,10 +580,15 @@ export async function listPairUpCandidates(options?: {
   const sourcePostId = options?.sourcePostId ?? null;
   const limit = options?.limit;
   const offset = options?.offset ?? 0;
-  const cursor = options?.cursor ?? null;
-  const force = options?.force === true;
   const kind = options?.kind ?? PAIR_UP_DECK_KIND_MY_PLANS;
-  const filterKey = peopleListFilterCacheKey(options?.filter);
+  const cursor =
+    kind === PAIR_UP_DECK_KIND_DISCOVER
+      ? cursorForActiveDiscovery("discover_pair", options?.cursor ?? null)
+      : options?.cursor ?? null;
+  const force = options?.force === true;
+  const filterKey =
+    peopleListFilterCacheKey(options?.filter) +
+    (kind === PAIR_UP_DECK_KIND_DISCOVER ? discoveryRequestScope() : "");
   const filterArgs = peopleListRpcArgs(options?.filter);
   const rankingKey =
     kind === PAIR_UP_DECK_KIND_DISCOVER
@@ -594,8 +620,7 @@ export async function listPairUpCandidates(options?: {
       `pair_up_candidates:${userId}:${kind}:mixed:${cursor ?? "start"}${filterKey}` +
         rankingKey,
       async () => {
-        const { data, error } = await supabase.rpc(
-          "list_discover_pair_up_candidates",
+        const plan = await settleDiscoveryPlan(
           discoverPairUpRpcArgs(
             {
               p_limit: limit ?? 20,
@@ -605,7 +630,21 @@ export async function listPairUpCandidates(options?: {
             options?.discoverWindow
           )
         );
+        if (plan.action === "empty" || plan.action === "closed") {
+          return { candidates: [], has_more: false, next_cursor: null };
+        }
+        const started = getDiscoveryGeneration();
+        const { data, error } = await supabase.rpc(
+          "list_discover_pair_up_candidates",
+          plan.args
+        );
+      const disposition = geographicRpcDisposition(error, started);
+      if (disposition === "stale") throw new Error("discovery-superseded");
+      if (disposition === "closed") {
+        return { candidates: [], has_more: false, next_cursor: null };
+      }
         if (error) throw toPairUpRpcError(error);
+        rememberDiscoveryCursor("discover_pair");
         const payload = data as {
           candidates?: unknown;
           has_more?: unknown;
@@ -620,6 +659,9 @@ export async function listPairUpCandidates(options?: {
       "high"
     );
 
+    if (result.error?.message === "discovery-superseded") {
+      throw result.error;
+    }
     if (result.error) throw toPairUpRpcError(result.error);
     const page = result.data ?? {
       candidates: [],

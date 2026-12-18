@@ -175,6 +175,8 @@ export interface NormalizedLoadResult<T> {
   consumedOffset: number; // Backend rows consumed (raw response length)
   count?: number; // Total from backend (for hasMore)
   countIsAuthoritative?: boolean;
+  discoveryStale?: boolean;
+  discoveryClosed?: boolean;
   __feedDiag?: OffsetAwareLoadResult<T>["__feedDiag"];
 }
 
@@ -194,6 +196,8 @@ export function normalizeLoadResult<T>(
         consumedOffset?: number;
         count?: number;
         countIsAuthoritative?: boolean;
+        discoveryStale?: boolean;
+        discoveryClosed?: boolean;
         __feedDiag?: OffsetAwareLoadResult<T>["__feedDiag"];
       }
 ): NormalizedLoadResult<T> {
@@ -220,6 +224,8 @@ export function normalizeLoadResult<T>(
         typeof result.countIsAuthoritative === "boolean"
           ? result.countIsAuthoritative
           : undefined,
+      discoveryStale: result.discoveryStale === true,
+      discoveryClosed: result.discoveryClosed === true,
       __feedDiag: result.__feedDiag,
     };
   }

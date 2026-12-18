@@ -15,6 +15,9 @@ import BottomDrawer from "../ui/BottomDrawer";
 import { glassPeoplePanelClass } from "../../lib/glassActionSheetStyles";
 import { CREATE_FLOW_WEEKDAYS } from "../../lib/createFlowScheduleConstants";
 import { formatScheduleSheetSummaryLine } from "../../lib/createFlowDateSummary";
+import { getComposerPlaceView } from "../../lib/contentLocation";
+import { scheduleAdjustmentNote, timeZoneClarification } from "../../lib/timeZones";
+import { HOME_EVENT_TIMEZONE } from "../../lib/homeFeedConstants";
 import {
   extractExplicitStartTime,
   stampStartTimeOnDates,
@@ -127,6 +130,26 @@ export default function CreateFinalizeScheduleSheet({
       }),
     [workingDates, workingDays, workingStartTime]
   );
+  const adjustmentNote = useMemo(() => {
+    const place = getComposerPlaceView().place;
+    const date = workingDates[0];
+    if (!place || !date || !workingStartTime) return null;
+    return scheduleAdjustmentNote(
+      {
+        year: date.getFullYear(),
+        month: date.getMonth() + 1,
+        day: date.getDate(),
+        hours: workingStartTime.hours,
+        minutes: workingStartTime.minutes,
+      },
+      place.timeZone
+    );
+  }, [workingDates, workingStartTime]);
+  const zoneNote = useMemo(() => {
+    const place = getComposerPlaceView().place;
+    if (!place) return null;
+    return timeZoneClarification(place.timeZone, HOME_EVENT_TIMEZONE);
+  }, [open, workingDates, workingStartTime]);
 
   const wheelBounds = useMemo(
     () => getCreateScheduleWheelTechnicalBounds(),
@@ -261,20 +284,29 @@ export default function CreateFinalizeScheduleSheet({
         <div className="flex shrink-0 items-start gap-2 px-3 py-2.5">
           <div className="min-w-0 flex-1">
             <div
+              data-create-schedule-summary={zoneNote ? "zoned" : "plain"}
               className={[
-                "max-w-full px-3 py-1.5 transition-[background-color,border-color,box-shadow] duration-300 ease-out motion-reduce:transition-none",
-                summaryMultiline
-                  ? "w-full rounded-2xl"
+                "max-w-full px-3 py-2 text-left transition-[background-color,border-color,box-shadow] duration-300 ease-out motion-reduce:transition-none",
+                zoneNote || summaryMultiline
+                  ? "w-full rounded-lg"
                   : "w-fit rounded-full",
                 summaryAck ? SUMMARY_ACK : SUMMARY_IDLE,
               ].join(" ")}
             >
               <p
                 ref={summaryTextRef}
-                className="line-clamp-2 text-[13px] font-medium leading-snug text-[var(--text)]/92 sm:text-[14px]"
+                className="line-clamp-2 text-left text-[13px] font-medium leading-snug text-[var(--text)]/92 sm:text-[14px]"
               >
                 {summary}
               </p>
+              {zoneNote ? (
+                <p className="mt-1 text-[12px] leading-snug text-[var(--text)]/70">{zoneNote}</p>
+              ) : null}
+              {adjustmentNote ? (
+                <p className="mt-1 text-[12px] leading-snug text-[var(--text)]/70">
+                  {adjustmentNote}
+                </p>
+              ) : null}
             </div>
           </div>
           {tab === "date" ? (

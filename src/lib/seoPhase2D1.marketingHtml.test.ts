@@ -16,9 +16,9 @@ import {
   SITE_SHARE_IMAGE_URL,
 } from "./siteSeo";
 import {
-  LANDING_ABOUT_BODY,
-  LANDING_FAQ,
   LANDING_H1,
+  LANDING_HOMEPAGE_FAQ,
+  getLandingHomepageSection,
 } from "./landingMarketingContent";
 
 const root = process.cwd();
@@ -38,7 +38,9 @@ describe("Phase 2D.1 native-safe marketing HTML", () => {
 
   it("1. generated marketing HTML contains meaningful copy without JS", () => {
     expect(body).toContain(LANDING_H1);
-    expect(body).toContain(LANDING_ABOUT_BODY);
+    const about = getLandingHomepageSection("about");
+    expect(about?.support).toBeTruthy();
+    expect(body).toContain(about!.support);
     expect(body).toContain("data-echotoo-prerender-marketing");
     expect(doc).toContain(LANDING_H1);
     expect(doc).toContain('id="root"');
@@ -51,13 +53,17 @@ describe("Phase 2D.1 native-safe marketing HTML", () => {
 
   it("3. Discover, Duo, Group Up, Open Plans and FAQs are represented", () => {
     expect(body).toContain("Discover");
-    expect(body).toContain("Duo / Pair Up");
+    expect(body).toContain("Duo");
     expect(body).toContain("Group Up");
     expect(body).toContain("Open Plans");
     expect(body).toContain("Events");
     expect(body).toContain("Posts");
     expect(body).toContain("Comments &amp; messaging");
-    for (const item of LANDING_FAQ) {
+    expect(body).toContain('id="discover"');
+    expect(body).toContain('id="people"');
+    expect(body).toContain('id="plans"');
+    expect(body).toContain("support@echotoo.com");
+    for (const item of LANDING_HOMEPAGE_FAQ) {
       expect(body).toContain(item.q);
     }
   });
@@ -134,7 +140,7 @@ describe("Phase 2D.1 native-safe marketing HTML", () => {
     expect(read("public/sitemap.xml")).toContain("https://www.echotoo.com/");
   });
 
-  it("10. Open Web App and website-intent routing remain unchanged", () => {
+  it("10. Open Web App and website-intent routing remain intact (3E marketing-first)", () => {
     expect(body).toContain('href="/app"');
     expect(body).toContain("Open Web App");
     const welcome = read("src/components/ui/WelcomeModal.tsx");
@@ -142,7 +148,10 @@ describe("Phase 2D.1 native-safe marketing HTML", () => {
     expect(welcome).toContain("showMobileWebWebsiteCta");
     const routing = read("src/lib/webAppRouting.ts");
     expect(routing).toContain("shouldMobileWebAutoEnterAppFromLanding");
+    expect(routing).toContain("return false");
     expect(routing).toContain('WEB_APP_HOME_PATH = "/app"');
+    const landing = read("src/pages/LandingPage.tsx");
+    expect(landing).not.toContain("navigate(");
     expect(MARKETING_HTML_FILENAME).toBe("landing.html");
   });
 });

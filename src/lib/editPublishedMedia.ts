@@ -279,19 +279,25 @@ export function readEditBootstrapMediaOrder(): unknown {
 export async function updateOwnedPostMediaOrder(options: {
   postId: string;
   mediaOrder: PublishedMediaOrderItem[] | null;
-}): Promise<{ ok: true } | { ok: false; error: string }> {
+}): Promise<{ ok: true; updatedAt?: string } | { ok: false; error: string }> {
   const postId = options.postId?.trim();
   if (!postId) return { ok: false, error: "Missing post id" };
 
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("posts")
     .update({ media_order: options.mediaOrder })
-    .eq("id", postId);
+    .eq("id", postId)
+    .select("updated_at")
+    .maybeSingle();
 
   if (error) {
     return { ok: false, error: error.message || "Could not update media order" };
   }
-  return { ok: true };
+  const updatedAt =
+    data && typeof data.updated_at === "string" && data.updated_at.trim()
+      ? data.updated_at.trim()
+      : undefined;
+  return updatedAt ? { ok: true, updatedAt } : { ok: true };
 }
 
 /** True when edit still holds a published remote video (not a new DraftVideo). */

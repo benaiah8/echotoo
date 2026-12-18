@@ -172,7 +172,7 @@ export async function runOpenPlanRequestSubmit<T>(input: {
 }): Promise<
   | { status: "skipped" }
   | { status: "ok"; result: T; note: string }
-  | { status: "error"; note: string }
+  | { status: "error"; note: string; error: unknown }
 > {
   if (input.flight.current) return { status: "skipped" };
   input.flight.current = true;
@@ -184,8 +184,8 @@ export async function runOpenPlanRequestSubmit<T>(input: {
       note,
     });
     return { status: "ok", result, note };
-  } catch {
-    return { status: "error", note: input.draft };
+  } catch (error) {
+    return { status: "error", note: input.draft, error };
   } finally {
     input.flight.current = false;
   }

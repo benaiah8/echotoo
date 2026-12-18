@@ -68,6 +68,12 @@ import {
   removeDmInboxConversation,
   setDmInboxCache,
 } from "../../lib/dmInboxCache";
+import {
+  applyMessagingIdentityLivePatch,
+  patchMessagingInboxDirectRow,
+  patchMessagingInboxMemberPreview,
+} from "../../lib/messagingIdentityLivePatch";
+import { onProfileAuthorDisplayUpdated } from "../../lib/profileAuthorSync";
 import { hydrateFromInboxRows, clearConversationUnread } from "../../lib/messagesUnreadStore";
 import {
   applyOpenPlanSeenForViewer,
@@ -368,6 +374,8 @@ function MessagesInboxPage() {
   activitiesOpenRef.current = activitiesOpen;
   const viewerUserIdRef = useRef<string | null>(null);
   viewerUserIdRef.current = viewerUserId;
+  /** Arch-5A.1C: invalidate identity handlers on viewer change / unmount. */
+  const identityPatchGenerationRef = useRef(0);
   const inboxTabRef = useRef(inboxTab);
   inboxTabRef.current = inboxTab;
   const isMessagesVisibleRef = useRef(isMessagesVisible);
@@ -382,6 +390,51 @@ function MessagesInboxPage() {
   useEffect(() => {
     rowsRef.current = rows;
   }, [rows]);
+
+  // Arch-5A.1C Stage L — local profile:updated → inbox participant faces.
+  useEffect(() => {
+    const viewer = viewerUserId;
+    if (!viewer) return;
+    const generation = ++identityPatchGenerationRef.current;
+    const unsub = onProfileAuthorDisplayUpdated((payload) => {
+      if (identityPatchGenerationRef.current !== generation) return;
+      if (viewerUserIdRef.current !== viewer) return;
+
+      applyMessagingIdentityLivePatch(viewer, payload);
+
+      setRows((prev) => {
+        let changed = false;
+        const next = prev.map((row) => {
+          let patched = patchMessagingInboxDirectRow(row, payload);
+          if (
+            patched.kind === "group" &&
+            Array.isArray(patched.member_preview) &&
+            patched.member_preview.length > 0
+          ) {
+            let previewChanged = false;
+            const preview = patched.member_preview.map((p) => {
+              const nextPreview = patchMessagingInboxMemberPreview(p, payload);
+              if (nextPreview !== p) previewChanged = true;
+              return nextPreview;
+            });
+            if (previewChanged) {
+              patched =
+                patched === row
+                  ? { ...row, member_preview: preview }
+                  : { ...patched, member_preview: preview };
+            }
+          }
+          if (patched !== row) changed = true;
+          return patched;
+        });
+        return changed ? next : prev;
+      });
+    });
+    return () => {
+      identityPatchGenerationRef.current += 1;
+      unsub();
+    };
+  }, [viewerUserId]);
 
   const knownIds = useMemo(
     () => new Set(rows.map((r) => r.conversation_id)),

@@ -25,6 +25,12 @@ const IMMEDIATE_PATCH_KEYS: ReadonlyArray<keyof PostPatch> = [
   "has_images",
   "image_count",
   "social_discovery_boosted_at",
+  "updated_at",
+  "media_order",
+  "discovery_place_id",
+  "discovery_country_code",
+  "discovery_label",
+  "discovery_timezone",
 ];
 
 const ENGAGEMENT_PATCH_KEYS: ReadonlyArray<keyof PostPatch> = [

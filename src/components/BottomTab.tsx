@@ -32,11 +32,15 @@ import {
 } from "../lib/peopleTabSuccessPulseStore";
 import Avatar from "./ui/Avatar";
 import {
-  getCachedAvatar,
-  setCachedAvatar,
-  preloadAvatar,
-} from "../lib/avatarCache";
-import { avatarDisplayUrl } from "../lib/avatarDisplayUrl";
+  avatarDisplayUrl,
+  isLoadableUploadedAvatar,
+  resolvePrimaryProfileFaceUrl,
+} from "../lib/avatarDisplayUrl";
+import {
+  clearLegacyViewerPresentationKeys,
+  publishVerifiedViewerFace,
+  readViewerScopedCachedAvatar,
+} from "../lib/viewerAvatarPresentation";
 import { supabase } from "../lib/supabaseClient";
 import { getSessionGeneration, sessionStillOwns } from "../lib/sessionOwnership";
 import { dbg } from "../lib/authDebug";
@@ -350,32 +354,95 @@ function BottomTab() {
   // Redux auth today = { id: string; email: string|null } | null
   const authUser = useSelector((s: any) => s.auth?.user || null);
 
-  // Bottom tab avatar + initial (display_name)
-  // Try to get from avatarCache first, then fallback to localStorage
-  const getInitialAvatarUrl = () => {
-    // Try to get user_id from auth to check cache
-    const cachedUserId = authUser?.id;
-    if (cachedUserId) {
-      const cached = getCachedAvatar(cachedUserId);
-      if (cached) return cached;
-    }
-    // Fallback to localStorage
-    return localStorage.getItem("my_avatar_url") || null;
-  };
-  const [avatarUrl, setAvatarUrl] = useState<string | null>(
-    getInitialAvatarUrl()
+  // Bottom tab avatar + display_name — user-scoped cache only (never unscoped my_avatar_url).
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(() =>
+    readViewerScopedCachedAvatar(authUser?.id ?? null),
   );
   const [echoPreset, setEchoPreset] = useState<string | null>(null);
-  const [displayName, setDisplayName] = useState<string | null>(
-    localStorage.getItem("my_display_name") || null
+  const [displayName, setDisplayName] = useState<string | null>(null);
+  const viewerFaceGenerationRef = useRef(getSessionGeneration());
+  const prevAuthedIdForAvatarRef = useRef<string | null | undefined>(undefined);
+
+  /** Apply primary face from profile fields already in hand (no extra fetch). */
+  const applyViewerFaceFromProfile = useCallback(
+    (
+      profile: {
+        user_id?: string | null;
+        avatar_url?: string | null;
+        profile_photos?: string[] | null;
+        echo_preset?: string | null;
+        display_name?: string | null;
+      },
+      options?: { capturedGeneration?: number; expectedUserId?: string | null },
+    ) => {
+      const expectedUserId = options?.expectedUserId ?? authedId;
+      if (!expectedUserId) return;
+      if (
+        options?.capturedGeneration != null &&
+        !sessionStillOwns(options.capturedGeneration)
+      ) {
+        return;
+      }
+      if (profile.user_id && profile.user_id !== expectedUserId) return;
+
+      const face = resolvePrimaryProfileFaceUrl({
+        avatar_url: profile.avatar_url,
+        profile_photos: profile.profile_photos,
+        echo_preset: profile.echo_preset,
+      });
+      const uploadFace =
+        face && isLoadableUploadedAvatar(face) ? face : null;
+      const name = profile.display_name ?? null;
+      const echo = profile.echo_preset ?? null;
+
+      setAvatarUrl(uploadFace);
+      setEchoPreset(echo);
+      setDisplayName(name);
+
+      publishVerifiedViewerFace({
+        userId: expectedUserId,
+        face: uploadFace,
+        echoOrPresetFace: uploadFace ? null : face ?? null,
+        displayName: name,
+      });
+    },
+    [authedId],
   );
+
+  // Invalidate prior-account presentation before paint on genuine account change.
+  useLayoutEffect(() => {
+    const prev = prevAuthedIdForAvatarRef.current;
+    const next = authedId ?? null;
+    prevAuthedIdForAvatarRef.current = next;
+    viewerFaceGenerationRef.current = getSessionGeneration();
+
+    if (prev === undefined) {
+      // Mount: scoped cache only (initial useState already did the same).
+      if (next) {
+        setAvatarUrl(readViewerScopedCachedAvatar(next));
+      } else {
+        setAvatarUrl(null);
+        setEchoPreset(null);
+        setDisplayName(null);
+      }
+      return;
+    }
+
+    if (prev === next) return;
+
+    clearLegacyViewerPresentationKeys();
+    setEchoPreset(null);
+    setDisplayName(null);
+    if (!next) {
+      setAvatarUrl(null);
+      return;
+    }
+    setAvatarUrl(readViewerScopedCachedAvatar(next));
+  }, [authedId]);
 
   // Helper to determine if user should see Avatar (immediate + accurate check)
   // [AVATAR FIX] Check authedId first to ensure avatar hides immediately on logout
-  // Why: When user logs out, authedId becomes null, but localStorage might still have my_user_id
-  // Checking authedId first ensures avatar disappears immediately on logout
-  const shouldShowAvatar =
-    !!authedId && (localStorage.getItem("my_user_id") || authedId);
+  const shouldShowAvatar = !!authedId;
 
   const [hidden, setHidden] = useState(false);
   const [hideHomeSearchNav, setHideHomeSearchNav] = useState(
@@ -509,118 +576,82 @@ function BottomTab() {
 
   useEffect(() => {
     let on = true;
+    const expectedUserId = authedId;
+    const capturedGeneration = getSessionGeneration();
+    viewerFaceGenerationRef.current = capturedGeneration;
+
     (async () => {
-      // Only clear if truly logged out (not just during initial async load)
-      // This prevents flicker when authedId is temporarily null during initial load
-      if (!authedId && !localStorage.getItem("my_user_id")) {
-        setAvatarUrl(null);
-        setEchoPreset(null);
-        setDisplayName(null);
-        localStorage.removeItem("my_avatar_url");
-        localStorage.removeItem("my_display_name");
-        return;
-      }
+      if (!expectedUserId) return;
 
-      // Guard: Don't query if authedId is null (prevents 400 errors with user_id=eq.null)
-      if (!authedId) {
-        return; // Use cached values if available, but don't make invalid query
-      }
-
-      // [PHASE 2.3 - OPTIMIZATION] Use getProfileByUserId() for caching and deduplication
-      // Why: Centralizes profile fetching, reduces duplicate profiles?select=id requests
-      // getProfileByUserId() already returns avatar_url and display_name
       const { getProfileByUserId } = await import("../api/services/follows");
       let profile;
       try {
-        profile = await getProfileByUserId(authedId);
+        profile = await getProfileByUserId(expectedUserId);
       } catch {
         return;
       }
 
-      if (!on) return;
-
-      const url = profile?.avatar_url ?? null;
-      const name = profile?.display_name ?? null;
-
-      setAvatarUrl(url);
-      setEchoPreset(profile?.echo_preset ?? null);
-      setDisplayName(name);
-
-      // Cache avatar using avatarCache (for reuse everywhere)
-      if (url && authedId) {
-        setCachedAvatar(authedId, url);
-        preloadAvatar(url);
-        localStorage.setItem("my_avatar_url", url); // Keep for backward compatibility
-      } else {
-        localStorage.removeItem("my_avatar_url");
-      }
-      if (name) {
-        localStorage.setItem("my_display_name", name);
-      } else {
-        localStorage.removeItem("my_display_name");
-      }
-
-      // Cache user_id for FollowButton and other components
-      if (authedId) {
-        localStorage.setItem("my_user_id", authedId);
-      } else {
-        localStorage.removeItem("my_user_id");
-      }
+      if (!on || !profile) return;
+      applyViewerFaceFromProfile(profile, {
+        capturedGeneration,
+        expectedUserId,
+      });
     })();
 
     return () => {
       on = false;
     };
-  }, [authedId]);
+  }, [authedId, applyViewerFaceFromProfile]);
 
-  // React to profile edits (avatar/display_name) without a hard reload
+  // React to profile edits: prefer event detail (no extra fetch); else cache reload.
   useEffect(() => {
-    const reload = async () => {
-      if (!authedId) return;
-
-      // [PHASE 2.3 - OPTIMIZATION] Use getProfileByUserId() for caching and deduplication
-      // Why: Centralizes profile fetching, reduces duplicate profiles?select=id requests
+    const reload = async (capturedGeneration: number, expectedUserId: string) => {
       const { getProfileByUserId } = await import("../api/services/follows");
       let profile;
       try {
-        profile = await getProfileByUserId(authedId);
+        profile = await getProfileByUserId(expectedUserId);
       } catch {
         return;
       }
 
       if (!profile) return;
-      const url = profile.avatar_url ?? null;
-      const name = profile.display_name ?? null;
-
-      setAvatarUrl(url);
-      setEchoPreset(profile.echo_preset ?? null);
-      setDisplayName(name);
-
-      try {
-        // Cache avatar using avatarCache (for reuse everywhere)
-        if (url && authedId) {
-          setCachedAvatar(authedId, url);
-          preloadAvatar(url);
-          localStorage.setItem("my_avatar_url", url); // Keep for backward compatibility
-        } else {
-          localStorage.removeItem("my_avatar_url");
-        }
-        if (name) localStorage.setItem("my_display_name", name);
-        else localStorage.removeItem("my_display_name");
-
-        // Cache user_id for FollowButton and other components
-        if (authedId) {
-          localStorage.setItem("my_user_id", authedId);
-        } else {
-          localStorage.removeItem("my_user_id");
-        }
-      } catch {}
+      applyViewerFaceFromProfile(profile, {
+        capturedGeneration,
+        expectedUserId,
+      });
     };
 
-    const onUpdated = () => reload();
+    const onUpdated = (event: Event) => {
+      if (!authedId) return;
+      const capturedGeneration = getSessionGeneration();
+      const expectedUserId = authedId;
+      const detail = (event as CustomEvent<{
+        id?: string;
+        user_id?: string;
+        profile?: {
+          user_id?: string;
+          avatar_url?: string | null;
+          profile_photos?: string[] | null;
+          echo_preset?: string | null;
+          display_name?: string | null;
+        };
+      }>).detail;
+      const profile = detail?.profile;
+      const ownerId = detail?.user_id ?? profile?.user_id;
+      if (profile && ownerId && ownerId === expectedUserId) {
+        applyViewerFaceFromProfile(profile, {
+          capturedGeneration,
+          expectedUserId,
+        });
+        return;
+      }
+      // Unscoped/foreign events: reload only for the current viewer generation.
+      if (ownerId && ownerId !== expectedUserId) return;
+      void reload(capturedGeneration, expectedUserId);
+    };
     window.addEventListener("profile:updated", onUpdated);
     return () => window.removeEventListener("profile:updated", onUpdated);
-  }, [authedId]);
+  }, [authedId, applyViewerFaceFromProfile]);
 
   useEffect(() => {
     const onChrome = (e: Event) => {
@@ -1023,7 +1054,6 @@ function BottomTab() {
           const onHome = isAppHomePath(p) || p === Paths.games;
           if (onHome) {
             scrollRetainedPaneToTop("home");
-            window.scrollTo({ top: 0, behavior: "smooth" });
             window.dispatchEvent(
               new CustomEvent(HOME_TAB_REFRESH_EVENT, {
                 detail: { source: "home-tab" as const },
@@ -1115,6 +1145,7 @@ function BottomTab() {
           name={displayName || " "}
           size={34}
           userId={authedId || null}
+          persistUrlToCache={false}
         />
       ) : (
         <PiUserCircleFill />

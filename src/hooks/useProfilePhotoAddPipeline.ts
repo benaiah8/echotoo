@@ -10,6 +10,7 @@ import {
   PROFILE_PHOTO_IMAGE_POLICY,
 } from "../lib/prepareImageForUpload";
 import { normalizeHeicOrHeifToBoundedJpeg } from "../lib/postImagePipeline";
+import { listQualifyingUploadedProfilePhotos } from "../lib/avatarDisplayUrl";
 import {
   PROFILE_PHOTOS_MAX,
   uniqueOrderedProfilePhotos,
@@ -222,8 +223,14 @@ export function useProfilePhotoAddPipeline({
         const next = uniqueOrderedProfilePhotos([...current, ...uploadedPaths]);
 
         try {
-          const row = await updateProfilePhotosInDb(profileId, next);
-          const publishedPhotos = uniqueOrderedProfilePhotos(row.profile_photos);
+          const row = await updateProfilePhotosInDb(
+            profileId,
+            next,
+            authUserId,
+          );
+          const publishedPhotos = listQualifyingUploadedProfilePhotos(
+            row.profile_photos,
+          );
           if (mountedRef.current) {
             onIdentityPublishedRef.current?.(row);
             onPhotosChangedRef.current?.(publishedPhotos);

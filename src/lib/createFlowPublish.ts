@@ -13,6 +13,17 @@ import {
   ownerRepublishPost,
 } from "../api/services/ownerPosts";
 import { assertLocalCreateDraftOwnedBy, getDraftPublishPostIdForPublish } from "./drafts";
+import {
+  applyPublishingSchedule,
+  GEOGRAPHIC_ASSIGNMENT_UNSAVED_MESSAGE,
+  geographicAssignmentDroppedOnOrdinaryPublish,
+  geographicDevPublishBlocked,
+  geographicEditWouldDropAssignment,
+  geographicPublishWritesEnabled,
+  getPendingContentPlace,
+  planEditedGeographicSave,
+  publishPreparedContent,
+} from "./contentLocation";
 import { invalidatePostDetailCache } from "../api/queries/getPostById";
 import { dataCache } from "./dataCache";
 import { recordSignal } from "./feedPersonalization";
@@ -31,6 +42,7 @@ import {
 import { clearPersistedProfilePosts } from "./profilePostListCache";
 import { assertCreateFlowDraftTextAllowed } from "./ugcTextPolicy";
 import { emitPostChanged, type PostPatch } from "./postEvents";
+import { serverPostAcknowledgement } from "./contentFreshness";
 import {
   resolveAdminRepublishTypeGate,
   withOwnerRepublishTypeKey,
@@ -186,7 +198,7 @@ function buildOwnerCreatePayload(
     caption: input.caption,
     visibility: input.visibility === "friends" ? "friends" : "public",
     tags,
-    selected_dates: input.selectedDatesIso,
+        selected_dates: applyPublishingSchedule(input.selectedDatesIso),
     rsvp_capacity: input.rsvpCapacity,
     is_recurring: input.isRecurring ?? null,
     recurrence_days: input.recurrenceDays,
@@ -206,7 +218,7 @@ function buildAdminRepublishPayload(
     caption: input.caption,
     visibility: input.visibility === "friends" ? "friends" : "public",
     tags,
-    selected_dates: input.selectedDatesIso,
+        selected_dates: applyPublishingSchedule(input.selectedDatesIso),
     rsvp_capacity: input.rsvpCapacity,
     is_recurring: input.isRecurring ?? null,
     recurrence_days: input.recurrenceDays,
@@ -294,7 +306,9 @@ function buildAdminEditVisiblePatch(
     caption: input.caption,
     tags: tags.length ? tags : null,
     visibility: dbVisibility,
-    selected_dates: input.selectedDatesIso.length ? input.selectedDatesIso : null,
+    selected_dates: applyPublishingSchedule(input.selectedDatesIso).length
+      ? applyPublishingSchedule(input.selectedDatesIso)
+      : null,
     rsvp_capacity: input.rsvpCapacity,
     is_recurring: input.isRecurring ?? null,
     recurrence_days: input.recurrenceDays.length ? input.recurrenceDays : null,
@@ -459,6 +473,8 @@ export async function executeCreateFlowPublish(
   let post: ExecuteCreateFlowPublishResult["post"];
   /** New publish only: true = first creation, false = idempotent replay. */
   let publishCreated: boolean | undefined;
+  let preparedPublish = false;
+  let editedPlaceHandled = false;
 
   if (input.isEditMode && input.editPostId && input.isAdminEdit) {
     const { nextType, confirmedSwitch } = resolveAdminRepublishTypeGate({
@@ -474,6 +490,26 @@ export async function executeCreateFlowPublish(
     // Confirmed switch: payload.type must be the validated target only.
     if (confirmedSwitch) {
       payload.type = nextType;
+    }
+
+    if (geographicEditWouldDropAssignment(input.selectedDatesIso)) {
+      throw new Error(GEOGRAPHIC_ASSIGNMENT_UNSAVED_MESSAGE);
+    }
+    const geographicEdit = planEditedGeographicSave(input.selectedDatesIso);
+    if (geographicEdit.omitSchedule) delete payload.selected_dates;
+    let placeAssignment: {
+      discovery_place_id?: number | null;
+      discovery_country_code?: string | null;
+      discovery_label?: string | null;
+      discovery_timezone?: string | null;
+    } | null = null;
+    if (geographicEdit.attachPlace) {
+      const { attachContentPlaceIfEnabled } = await import("./contentLocation");
+      const placed = await attachContentPlaceIfEnabled(
+        input.editPostId,
+        input.selectedDatesIso
+      );
+      if (placed.sent && placed.assignment) placeAssignment = placed.assignment;
     }
 
     const result = await adminRepublishPost(input.editPostId, payload);
@@ -500,10 +536,19 @@ export async function executeCreateFlowPublish(
       invalidateGroupUpSourceList(result.postId);
     }
 
-    const visiblePatch = buildAdminEditVisiblePatch(
-      input,
-      activitiesToPersist
-    );
+    const visiblePatch: PostPatch = {
+      ...buildAdminEditVisiblePatch(input, activitiesToPersist),
+      ...(placeAssignment ?? {}),
+      ...(result.updatedAt ? { updated_at: result.updatedAt } : {}),
+    };
+    if (
+      result.updatedAt &&
+      payload &&
+      typeof payload === "object" &&
+      Object.prototype.hasOwnProperty.call(payload, "media_order")
+    ) {
+      visiblePatch.media_order = (payload as { media_order?: unknown }).media_order;
+    }
     emitPostChanged(result.postId, visiblePatch);
     enqueuePendingPostPatch(result.postId, visiblePatch);
 
@@ -524,6 +569,26 @@ export async function executeCreateFlowPublish(
       input,
       mapActivitiesForAdminRepublish(activitiesToPersist)
     );
+    if (geographicEditWouldDropAssignment(input.selectedDatesIso)) {
+      throw new Error(GEOGRAPHIC_ASSIGNMENT_UNSAVED_MESSAGE);
+    }
+    const geographicEdit = planEditedGeographicSave(input.selectedDatesIso);
+    if (geographicEdit.omitSchedule) delete payload.selected_dates;
+    let placeAssignment: {
+      discovery_place_id?: number | null;
+      discovery_country_code?: string | null;
+      discovery_label?: string | null;
+      discovery_timezone?: string | null;
+    } | null = null;
+    if (geographicEdit.attachPlace) {
+      const { attachContentPlaceIfEnabled } = await import("./contentLocation");
+      const placed = await attachContentPlaceIfEnabled(
+        input.editPostId,
+        input.selectedDatesIso
+      );
+      if (placed.sent && placed.assignment) placeAssignment = placed.assignment;
+    }
+    editedPlaceHandled = true;
     const { post: rpcPost, updated } = await ownerRepublishPost(
       input.editPostId,
       payload
@@ -533,6 +598,10 @@ export async function executeCreateFlowPublish(
     }
     post = rpcPost as ExecuteCreateFlowPublishResult["post"];
 
+    let legacyMediaAck: {
+      updatedAt: string;
+      mediaOrder: PublishedMediaOrderItem[];
+    } | null = null;
     // Atomic media_order via owner_republish_post when commitOwnerMediaInRepublish.
     // Legacy admin / older owner path: post-hoc RLS update.
     if (
@@ -556,9 +625,28 @@ export async function executeCreateFlowPublish(
             "[createFlowPublish] media_order update after edit failed",
             orderResult.error,
           );
+        } else if (orderResult.updatedAt) {
+          legacyMediaAck = {
+            updatedAt: orderResult.updatedAt,
+            mediaOrder: publishedOrder,
+          };
         }
       }
     }
+
+    const visiblePatch: PostPatch = {
+      ...buildAdminEditVisiblePatch(input, activitiesToPersist),
+      ...(placeAssignment ?? {}),
+      ...serverPostAcknowledgement(post),
+      ...(legacyMediaAck
+        ? {
+            updated_at: legacyMediaAck.updatedAt,
+            media_order: legacyMediaAck.mediaOrder,
+          }
+        : {}),
+    };
+    emitPostChanged(post.id, visiblePatch);
+    enqueuePendingPostPatch(post.id, visiblePatch);
 
     const convertedType = input.confirmedOwnerTypeConversion;
     const originalType = input.originalPostType;
@@ -603,7 +691,32 @@ export async function executeCreateFlowPublish(
 
     assertLocalCreateDraftOwnedBy(session.user.id);
 
-    if (input.atomicPublish) {
+    if (geographicDevPublishBlocked()) {
+      throw new Error(
+        "Publishing isn't available right now, so nothing was posted."
+      );
+    }
+    if (geographicAssignmentDroppedOnOrdinaryPublish()) {
+      throw new Error(GEOGRAPHIC_ASSIGNMENT_UNSAVED_MESSAGE);
+    }
+
+    if (geographicPublishWritesEnabled()) {
+      const place = getPendingContentPlace();
+      if (!place) throw new Error("Choose a city before publishing");
+      const payload = buildOwnerCreatePayload(
+        input,
+        mapActivitiesForOwnerCreate(activitiesToPersist)
+      );
+      const prepared = await publishPreparedContent({
+        postId: getDraftPublishPostIdForPublish(),
+        payload,
+        place,
+        selectedDatesIso: input.selectedDatesIso,
+      });
+      post = prepared.post as ExecuteCreateFlowPublishResult["post"];
+      publishCreated = prepared.created;
+      preparedPublish = true;
+    } else if (input.atomicPublish) {
       const publishPostId = getDraftPublishPostIdForPublish();
       const payload = buildOwnerCreatePayload(
         input,
@@ -622,8 +735,8 @@ export async function executeCreateFlowPublish(
         visibility: dbVisibility as "public" | "friends" | "private",
         ...ANONYMOUS_GUARD,
         rsvp_capacity: input.rsvpCapacity,
-        selected_dates: input.selectedDatesIso.length
-          ? input.selectedDatesIso
+        selected_dates: applyPublishingSchedule(input.selectedDatesIso).length
+          ? applyPublishingSchedule(input.selectedDatesIso)
           : null,
         is_recurring: input.isRecurring ?? null,
         recurrence_days: input.recurrenceDays.length
@@ -815,11 +928,26 @@ export async function executeCreateFlowPublish(
           ? row.rating_enabled
           : ratingEnabled,
       visibility: row.visibility ?? null,
+      ...(() => {
+        const place = getPendingContentPlace();
+        if (!place) return {};
+        return {
+          discovery_place_id: place.geonameId,
+          discovery_country_code: place.countryCode,
+          discovery_label: place.name,
+          discovery_timezone: place.timeZone,
+        };
+      })(),
       activities: prependActivities,
       markerAt,
       media_order: seed?.mediaOrder ?? undefined,
       post_media: seed?.postMedia ?? undefined,
     });
+  }
+
+  if (post?.id && !preparedPublish && !editedPlaceHandled) {
+    const { attachContentPlaceIfEnabled } = await import("./contentLocation");
+    await attachContentPlaceIfEnabled(post.id, input.selectedDatesIso);
   }
 
   return {

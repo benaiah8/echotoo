@@ -81,8 +81,9 @@ describe("PASS PV3.5 — shared sound preference", () => {
   it("H/I/J/K: tryPlayIfWanted prefers sound, muted retry once, no preference poison", () => {
     const player = read("src/components/detail/PublishedVideoPlayer.tsx");
     expect(player).toContain("isAutoplaySoundBlockedError");
-    expect(player).toContain("NotAllowedError");
-    expect(player).toContain("video.muted = preferredMuted");
+    expect(player).toContain("audibleAutoplayBlockedRef");
+    expect(player).toContain("resolvePublishedVideoAutoplayMutePlan");
+    expect(player).toContain("video.muted = initialMuted");
     expect(player).toContain("video.muted = true");
     expect(player).toContain("Do not retry autoplay in a loop");
     // Muted retry must not call preference setter.
@@ -91,6 +92,7 @@ describe("PASS PV3.5 — shared sound preference", () => {
       player.indexOf("const ensureHlsLoaded"),
     );
     expect(tryBlock).not.toContain("setPublishedVideoSoundPreferenceMuted");
+    expect(tryBlock).not.toContain("video.muted = preferredMuted");
     expect(tryBlock).toContain("await video.play()");
     expect((tryBlock.match(/await video\.play\(\)/g) || []).length).toBeGreaterThanOrEqual(
       2,

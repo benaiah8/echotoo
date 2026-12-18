@@ -23,6 +23,9 @@ import {
 } from "../../lib/homeFeedCycle";
 import { getHomeFilterEndCopy, getHomeSearchPostsEmptyHeading } from "../../lib/homeFilterEndCopy";
 import HomeFilterEndState from "../../components/home/HomeFilterEndState";
+import { DiscoveryBrowseEmpty } from "../../components/discovery/DiscoveryBrowseEmpty";
+import { discoveryLocationUiVisible } from "../../lib/discoveryLocationSelector";
+import { discoveryRequestScope } from "../../lib/discoveryRequest";
 import HomeSearchPostsEmptyReporter from "../../components/home/HomeSearchPostsEmptyReporter";
 import {
   getMatchedOccurrenceDayKey,
@@ -142,6 +145,10 @@ interface Props {
   searchQuery?: string;
   /** Settled zero-results signal for Search users ripple — search feed only. */
   onSearchPostsEmptyActiveChange?: (active: boolean) => void;
+  /** Retained Home pane. The feed root itself is not the scroller. */
+  scrollRootRef?: React.RefObject<HTMLElement | null>;
+  /** Bumps after the pane is committed so the feed can bind to it. */
+  scrollRootToken?: number;
 }
 
 const INJECT_EVERY = 8;
@@ -198,6 +205,8 @@ export default function HomePostsSection({
   onBackToFeed,
   searchQuery = "",
   onSearchPostsEmptyActiveChange,
+  scrollRootRef,
+  scrollRootToken = 0,
 }: Props) {
   // Phase A.1: register Home host while visible; unregister releases ownership.
   useReleasePublishedListVideoOnHostHide(
@@ -404,7 +413,7 @@ export default function HomePostsSection({
         feedOptions?.currentUserId || "guest"
       }-${feedOptions?.friendsFilter ? "friends" : ""}-${
         feedOptions?.interestKey || ""
-      }`,
+      }${discoveryRequestScope()}`,
     [
       viewMode,
       selectedTags,
@@ -417,6 +426,7 @@ export default function HomePostsSection({
       feedOptions?.currentUserId,
       feedOptions?.friendsFilter,
       feedOptions?.interestKey,
+      discoveryRequestScope(),
     ],
   );
 
@@ -475,7 +485,7 @@ export default function HomePostsSection({
             onTertiary={onBackToFeed}
           />
         )
-      : searchQueryActive
+        : searchQueryActive
         ? wrapSearchEmpty(
             <div className="w-full py-8 text-center">
               <p className="text-sm text-[var(--text)]/70">
@@ -483,7 +493,9 @@ export default function HomePostsSection({
               </p>
             </div>
           )
-        : undefined;
+        : discoveryLocationUiVisible()
+          ? <DiscoveryBrowseEmpty />
+          : undefined;
 
   const filterExhaustedSurface =
     filterExhaustedCopy && onHomeFilterAction && onBackToFeed ? (
@@ -660,6 +672,8 @@ export default function HomePostsSection({
             enableVirtualScrolling={false} // Disable for now, can enable later
             bufferSize="adaptive"
             enableLazyLoading={true}
+            scrollRootRef={scrollRootRef}
+            scrollRootToken={scrollRootToken}
             enableScrollStopDetection={true}
             loading={loading}
             loadingComponent={<PostSkeleton />}

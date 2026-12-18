@@ -7,6 +7,7 @@
  * Organic Profile rail stays on its own connect_profile path (not used here).
  */
 import toast from "react-hot-toast";
+import { getProfileByUserId } from "../../api/services/follows";
 import { connectDiscoverPairUp } from "../../api/services/pairUp";
 import type { PairUpCandidate, PairUpExpressResult } from "./types";
 import {
@@ -21,13 +22,12 @@ import {
   clearDiscoverHeartOpportunity,
   confirmDiscoverHeart,
 } from "./discoverHeartState";
-import { isPeoplePhotoPromptBypassed } from "../peoplePhotoPromptSession";
-import { resolvePhotoPromptOffer } from "../peoplePhotoPromptPolicy";
 import {
-  PAIR_UP_CONNECT_PHOTO_PROMPT_DESCRIPTION,
-  PAIR_UP_CONNECT_PHOTO_PROMPT_TITLE,
-} from "../pairUpPhotoPromptCopy";
-import { openPairUpPhotoPrompt } from "../pairUpPhotoPromptStore";
+  openRequiredPhotoParticipationPrompt,
+  resolveRequiredPhotoParticipation,
+} from "../peoplePhotoPromptPolicy";
+import { REQUIRED_PHOTO_ELIGIBILITY_UNKNOWN_TOAST } from "../pairUpPhotoPromptCopy";
+import { getCachedViewerProfileForPhotoPrompt } from "../resolveViewerProfileForPhotoPrompt";
 import { peopleUiCopy } from "../../pages/people/peopleUiCopy";
 
 export type MinePairUpConnectScope = "my_plans" | "discover";
@@ -78,9 +78,28 @@ export type MinePairUpConnectStatus =
   | "aborted"
   | "ignored";
 
+function openRequiredPhotoRecovery(
+  userId: string,
+  intentKey: string,
+  onDismiss?: () => void,
+): boolean {
+  const profile = getCachedViewerProfileForPhotoPrompt(userId);
+  if (!profile) {
+    void getProfileByUserId(userId).catch(() => {});
+    return false;
+  }
+  return openRequiredPhotoParticipationPrompt({
+    intentKey,
+    profile,
+    recovery: true,
+    onDismiss,
+  });
+}
+
 /**
- * Starts Connect for a captured target. Photo-gate may defer the mutation;
- * flight stays held until Continue completes or dismiss releases.
+ * Starts Connect for a captured target. Required photo gate may defer the
+ * mutation; flight stays held until dismiss releases. Upload never auto-runs
+ * the mutation — user must tap Connect / Heart again.
  */
 export async function runMinePairUpConnect(
   request: MinePairUpConnectRequest
@@ -115,6 +134,8 @@ export async function runMinePairUpConnect(
     }
     host.endFlight();
   };
+
+  const intentKey = `connect:${target.opportunity_id}:${scope}`;
 
   const runMutation = async (): Promise<MinePairUpConnectStatus> => {
     const rpc: PeopleConnectRpcName =
@@ -163,6 +184,10 @@ export async function runMinePairUpConnect(
         scope,
       });
       const toastKind = peopleConnectUserToastKind(err);
+      if (toastKind === "photo_required") {
+        openRequiredPhotoRecovery(userId, intentKey);
+        return "failed";
+      }
       toast.error(
         toastKind === "stale"
           ? peopleUiCopy.deckConnectUnavailable
@@ -182,25 +207,21 @@ export async function runMinePairUpConnect(
 
   if (!trackHeart) host.beginFlight();
 
-  if (isPeoplePhotoPromptBypassed()) {
+  const decision = resolveRequiredPhotoParticipation(userId);
+  if (decision.status === "allow") {
     return runMutation();
   }
 
-  const profile = resolvePhotoPromptOffer(userId, "people_connect", false);
-  if (!profile) {
-    return runMutation();
+  if (decision.status === "unknown") {
+    void getProfileByUserId(userId).catch(() => {});
+    toast.error(REQUIRED_PHOTO_ELIGIBILITY_UNKNOWN_TOAST);
+    releaseFlight();
+    return "aborted";
   }
 
-  const opened = openPairUpPhotoPrompt({
-    intentKey: `connect:${target.opportunity_id}:${scope}`,
-    profileId: profile.profileId,
-    userId: profile.userId,
-    photos: profile.photos,
-    title: PAIR_UP_CONNECT_PHOTO_PROMPT_TITLE,
-    description: PAIR_UP_CONNECT_PHOTO_PROMPT_DESCRIPTION,
-    onContinue: () => {
-      void runMutation();
-    },
+  const opened = openRequiredPhotoParticipationPrompt({
+    intentKey,
+    profile: decision.profile,
     onDismiss: () => {
       releaseFlight();
     },

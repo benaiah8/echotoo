@@ -916,7 +916,17 @@ async function fetchProfileByUserIdFromNetwork(
         "[getProfileByUserId] dedupe hit (in-flight/cooldown)",
         userId,
       );
-    return existingDedupe.promise;
+    // Account cleanup may have cleared localStorage while the promise still
+    // holds a full profile — rehydrate so eligibility is not left unknown
+    // and thin primes cannot invent confirmed zero-photo.
+    return existingDedupe.promise.then((data) => {
+      if (!data) return data;
+      const hit = inspectCachedProfileByUserId(userId);
+      if (!hit?.profilePhotosKnown) {
+        setCachedProfile(data);
+      }
+      return data;
+    });
   }
   if (existingDedupe) {
     profileByUserIdDedupe.delete(userId);
@@ -1043,7 +1053,13 @@ function scheduleProfileRevalidateByUserId(userId: string): void {
       try {
         window.dispatchEvent(
           new CustomEvent("profile:updated", {
-            detail: { id: profile.id, profile },
+            detail: {
+              id: profile.id,
+              user_id: profile.user_id,
+              profile,
+              // Soft-stale refresh must not remount Home; author patch covers display.
+              feedInvalidation: "identity" as const,
+            },
           }),
         );
       } catch {

@@ -27,6 +27,7 @@ export default function PeopleSourceRow({
         selectedDates: post.selected_dates,
         isRecurring: post.is_recurring,
         recurrenceDays: post.recurrence_days,
+        ...(post.discovery_timezone ? { eventTimeZone: post.discovery_timezone } : {}),
       }),
     [
       post.type,

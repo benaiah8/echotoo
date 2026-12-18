@@ -8,11 +8,17 @@ import {
   deriveFloatingPlusAriaLabel,
   deriveInitialCycleIndex,
   deriveCycleIndexAfterPhotoAdd,
+  deriveEmptyCardEncourageLabel,
+  deriveJustAddedPhotoCycleIndex,
   deriveNavigationDotOffsetY,
   derivePlusRingRatio,
+  derivePostSaveAdvancePlan,
+  deriveQuickSetupHeading,
   deriveQuickSetupPresentation,
   deriveSlotDotPresentation,
+  isQuickSetupImagePaintReady,
   quickSetupSlotAriaLabel,
+  QUICK_SETUP_POST_SAVE_CONFIRM_MS,
 } from "./profilePhotoQuickSetupPresentation";
 import { PROFILE_PHOTOS_MAX } from "./profilePhotos";
 
@@ -33,6 +39,84 @@ describe("deriveCycleIndexAfterPhotoAdd", () => {
     expect(deriveCycleIndexAfterPhotoAdd(1)).toBe(1);
     expect(deriveCycleIndexAfterPhotoAdd(2)).toBe(2);
     expect(deriveCycleIndexAfterPhotoAdd(3)).toBe(0);
+  });
+});
+
+describe("deriveJustAddedPhotoCycleIndex", () => {
+  it("2. points at the newly filled slot before empty advance", () => {
+    expect(deriveJustAddedPhotoCycleIndex(1)).toBe(0);
+    expect(deriveJustAddedPhotoCycleIndex(2)).toBe(1);
+    expect(deriveJustAddedPhotoCycleIndex(3)).toBe(2);
+    expect(deriveJustAddedPhotoCycleIndex(0)).toBe(-1);
+  });
+});
+
+describe("deriveQuickSetupHeading", () => {
+  it("encourages another image after the first save (in-card, not overlay)", () => {
+    expect(deriveQuickSetupHeading(0)).toMatchObject({
+      accent: "Add a profile photo",
+      showAboveCards: true,
+      encourageAnother: false,
+    });
+    expect(deriveQuickSetupHeading(1)).toEqual({
+      accent: "Add Another Image",
+      rest: "",
+      encourageAnother: true,
+      showAboveCards: false,
+    });
+    expect(deriveQuickSetupHeading(2).encourageAnother).toBe(true);
+    expect(deriveQuickSetupHeading(2).showAboveCards).toBe(false);
+    expect(deriveQuickSetupHeading(3).encourageAnother).toBe(false);
+    expect(deriveQuickSetupHeading(3).showAboveCards).toBe(true);
+  });
+});
+
+describe("deriveEmptyCardEncourageLabel", () => {
+  it("8–9. in-card Add Another Image for 1–2 only", () => {
+    expect(deriveEmptyCardEncourageLabel(0)).toBeNull();
+    expect(deriveEmptyCardEncourageLabel(1)).toBe("Add Another Image");
+    expect(deriveEmptyCardEncourageLabel(2)).toBe("Add Another Image");
+    expect(deriveEmptyCardEncourageLabel(3)).toBeNull();
+  });
+});
+
+describe("derivePostSaveAdvancePlan", () => {
+  it("confirms then advances while empty slots remain", () => {
+    expect(derivePostSaveAdvancePlan(1)).toEqual({
+      justAdded: 0,
+      emptyTarget: 1,
+      shouldConfirmThenAdvance: true,
+    });
+    expect(derivePostSaveAdvancePlan(3)).toEqual({
+      justAdded: 2,
+      emptyTarget: 0,
+      shouldConfirmThenAdvance: true,
+    });
+  });
+});
+
+describe("isQuickSetupImagePaintReady", () => {
+  it("requires complete image with pixels", () => {
+    expect(isQuickSetupImagePaintReady(null)).toBe(false);
+    expect(
+      isQuickSetupImagePaintReady({
+        complete: true,
+        naturalWidth: 0,
+      } as HTMLImageElement),
+    ).toBe(false);
+    expect(
+      isQuickSetupImagePaintReady({
+        complete: true,
+        naturalWidth: 120,
+      } as HTMLImageElement),
+    ).toBe(true);
+  });
+});
+
+describe("QUICK_SETUP_POST_SAVE_CONFIRM_MS", () => {
+  it("keeps a short visible confirm dwell", () => {
+    expect(QUICK_SETUP_POST_SAVE_CONFIRM_MS).toBeGreaterThan(0);
+    expect(QUICK_SETUP_POST_SAVE_CONFIRM_MS).toBeLessThan(2000);
   });
 });
 

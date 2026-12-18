@@ -32,6 +32,13 @@ const dateActionPillLayout =
 
 const dateActionPillClass = `${dateActionPillLayout} border-[color-mix(in_oklab,var(--border)_70%,transparent)] bg-transparent text-[var(--text)]/92`;
 
+/** Same size as the neutral date pill. Purple only marks a remote content city. */
+const dateActionPillRemoteClass = [
+  dateActionPillLayout,
+  "border-[#7c6bf2]/70 bg-[color-mix(in_oklab,#7c6bf2_18%,transparent)] text-[#ddd6ff]",
+  "app-light:border-[#7c6bf2]/50 app-light:bg-[color-mix(in_oklab,#7c6bf2_12%,white)] app-light:text-[#3f2f9a]",
+].join(" ");
+
 const dateActionPillActiveClass = `${dateActionPillLayout} border-[color-mix(in_oklab,var(--border)_70%,transparent)] bg-white/10 text-[var(--text)]`;
 
 /**
@@ -94,6 +101,8 @@ export type CreateFinalizeCaptionMetaActionsProps = {
   onRatingsClick: () => void;
   /** Meaningful caption text — gates the optional date reminder. */
   captionHasText?: boolean;
+  /** Explicit city different from the confirmed device city. */
+  remoteCityAccent?: boolean;
 };
 
 export default function CreateFinalizeCaptionMetaActions({
@@ -110,6 +119,7 @@ export default function CreateFinalizeCaptionMetaActions({
   ratingEnabled,
   onRatingsClick,
   captionHasText = false,
+  remoteCityAccent = false,
 }: CreateFinalizeCaptionMetaActionsProps) {
   const {
     values,
@@ -152,7 +162,9 @@ export default function CreateFinalizeCaptionMetaActions({
     captionHasText && !hasSchedule && !dateSheetOpen;
 
   const dateClass = [
-    showEventDateReminder
+    remoteCityAccent
+      ? dateActionPillRemoteClass
+      : showEventDateReminder
       ? dateActionPillReminderClass
       : dateSheetOpen
         ? dateActionPillActiveClass
@@ -275,6 +287,7 @@ export default function CreateFinalizeCaptionMetaActions({
           <button
             type="button"
             data-create-event-date-action
+            data-create-event-date-remote={remoteCityAccent ? "true" : "false"}
             aria-pressed={dateSheetOpen}
             aria-label="Event date"
             title="Event date"

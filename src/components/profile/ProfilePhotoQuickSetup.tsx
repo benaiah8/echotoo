@@ -10,15 +10,20 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { PiCamera, PiImages } from "react-icons/pi";
-import { avatarDisplayUrl } from "../../lib/avatarDisplayUrl";
-import { normalizeProfilePhotos } from "../../lib/profilePhotos";
 import {
+  avatarDisplayUrl,
+  listQualifyingUploadedProfilePhotos,
+} from "../../lib/avatarDisplayUrl";
+import {
+  deriveEmptyCardEncourageLabel,
   deriveInitialCycleIndex,
-  deriveCycleIndexAfterPhotoAdd,
   deriveNavigationDotOffsetY,
+  derivePostSaveAdvancePlan,
   deriveQuickSetupPresentation,
   deriveSlotDotPresentation,
+  isQuickSetupImagePaintReady,
   quickSetupSlotAriaLabel,
+  QUICK_SETUP_POST_SAVE_CONFIRM_MS,
 } from "../../lib/profilePhotoQuickSetupPresentation";
 import {
   buildProfilePhotoCycleItems,
@@ -133,6 +138,8 @@ const DEFAULT_ACQUISITION_PORTAL = "z-[130]";
 
 export type ProfilePhotoQuickSetupHandle = {
   consumeBack: () => boolean;
+  /** Opens the existing add-photo pipeline (chooser preferred). */
+  openAddPhotos: () => boolean;
 };
 
 function slotDotClassName(dot: ReturnType<typeof deriveSlotDotPresentation>): string {
@@ -181,8 +188,13 @@ const ProfilePhotoQuickSetup = forwardRef<
   },
   ref,
 ) {
+  /**
+   * Three-card setup only shows qualifying uploaded faces.
+   * Google OAuth letter images and Echo presets never occupy slots
+   * (same product filter as Own Profile hero / eligibility).
+   */
   const normalizedPhotos = useMemo(
-    () => normalizeProfilePhotos(photosProp),
+    () => listQualifyingUploadedProfilePhotos(photosProp),
     [photosProp],
   );
   const presentation = useMemo(
@@ -216,6 +228,11 @@ const ProfilePhotoQuickSetup = forwardRef<
         }
         return false;
       },
+      openAddPhotos: () => {
+        const pipeline = photoAddPipelineRef.current;
+        if (pipeline.busy || !pipeline.canAdd) return false;
+        return pipeline.openAddPhotos({ preferChooser: true });
+      },
     }),
     [],
   );
@@ -247,6 +264,98 @@ const ProfilePhotoQuickSetup = forwardRef<
   const faceRef = useRef<FaceSnapshot>(incomingFace);
   const transitionGenRef = useRef(0);
   const mountedFaceRef = useRef(false);
+  const cycleIndexRef = useRef(cycleIndex);
+  cycleIndexRef.current = cycleIndex;
+
+  /**
+   * Post-save confirm: wait for the just-added <img> to paint, dwell briefly,
+   * then advance once. Cancelled on manual nav, new upload, or load error.
+   */
+  type PendingPostSaveAdvance = {
+    token: number;
+    fromIndex: number;
+    toIndex: number;
+    path: string;
+  };
+  const pendingAdvanceRef = useRef<PendingPostSaveAdvance | null>(null);
+  const advanceTokenRef = useRef(0);
+  const confirmTimerRef = useRef<number | null>(null);
+  const confirmScheduledTokenRef = useRef<number | null>(null);
+  /** State so img onLoad/ref attach even when cycleIndex is unchanged. */
+  const [confirmWatchPath, setConfirmWatchPath] = useState<string | null>(null);
+
+  const clearPendingAdvance = useCallback(() => {
+    pendingAdvanceRef.current = null;
+    confirmScheduledTokenRef.current = null;
+    if (confirmTimerRef.current != null) {
+      window.clearTimeout(confirmTimerRef.current);
+      confirmTimerRef.current = null;
+    }
+    setConfirmWatchPath((prev) => (prev == null ? prev : null));
+  }, []);
+
+  const requestCycleIndex = useCallback(
+    (next: number | ((prev: number) => number)) => {
+      const prev = cycleIndexRef.current;
+      const resolved = typeof next === "function" ? next(prev) : next;
+      const pending = pendingAdvanceRef.current;
+      if (pending && resolved !== pending.fromIndex) {
+        clearPendingAdvance();
+      }
+      setCycleIndex(resolved);
+    },
+    [clearPendingAdvance],
+  );
+
+  const scheduleConfirmAdvance = useCallback((token: number) => {
+    const pending = pendingAdvanceRef.current;
+    if (!pending || pending.token !== token) return;
+    if (confirmScheduledTokenRef.current === token) return;
+    if (cycleIndexRef.current !== pending.fromIndex) {
+      clearPendingAdvance();
+      return;
+    }
+    confirmScheduledTokenRef.current = token;
+    const dwell = prefersReducedMotion() ? 0 : QUICK_SETUP_POST_SAVE_CONFIRM_MS;
+    confirmTimerRef.current = window.setTimeout(() => {
+      confirmTimerRef.current = null;
+      const still = pendingAdvanceRef.current;
+      if (!still || still.token !== token) return;
+      if (cycleIndexRef.current !== still.fromIndex) {
+        clearPendingAdvance();
+        return;
+      }
+      const target = still.toIndex;
+      pendingAdvanceRef.current = null;
+      confirmScheduledTokenRef.current = null;
+      setConfirmWatchPath(null);
+      setCycleIndex(target);
+    }, dwell);
+  }, [clearPendingAdvance]);
+
+  const onJustAddedPhotoPaintReady = useCallback(
+    (path: string, img: HTMLImageElement | null) => {
+      const pending = pendingAdvanceRef.current;
+      if (!pending || pending.path !== path) return;
+      if (cycleIndexRef.current !== pending.fromIndex) {
+        clearPendingAdvance();
+        return;
+      }
+      if (!isQuickSetupImagePaintReady(img)) return;
+      scheduleConfirmAdvance(pending.token);
+    },
+    [clearPendingAdvance, scheduleConfirmAdvance],
+  );
+
+  const onJustAddedPhotoPaintFailed = useCallback(
+    (path: string) => {
+      const pending = pendingAdvanceRef.current;
+      if (!pending || pending.path !== path) return;
+      // Stay on the failed card — do not advance as if display succeeded.
+      clearPendingAdvance();
+    },
+    [clearPendingAdvance],
+  );
 
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
 
@@ -255,17 +364,52 @@ const ProfilePhotoQuickSetup = forwardRef<
   }, [photoAddPipeline.busy, onBusyChange]);
 
   useEffect(() => {
+    if (photoAddPipeline.busy) {
+      clearPendingAdvance();
+    }
+  }, [photoAddPipeline.busy, clearPendingAdvance]);
+
+  useEffect(() => {
     setCycleIndex((i) =>
       cycleItems.length === 0 ? 0 : Math.min(i, cycleItems.length - 1),
     );
   }, [cycleItems.length]);
 
+  /**
+   * After a successful add: show the new photo on its card. Advance to the
+   * next empty slot only after that image is paint-ready + brief confirm.
+   * Length-only arming avoids re-trigger on cache refresh / rerender.
+   */
   useEffect(() => {
-    if (normalizedPhotos.length > prevPhotoCountRef.current) {
-      setCycleIndex(deriveCycleIndexAfterPhotoAdd(normalizedPhotos.length));
+    const prevCount = prevPhotoCountRef.current;
+    const nextCount = normalizedPhotos.length;
+    prevPhotoCountRef.current = nextCount;
+    if (nextCount <= prevCount) return;
+
+    clearPendingAdvance();
+    const plan = derivePostSaveAdvancePlan(nextCount);
+    if (plan.justAdded < 0) {
+      setCycleIndex(plan.emptyTarget);
+      return;
     }
-    prevPhotoCountRef.current = normalizedPhotos.length;
-  }, [normalizedPhotos.length]);
+
+    setCycleIndex(plan.justAdded);
+    if (!plan.shouldConfirmThenAdvance) return;
+
+    const path = normalizedPhotos[plan.justAdded];
+    if (!path) return;
+
+    const token = ++advanceTokenRef.current;
+    pendingAdvanceRef.current = {
+      token,
+      fromIndex: plan.justAdded,
+      toIndex: plan.emptyTarget,
+      path,
+    };
+    setConfirmWatchPath(path);
+  }, [normalizedPhotos, normalizedPhotos.length, clearPendingAdvance]);
+
+  useEffect(() => () => clearPendingAdvance(), [clearPendingAdvance]);
 
   const safeCycle =
     cycleItems.length === 0
@@ -380,15 +524,15 @@ const ProfilePhotoQuickSetup = forwardRef<
 
   const cycleNext = useCallback(() => {
     if (!canCycle) return;
-    setCycleIndex((i) => (i + 1) % cycleItems.length);
-  }, [canCycle, cycleItems.length]);
+    requestCycleIndex((i) => (i + 1) % cycleItems.length);
+  }, [canCycle, cycleItems.length, requestCycleIndex]);
 
   const cyclePrev = useCallback(() => {
     if (!canCycle) return;
-    setCycleIndex(
+    requestCycleIndex(
       (i) => (i - 1 + cycleItems.length) % cycleItems.length,
     );
-  }, [canCycle, cycleItems.length]);
+  }, [canCycle, cycleItems.length, requestCycleIndex]);
 
   const onFrontTap = useCallback(() => {
     cycleNext();
@@ -437,10 +581,22 @@ const ProfilePhotoQuickSetup = forwardRef<
     />
   );
 
+  const emptyEncourageLabel = deriveEmptyCardEncourageLabel(
+    normalizedPhotos.length,
+  );
+
   const renderEmptySlotVisual = (showInlineAdd: boolean) => (
     <div className={EMPTY_SURFACE}>
       {showInlineAdd ? (
-        <div className="flex flex-col items-center gap-3 px-2">
+        <div className="flex flex-col items-center gap-3 px-3">
+          {emptyEncourageLabel ? (
+            <p
+              className="m-0 max-w-[12.5rem] text-center text-[15px] font-semibold leading-snug tracking-tight text-[#141414] app-light:text-[var(--text)]"
+              data-quick-setup-add-another="true"
+            >
+              {emptyEncourageLabel}
+            </p>
+          ) : null}
           <button
             type="button"
             disabled={addBlocked}
@@ -494,6 +650,12 @@ const ProfilePhotoQuickSetup = forwardRef<
 
   const renderFaceContent = (face: FaceSnapshot) => {
     if (face.kind === "photo") {
+      const pending = pendingAdvanceRef.current;
+      const watchPaint =
+        confirmWatchPath === face.path &&
+        pending != null &&
+        pending.path === face.path &&
+        safeCycle === pending.fromIndex;
       return (
         <img
           src={face.src}
@@ -503,6 +665,33 @@ const ProfilePhotoQuickSetup = forwardRef<
           )}
           className="h-full w-full object-cover pointer-events-none"
           draggable={false}
+          data-quick-setup-confirm-watch={watchPaint ? "true" : undefined}
+          ref={
+            watchPaint
+              ? (node) => {
+                  if (isQuickSetupImagePaintReady(node)) {
+                    onJustAddedPhotoPaintReady(face.path, node);
+                  }
+                }
+              : undefined
+          }
+          onLoad={
+            watchPaint
+              ? (e) => {
+                  onJustAddedPhotoPaintReady(
+                    face.path,
+                    e.currentTarget,
+                  );
+                }
+              : undefined
+          }
+          onError={
+            watchPaint
+              ? () => {
+                  onJustAddedPhotoPaintFailed(face.path);
+                }
+              : undefined
+          }
         />
       );
     }
@@ -702,7 +891,7 @@ const ProfilePhotoQuickSetup = forwardRef<
                 role="tab"
                 aria-selected={dot.isCurrent}
                 aria-label={dotLabel}
-                onClick={() => setCycleIndex(i)}
+                onClick={() => requestCycleIndex(i)}
                 className="absolute top-0 flex h-5 w-5 items-center justify-center touch-manipulation"
                 style={{
                   left: `${i * 20}px`,

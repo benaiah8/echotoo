@@ -18,6 +18,8 @@ export type AdminTransferPostOwnershipResult = {
   oldAuthorId: string;
   newAuthorId: string;
   didChange: boolean;
+  /** Server posts.updated_at. Absent when a released response has no stamp. */
+  updatedAt?: string;
 };
 
 export type AdminDeletePostResult = {
@@ -30,6 +32,8 @@ export type AdminRepublishPostResult = {
   postId: string;
   authorId: string;
   updated: boolean;
+  /** Server posts.updated_at after the final write. Absent on an older response. */
+  updatedAt?: string;
 };
 
 export type AdminGetPostForEditResult = {
@@ -44,12 +48,14 @@ type TransferRpcRow = {
   old_author_id: string;
   new_author_id: string;
   did_change: boolean;
+  updated_at?: string | null;
 };
 
 type RepublishRpcRow = {
   post_id: string;
   author_id: string;
   updated: boolean;
+  updated_at?: string | null;
 };
 
 type GetForEditRpcRow = {
@@ -69,6 +75,9 @@ function parseTransferRpcRow(raw: unknown): AdminTransferPostOwnershipResult {
     oldAuthorId: row.old_author_id,
     newAuthorId: row.new_author_id,
     didChange: Boolean(row.did_change),
+    ...(typeof row.updated_at === "string" && row.updated_at.trim()
+      ? { updatedAt: row.updated_at.trim() }
+      : {}),
   };
 }
 
@@ -127,6 +136,9 @@ function parseRepublishRpcRow(raw: unknown): AdminRepublishPostResult {
     postId: row.post_id,
     authorId: row.author_id,
     updated: Boolean(row.updated),
+    ...(typeof row.updated_at === "string" && row.updated_at.trim()
+      ? { updatedAt: row.updated_at.trim() }
+      : {}),
   };
 }
 
@@ -240,6 +252,39 @@ export async function invalidateCachesAfterPostDelete(
 }
 
 /**
+ * Arch-5A.2: compact ProfileSearchRow identity from an admin target profile row.
+ * Preserves echo_preset (omit vs null vs string) when the column is present.
+ */
+export function mapAdminAssignmentTargetProfile(p: {
+  id: string;
+  user_id: string;
+  username: string | null;
+  display_name: string | null;
+  avatar_url: string | null;
+  echo_preset?: string | null;
+}): ProfileSearchRow {
+  const row: ProfileSearchRow = {
+    id: p.id,
+    user_id: p.user_id,
+    username: p.username,
+    display_name: p.display_name,
+    avatar_url: p.avatar_url,
+    member_no: null,
+    follows_you: false,
+    you_follow: false,
+  };
+  if (Object.prototype.hasOwnProperty.call(p, "echo_preset")) {
+    row.echo_preset =
+      typeof p.echo_preset === "string"
+        ? p.echo_preset
+        : p.echo_preset === null
+          ? null
+          : null;
+  }
+  return row;
+}
+
+/**
  * Reviewer-only: recent transfer targets from `admin_post_action_audit`, hydrated from profiles.
  */
 export async function listRecentAdminAssignmentTargets(
@@ -278,7 +323,7 @@ export async function listRecentAdminAssignmentTargets(
 
   const { data: profiles, error: profileError } = await supabase
     .from("profiles")
-    .select("id, user_id, username, display_name, avatar_url")
+    .select("id, user_id, username, display_name, avatar_url, echo_preset")
     .in("user_id", orderedUserIds)
     .is("deleted_at", null);
 
@@ -296,16 +341,7 @@ export async function listRecentAdminAssignmentTargets(
   return orderedUserIds
     .map((uid) => byUserId.get(uid))
     .filter((p): p is NonNullable<typeof p> => !!p?.user_id)
-    .map((p) => ({
-      id: p.id,
-      user_id: p.user_id,
-      username: p.username,
-      display_name: p.display_name,
-      avatar_url: p.avatar_url,
-      member_no: null,
-      follows_you: false,
-      you_follow: false,
-    }));
+    .map((p) => mapAdminAssignmentTargetProfile(p));
 }
 
 /**
@@ -314,7 +350,8 @@ export async function listRecentAdminAssignmentTargets(
 export async function invalidateCachesAfterPostOwnershipTransfer(
   postId: string,
   oldAuthorId: string,
-  newAuthorId: string
+  newAuthorId: string,
+  updatedAt?: string
 ): Promise<void> {
   invalidatePostDetailCache(postId);
   dataCache.delete(`profile_created_${oldAuthorId}`);
@@ -328,7 +365,7 @@ export async function invalidateCachesAfterPostOwnershipTransfer(
   try {
     const { data: profile } = await supabase
       .from("profiles")
-      .select("id, username, display_name, avatar_url")
+      .select("id, username, display_name, avatar_url, echo_preset")
       .eq("user_id", newAuthorId)
       .is("deleted_at", null)
       .maybeSingle();
@@ -341,13 +378,21 @@ export async function invalidateCachesAfterPostOwnershipTransfer(
           username: profile.username,
           display_name: profile.display_name,
           avatar_url: profile.avatar_url,
+          echo_preset: profile.echo_preset ?? null,
         },
+        ...(updatedAt ? { updated_at: updatedAt } : {}),
       });
     } else {
-      emitPostChanged(postId, { author_id: newAuthorId });
+      emitPostChanged(postId, {
+        author_id: newAuthorId,
+        ...(updatedAt ? { updated_at: updatedAt } : {}),
+      });
     }
   } catch {
-    emitPostChanged(postId, { author_id: newAuthorId });
+    emitPostChanged(postId, {
+      author_id: newAuthorId,
+      ...(updatedAt ? { updated_at: updatedAt } : {}),
+    });
   }
 
   if (oldAuthorId !== newAuthorId) {

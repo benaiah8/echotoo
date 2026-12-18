@@ -8,6 +8,7 @@ import {
   stampStartTimeOnDates,
   type CreateFlowStartTime,
 } from "./createFlowStartTime";
+import { discoveryCalendarTimeZone, timeZoneClarification } from "./timeZones";
 
 /** Rollout-safe: missing / non-boolean → treat as explicit time (legacy rows). */
 export function parseOccursTimeExplicit(raw: unknown): boolean {
@@ -90,17 +91,33 @@ function formatSocialDateLabel(d: Date): string {
  */
 export function formatOpenPlanSchedule(
   occursAt: string,
-  occursTimeExplicit: boolean
+  occursTimeExplicit: boolean,
+  eventTimeZone?: string | null
 ): string {
   const d = new Date(occursAt);
   if (Number.isNaN(d.getTime())) return "";
   const dateLabel = formatSocialDateLabel(d);
   if (!occursTimeExplicit) return dateLabel;
-  const timeLabel = formatCreateFlowStartTimeCompact({
-    hours: d.getHours(),
-    minutes: d.getMinutes(),
-  });
-  return `${dateLabel} · ${timeLabel}`;
+  const clock = eventTimeZone
+    ? new Intl.DateTimeFormat("en-US", {
+        timeZone: eventTimeZone,
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      }).formatToParts(d)
+    : null;
+  const hours = clock
+    ? Number(clock.find((part) => part.type === "hour")?.value ?? 0)
+    : d.getHours();
+  const minutes = clock
+    ? Number(clock.find((part) => part.type === "minute")?.value ?? 0)
+    : d.getMinutes();
+  const timeLabel = formatCreateFlowStartTimeCompact({ hours, minutes });
+  const note =
+    eventTimeZone && eventTimeZone !== discoveryCalendarTimeZone()
+      ? timeZoneClarification(eventTimeZone, discoveryCalendarTimeZone())
+      : null;
+  return note ? `${dateLabel} · ${timeLabel} · ${note}` : `${dateLabel} · ${timeLabel}`;
 }
 
 /** Alias for Group / People dense labels. */

@@ -1,5 +1,5 @@
 /**
- * Phase 2A.2 — desktop landing-first, mobile app-first entry + View Website intent.
+ * Phase 2A.2 / 3E — marketing-first web entry + View Website intent utilities.
  * @vitest-environment jsdom
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -38,37 +38,36 @@ afterEach(() => {
   clearWebWebsiteIntent();
 });
 
-describe("Phase 2A.2 responsive entry helpers", () => {
+describe("Phase 3E marketing-first entry helpers", () => {
   it("1. desktop `/` stays landing (no auto-enter)", () => {
     expect(isDesktopWebViewport(DESKTOP_BREAKPOINT)).toBe(true);
     expect(isDesktopWebViewport(1200)).toBe(true);
     expect(shouldMobileWebAutoEnterAppFromLanding(1200)).toBe(false);
   });
 
-  it("2. mobile initial `/` enters app (auto-enter)", () => {
+  it("2. mobile `/` stays landing (no auto-enter)", () => {
     expect(isDesktopWebViewport(390)).toBe(false);
-    expect(shouldMobileWebAutoEnterAppFromLanding(390)).toBe(true);
+    expect(shouldMobileWebAutoEnterAppFromLanding(390)).toBe(false);
     expect(hasWebWebsiteIntent()).toBe(false);
   });
 
-  it("3. mobile intentional View Website shows landing (intent blocks auto-enter)", () => {
+  it("3. View Website intent utilities still work (session flag)", () => {
     markWebWebsiteIntent();
     expect(sessionStorage.getItem(WEB_WEBSITE_INTENT_KEY)).toBe("1");
     expect(hasWebWebsiteIntent()).toBe(true);
+    // Auto-enter remains off regardless of intent (3E).
     expect(shouldMobileWebAutoEnterAppFromLanding(390)).toBe(false);
   });
 
-  it("4. mobile landing refresh keeps website when intent set; clears with Open Web App", () => {
+  it("4. Open Web App can clear website intent without re-enabling auto-enter", () => {
     markWebWebsiteIntent();
-    expect(shouldMobileWebAutoEnterAppFromLanding(390)).toBe(false);
     clearWebWebsiteIntent();
     expect(hasWebWebsiteIntent()).toBe(false);
-    expect(shouldMobileWebAutoEnterAppFromLanding(390)).toBe(true);
+    expect(shouldMobileWebAutoEnterAppFromLanding(390)).toBe(false);
   });
 
   it("5. Back/Forward intent survives as session flag (not navigation state)", () => {
     markWebWebsiteIntent();
-    // Simulate SPA remount / forward to `/` — session flag remains.
     expect(hasWebWebsiteIntent()).toBe(true);
     expect(shouldMobileWebAutoEnterAppFromLanding(414)).toBe(false);
   });
@@ -77,16 +76,18 @@ describe("Phase 2A.2 responsive entry helpers", () => {
     const landing = read("src/pages/LandingPage.tsx");
     const marketing = read("src/pages/landing/MarketingLandingView.tsx");
     const control = read("src/components/WebViewWebsiteControl.tsx");
-    expect(landing).toContain("shouldMobileWebAutoEnterAppFromLanding");
-    expect(landing).toContain("WEB_APP_HOME_PATH");
+    expect(landing).toContain("MarketingLandingView");
+    expect(landing).not.toContain("shouldMobileWebAutoEnterAppFromLanding");
+    expect(landing).not.toContain("navigate(");
     expect(marketing).toContain("clearWebWebsiteIntent()");
-    expect(marketing).toContain("Open Web App");
+    expect(marketing).toContain("LANDING_OPEN_WEB_APP_LABEL");
+    expect(marketing).toContain("WEB_APP_HOME_PATH");
     expect(control).toContain("markWebWebsiteIntent()");
     expect(control).toContain("View Website");
     expect(control).toContain("to={Paths.home}");
   });
 
-  it("7. native `/` bypasses mobile-web auto-enter", () => {
+  it("7. native `/` never treated as web auto-enter", () => {
     mockedIsNativeApp.mockReturnValue(true);
     expect(shouldMobileWebAutoEnterAppFromLanding(390)).toBe(false);
     expect(isDesktopWebViewport(1200)).toBe(false);
@@ -128,7 +129,7 @@ describe("Phase 2A.2 responsive entry helpers", () => {
     expect(router).toContain("isWebLandingPath");
     expect(landing).not.toContain("PersistentTabContainer");
     expect(landing).not.toContain("HomePage");
-    expect(landing).toContain("replace: true");
+    expect(landing).not.toContain("replace: true");
     expect(marketing).not.toContain("PersistentTabContainer");
     expect(marketing).not.toContain("HomePage");
   });

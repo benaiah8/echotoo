@@ -47,6 +47,7 @@ function HomeCategorySection({
         const availableTags = await getAvailableTags();
         setCategories(availableTags);
       } catch (error) {
+        if (error instanceof Error && error.message === "discovery-superseded") return;
         console.error("Error loading available tags:", error);
         setCategories([]);
       } finally {

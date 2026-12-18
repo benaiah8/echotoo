@@ -6,7 +6,8 @@
 import type { FeedOptions } from "../api/queries/getPublicFeed";
 import { dataCache } from "./dataCache";
 import type { FilterType } from "./horizontalRailFilters";
-import { HOME_EVENT_TIMEZONE, HOME_FEED_FIRST_PAGE } from "./homeFeedConstants";
+import { HOME_FEED_FIRST_PAGE } from "./homeFeedConstants";
+import { discoveryCalendarTimeZone } from "./timeZones";
 import { homeFeedInterestCacheSegments } from "./homeFeedInterest";
 import { isTrueDefaultAllFeed } from "./homeMatchedOccurrence";
 import type { TodaySpotlightBaseOptions } from "./homeTodaySpotlight";
@@ -313,7 +314,7 @@ function ymdCompare(a: AddisYmd, b: AddisYmd): number {
 function addisCalendarParts(now: Date = new Date()): AddisYmd | null {
   try {
     const parts = new Intl.DateTimeFormat("en-US", {
-      timeZone: HOME_EVENT_TIMEZONE,
+      timeZone: discoveryCalendarTimeZone(),
       year: "numeric",
       month: "2-digit",
       day: "2-digit",
@@ -393,7 +394,7 @@ export function getDateRangeForFilter(
     return null;
   }
 
-  const occursTz = HOME_EVENT_TIMEZONE;
+  const occursTz = discoveryCalendarTimeZone();
   const isodow = viewerLocalIsodow(0, now);
   if (isodow === null) return null;
 
@@ -441,7 +442,7 @@ export function viewerLocalOccurrence(
   if (!today) return null;
   return {
     occursOn: ymdToString(addCalendarDays(today, dayOffsetFromToday)),
-    occursTz: HOME_EVENT_TIMEZONE,
+    occursTz: discoveryCalendarTimeZone(),
   };
 }
 
@@ -703,14 +704,14 @@ export function buildHomeOccurrenceFields(
   if (custom) {
     return {
       occursOn: custom,
-      occursTz: HOME_EVENT_TIMEZONE,
+      occursTz: discoveryCalendarTimeZone(),
       occursFrom: null,
       occursTo: null,
     };
   }
   if (dateFilter === "none") return empty;
   const params = getDateSpotlightOccurrenceParams(dateFilter, now);
-  if (!params) return { ...empty, occursTz: HOME_EVENT_TIMEZONE };
+  if (!params) return { ...empty, occursTz: discoveryCalendarTimeZone() };
   if (params.mode === "day") {
     return {
       occursOn: params.occursOn,

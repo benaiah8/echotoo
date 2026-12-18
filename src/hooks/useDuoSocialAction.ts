@@ -24,12 +24,20 @@ import {
   requestOpenPlanOwnState,
   subscribeOpenPlanOwnState,
 } from "../lib/openPlanOwnStore";
-import { resolvePhotoPromptOffer } from "../lib/peoplePhotoPromptPolicy";
+import { getProfileByUserId } from "../api/services/follows";
+import {
+  openRequiredPhotoParticipationPrompt,
+  resolveRequiredPhotoParticipation,
+} from "../lib/peoplePhotoPromptPolicy";
+import {
+  isPeopleConnectProfilePhotoRequiredError,
+} from "../lib/people/peopleConnectHardening";
 import {
   isPairUpPhotoPromptOpen,
-  openPairUpPhotoPrompt,
   subscribePairUpPhotoPrompt,
 } from "../lib/pairUpPhotoPromptStore";
+import { REQUIRED_PHOTO_ELIGIBILITY_UNKNOWN_TOAST } from "../lib/pairUpPhotoPromptCopy";
+import { getCachedViewerProfileForPhotoPrompt } from "../lib/resolveViewerProfileForPhotoPrompt";
 import { showPairUpJoinToast } from "../lib/showPairUpJoinToast";
 import { canOfferOpenPlan, canOfferPairUp } from "../lib/pairUpEligibility";
 import {
@@ -144,7 +152,7 @@ export function useDuoSocialAction(input: {
         : false;
 
   const proceedJoin = useCallback(
-    async (targetPostId: string): Promise<boolean> => {
+    async (userId: string, targetPostId: string): Promise<boolean> => {
       const debugOn = isDuoJoinDebugEnabled();
       let debugSnapshot: ReturnType<typeof buildDuoJoinDebugSnapshot> | null =
         null;
@@ -177,6 +185,17 @@ export function useDuoSocialAction(input: {
           emitDuoJoinDebugLog(debugSnapshot, sanitizeDuoJoinDebugError(err));
         }
         revert?.();
+        if (isPeopleConnectProfilePhotoRequiredError(err)) {
+          const profile = getCachedViewerProfileForPhotoPrompt(userId);
+          if (profile) {
+            openRequiredPhotoParticipationPrompt({
+              intentKey: `join:${targetPostId}`,
+              profile,
+              recovery: true,
+            });
+          }
+          return false;
+        }
         toast.error(peopleUiCopy.joinError);
         return false;
       } finally {
@@ -184,25 +203,6 @@ export function useDuoSocialAction(input: {
       }
     },
     [origin, postType, post, pairStatus]
-  );
-
-  const maybeOpenPostJoinPhotoPrompt = useCallback(
-    (userId: string, targetPostId: string) => {
-      try {
-        const profile = resolvePhotoPromptOffer(userId, "pair_up_join", false);
-        if (!profile) return;
-        openPairUpPhotoPrompt({
-          intentKey: `join-done:${targetPostId}`,
-          profileId: profile.profileId,
-          userId: profile.userId,
-          photos: profile.photos,
-          onContinue: () => {},
-        });
-      } catch {
-        /* optional enrichment */
-      }
-    },
-    []
   );
 
   const onPress = useCallback(async () => {
@@ -226,9 +226,22 @@ export function useDuoSocialAction(input: {
       }
       const userId = authUserId;
       if (!userId) return;
-      const ok = await proceedJoin(postId);
-      if (!ok) return;
-      void maybeOpenPostJoinPhotoPrompt(userId, postId);
+
+      const decision = resolveRequiredPhotoParticipation(userId);
+      if (decision.status === "unknown") {
+        void getProfileByUserId(userId).catch(() => {});
+        toast.error(REQUIRED_PHOTO_ELIGIBILITY_UNKNOWN_TOAST);
+        return;
+      }
+      if (decision.status === "require_photo") {
+        openRequiredPhotoParticipationPrompt({
+          intentKey: `join:${postId}`,
+          profile: decision.profile,
+        });
+        return;
+      }
+
+      await proceedJoin(userId, postId);
       return;
     }
 
@@ -254,7 +267,6 @@ export function useDuoSocialAction(input: {
     postId,
     authUserId,
     proceedJoin,
-    maybeOpenPostJoinPhotoPrompt,
     openPlanResolving,
     openPlanLoadFailed,
     openPlanStatus,

@@ -18,6 +18,7 @@ import {
   rpcConsumedOffset,
 } from "./homeFeedPagination";
 import { isUpcomingEligibleHangout } from "./feedExpiryFilters";
+import { discoveryRequestScope } from "./discoveryRequest";
 import type { FeedItemWithDates } from "./feedSorting";
 
 export const HOME_FEED_CYCLE_MAX_SCAN_PAGES = 24;
@@ -60,7 +61,9 @@ const cycles = new Map<string, HomeFeedCycleState>();
 export function homeFeedCycleViewerKey(
   viewerProfileId: string | null | undefined
 ): string {
-  return viewerProfileId?.trim() ? viewerProfileId : "guest";
+  const viewer = viewerProfileId?.trim() ? viewerProfileId : "guest";
+  const scope = discoveryRequestScope();
+  return scope ? `${viewer}${scope}` : viewer;
 }
 
 function emptyCycle(): HomeFeedCycleState {

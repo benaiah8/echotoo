@@ -161,10 +161,16 @@ export default function EditProfileModal({ open, onClose, profileId }: Props) {
         if (username) localStorage.setItem("my_username", username.trim());
       } catch {}
 
-      // Tell the rest of the app to refresh this profile (ProfilePage listener will refetch)
+      // Metadata-only payload — omit profile_photos/echo_preset so listeners
+      // do not coerce absent fields to authoritative empty.
       window.dispatchEvent(
         new CustomEvent("profile:updated", {
-          detail: { id: profileId, profile: profilePayload },
+          detail: {
+            id: profileId,
+            user_id: authUserId ?? undefined,
+            profile: profilePayload,
+            feedInvalidation: "identity" as const,
+          },
         })
       );
 

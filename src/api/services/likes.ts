@@ -1,3 +1,5 @@
+import { contentGeographicFromRow } from "../../lib/contentGeographic";
+import { authoritativeUpdatedAt } from "../../lib/contentFreshness";
 import { supabase } from "../../lib/supabaseClient";
 import { requestManager } from "../../lib/requestManager";
 import { dataCache } from "../../lib/dataCache";
@@ -317,6 +319,8 @@ export interface LikedPostWithDetails {
       username: string | null;
       display_name: string | null;
       avatar_url: string | null;
+      /** Compact Echo from get_user_posts_liked_with_related_data (Arch-5B.2b). */
+      echo_preset?: string | null;
     };
     activities: {
       id: string;
@@ -414,6 +418,12 @@ export async function getLikedPostsWithDetailsForUserOptimized(
           username: post.author?.username || null,
           display_name: post.author?.display_name || null,
           avatar_url: post.author?.avatar_url || null,
+          ...(Object.prototype.hasOwnProperty.call(
+            post.author ?? {},
+            "echo_preset",
+          )
+            ? { echo_preset: post.author?.echo_preset ?? null }
+            : {}),
         },
         activities: post.activities || [],
         like_count: post.like_count,
@@ -425,6 +435,9 @@ export async function getLikedPostsWithDetailsForUserOptimized(
         is_saved: post.is_saved,
         follow_status: post.follow_status,
         has_images: post.has_images,
+        selected_dates: Array.isArray(post.selected_dates) ? post.selected_dates : null,
+        ...contentGeographicFromRow(post),
+        ...authoritativeUpdatedAt(post),
       } as any,
     }));
 

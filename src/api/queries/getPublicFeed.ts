@@ -1,3 +1,5 @@
+import { contentGeographicFromRow } from "../../lib/contentGeographic";
+import { authoritativeUpdatedAt } from "../../lib/contentFreshness";
 import { supabase } from "../../lib/supabaseClient";
 import { sortFeedItems, type FeedItemWithDates } from "../../lib/feedSorting";
 import {
@@ -31,6 +33,14 @@ import {
 import { requestManager } from "../../lib/requestManager";
 import { unwrapOwnedRequest } from "../../lib/requestOutcome";
 import { engagementFields } from "../../lib/postEngagement";
+import {
+  discoveryResponseIsCurrent,
+  geographicRpcDisposition,
+  getDiscoveryGeneration,
+  internationalDiscoveryClosed,
+  settleDiscoveryPlan,
+  discoveryRequestScope,
+} from "../../lib/discoveryRequest";
 
 const IS_DEV_BUILD = Boolean(import.meta.env.DEV);
 
@@ -178,6 +188,12 @@ export type FeedItem = {
   anonymous_avatar: string | null; // NEW: anonymous avatar
   created_at: string;
   selected_dates?: string[] | null;
+  discovery_place_id?: number | null;
+  discovery_country_code?: string | null;
+  discovery_label?: string | null;
+  discovery_timezone?: string | null;
+  /** Server posts.updated_at. Absent on responses saved before the projection. */
+  updated_at?: string;
   tags?: string[] | null;
 
   author_id: string;
@@ -371,12 +387,7 @@ export function feedOptionsForCacheKey(
 export async function getPublicFeed(
   opts: FeedOptions = {}
 ): Promise<FeedItem[]> {
-  // console.log("[getPublicFeed] Starting query with opts:", opts);
-
-  const { type, q, tags, limit = 12, offset = 0, viewerProfileId } = opts;
-
-  // REST cannot safely express interest priority / exclusion-with-null-tags / untagged rules.
-  // Fail closed — never client-filter after pagination.
+  const { offset = 0, viewerProfileId } = opts;
   if (
     !restFeedSupportsInterestSemantics({
       interestedTags: opts.interestedTags,
@@ -388,230 +399,17 @@ export async function getPublicFeed(
   }
 
   if (offset === 0 && !shouldSkipPublicFeedMemoryCache(opts)) {
-    // [CACHE FIX] Pass viewerProfileId to generateFeedKey for user-specific caching
     const cacheKey = dataCache.generateFeedKey(
       feedOptionsForCacheKey({ ...opts, viewerProfileId })
     );
     const cachedData = getCachedFeedResult<FeedItem>(cacheKey);
     if (isNonemptyFeedCache(cachedData)) {
-      // console.log("[getPublicFeed] Returning cached data for key:", cacheKey);
       return applyDiscoveryExpiryFilter(cachedData);
     }
   }
 
-  let query = supabase
-    .from("posts")
-    .select(
-      `
-      id,
-       type,
-       caption,
-       is_anonymous,
-       anonymous_name,
-       anonymous_avatar,
-       created_at,
-       selected_dates,
-       is_recurring,
-       recurrence_days,
-       tags,
-       author_id,
-       rsvp_capacity,
-         author:profiles!author_id(
-        id, username, display_name, avatar_url, echo_preset, is_private, deleted_at
-  )
-`
-    )
-
-    // newest first (we'll sort smartly after fetching)
-    .order("created_at", { ascending: false })
-    // pagination
-    .range(offset, offset + limit - 1);
-
-  if (type) {
-    // console.log("[getPublicFeed] Adding type filter:", type);
-    query = query.eq("type", type);
-  }
-  if (q && q.trim()) {
-    // console.log("[getPublicFeed] Adding search filter:", q);
-    // Caption-only: PostgREST cannot express tokenized caption+tags search here. Home uses RPC
-    // (get_feed_with_related_data) when USE_OPTIMIZED_FEED is true; keep this path simple.
-    query = query.ilike("caption", `%${q.trim()}%`);
-  }
-
-  // Filter by tags if provided
-  if (tags && tags.length > 0) {
-    // console.log("[getPublicFeed] Adding tags filter:", tags);
-    // Filter posts that have at least one of the selected tags
-    query = query.overlaps("tags", tags);
-  }
-
-  // console.log("[getPublicFeed] About to execute query...");
-
-  // [OPTIMIZATION: Phase 7.2] Add retry logic to database query
-  // Why: Handles transient network failures gracefully, improves reliability
-  // [FIX] Build query inside retry function - Supabase query builders should be fresh for each retry attempt
-  let data: any[] | null = null;
-  let error: any = null;
-
-  try {
-    const result = await retry(
-      async () => {
-        // Build query fresh for each retry attempt
-        let retryQuery = supabase
-          .from("posts")
-          .select(
-            `
-            id,
-             type,
-             caption,
-             is_anonymous,
-             anonymous_name,
-             anonymous_avatar,
-             created_at,
-             selected_dates,
-             is_recurring,
-             recurrence_days,
-             tags,
-             author_id,
-             rsvp_capacity,
-               author:profiles!author_id(
-                id, username, display_name, avatar_url, echo_preset, is_private, deleted_at
-          )
-        `
-          )
-          .order("created_at", { ascending: false })
-          .range(offset, offset + limit - 1);
-
-        if (type) {
-          retryQuery = retryQuery.eq("type", type);
-        }
-        if (q && q.trim()) {
-          retryQuery = retryQuery.ilike("caption", `%${q.trim()}%`);
-        }
-        if (tags && tags.length > 0) {
-          retryQuery = retryQuery.overlaps("tags", tags);
-        }
-
-        const { data: retryData, error: retryError } = await retryQuery;
-        if (retryError) {
-          throw retryError; // Retry will catch and retry this
-        }
-        return retryData;
-      },
-      {
-        maxRetries: 3,
-        initialDelay: 1000,
-        onRetry: (attempt, err) => {
-          if (IS_DEV_BUILD) {
-            console.log(
-              `[getPublicFeed] Retry attempt ${attempt} after error:`,
-              err
-            );
-          }
-        },
-      }
-    );
-    data = result;
-  } catch (retryError: any) {
-    error = retryError;
-    console.error("[getPublicFeed] Query failed after retries:", retryError);
-
-    // [OPTIMIZATION: Phase 7.5] Graceful degradation: return cached data on error
-    // Why: User still sees content even if network request fails
-    if (offset === 0 && !shouldSkipPublicFeedMemoryCache(opts)) {
-      // [CACHE FIX] Pass viewerProfileId to generateFeedKey for user-specific caching
-      const cacheKey = dataCache.generateFeedKey(
-        feedOptionsForCacheKey({ ...opts, viewerProfileId })
-      );
-      const cachedData = getCachedFeedResult<FeedItem>(cacheKey);
-      if (isNonemptyFeedCache(cachedData)) {
-        if (IS_DEV_BUILD) {
-          console.log(
-            "[getPublicFeed] Returning cached data after query failure"
-          );
-        }
-        return applyDiscoveryExpiryFilter(cachedData);
-      }
-    }
-
-    // If no cached data available, throw the error
-    throw error;
-  }
-
-  // console.log("[getPublicFeed] Query result:", {
-  //   data,
-  //   error,
-  //   dataLength: data?.length,
-  // });
-
-  let rawData = (data ?? []) as unknown as FeedItemWithDates[];
-  // Exclude posts from soft-deleted authors (direct query path; RPC path filters server-side)
-  rawData = rawData.filter(
-    (p) => !(p.author as { deleted_at?: string | null } | null)?.deleted_at
-  ) as FeedItemWithDates[];
-  // console.log("[getPublicFeed] Raw data:", rawData, "length:", rawData.length);
-
-  // [OPTIMIZATION: Phase 1 - Privacy Filter] Use centralized privacy filter utility
-  // Why: Eliminates code duplication, ensures consistent filtering, uses caching and batching
-  if (rawData.length > 0) {
-    const { filterPostsByPrivacy } = await import(
-      "../../lib/postPrivacyFilter"
-    );
-    rawData = await filterPostsByPrivacy(rawData, opts.viewerProfileId);
-  }
-
-  const sortedData = shouldApplyLegacyFeedDateSort(opts)
-    ? sortFeedItems(rawData)
-    : rawData;
-  // console.log(
-  //   "[getPublicFeed] Sorted data:",
-  //   sortedData,
-  //   "length:",
-  //   sortedData.length
-  // );
-
-  // Temporary: if sorting removes items, return raw data instead
-  if (rawData.length > 0 && sortedData.length === 0) {
-    console.warn(
-      "[getPublicFeed] Sorting removed all items, returning raw data"
-    );
-    return rawData as FeedItem[];
-  }
-
-  // [PHASE 1] Filter expired hangouts immediately after sorting
-  // Why: Remove hangouts with all past dates before returning to feed
-  // This ensures expired events never appear in Home feed
-  const filteredData = filterExpiredHangouts(
-    sortedData,
-    new Date(),
-    HOME_EVENT_TIMEZONE
-  );
-
-  // Debug: Log the final return data
-  // console.log(
-  //   "[getPublicFeed] Final return data:",
-  //   filteredData,
-  //   "length:",
-  //   filteredData.length
-  // );
-
-  const finalData = filteredData as FeedItem[];
-
-  // Cache the result for first page queries only (non-empty — avoid false empty after chip toggles)
-  if (offset === 0 && finalData.length > 0) {
-    // [CACHE FIX] Pass viewerProfileId to generateFeedKey for user-specific caching
-    const cacheKey = dataCache.generateFeedKey(
-      feedOptionsForCacheKey({ ...opts, viewerProfileId })
-    );
-    cacheFeedResult(cacheKey, finalData, 2 * 60 * 1000); // Cache for 2 minutes
-
-    // DISABLED: Prefetching conflicts with ProgressiveFeed's loading mechanism
-    // ProgressiveFeed handles loading efficiently with small batches (2-3 items)
-    // Prefetching causes race conditions and multiple calls with offset 0
-    // dataCache.prefetchFeedData(opts);
-  }
-
-  return finalData;
+  // A direct posts read cannot apply geographic eligibility before pagination.
+  return getPublicFeedOptimized(opts);
 }
 
 /**
@@ -630,6 +428,10 @@ export type PublicFeedWithCountResult = {
   consumedOffset?: number;
   count: number;
   countIsAuthoritative?: boolean;
+  /** A response from an older discovery identity. Callers must not paint or cache it. */
+  discoveryStale?: boolean;
+  /** The current international identity was rejected by the release gate. */
+  discoveryClosed?: boolean;
   __feedDiag?: {
     responseSource?:
       | "network"
@@ -649,7 +451,8 @@ export type PublicFeedWithCountResult = {
  * Must match the key used inside `getPublicFeedOptimizedWithCount`.
  */
 export function buildPublicFeedOptimizedDedupeKey(
-  opts: FeedOptions = {}
+  opts: FeedOptions = {},
+  discoveryScope = discoveryRequestScope()
 ): string {
   const {
     type,
@@ -680,7 +483,7 @@ export function buildPublicFeedOptimizedDedupeKey(
     occursOn || ""
   }:${occursTz || ""}:${occursFrom || ""}:${occursTo || ""}:${
     friendsOnly ? "friends" : ""
-  }:${interestDedupeSeg}${skipMemoryCache ? ":skipMem" : ""}`;
+  }:${interestDedupeSeg}${skipMemoryCache ? ":skipMem" : ""}${discoveryScope}`;
 }
 
 /**
@@ -745,11 +548,32 @@ export async function getPublicFeedOptimizedWithCount(
     includeUntagged,
   });
   const readMemoryCache = !shouldSkipPublicFeedMemoryCache({ skipMemoryCache });
+  const discoveryScopeAtStart = discoveryRequestScope();
+  const discoveryGenerationAtStart = getDiscoveryGeneration();
+  const cacheKeyFor = (feedOpts: FeedOptions) =>
+    dataCache.generateFeedKey(feedOptionsForCacheKey(feedOpts), discoveryScopeAtStart);
 
   // [PHASE 2.3 - FIX] Wait for cache preload to complete before checking cache
   // Why: Ensures cache is loaded from StorageManager before cache lookup
   // This prevents cache misses on second load when cache exists but isn't preloaded yet
   await awaitDataCacheReady(dataCache.ready);
+
+  if (!discoveryResponseIsCurrent(discoveryGenerationAtStart)) {
+    return {
+      items: [],
+      count: 0,
+      countIsAuthoritative: false,
+      discoveryStale: true,
+    };
+  }
+  if (internationalDiscoveryClosed()) {
+    return {
+      items: [],
+      count: 0,
+      countIsAuthoritative: false,
+      discoveryClosed: true,
+    };
+  }
 
   // [OPTIMIZATION: Phase 4] Normalize limit BEFORE cache lookup for offset=0
   // Why: Allows cache sharing between different limit requests (limit:5 and limit:10 both use limit:20 cache)
@@ -765,12 +589,10 @@ export async function getPublicFeedOptimizedWithCount(
     // This allows limit:5 and limit:10 to share limit:20 cache
     // Only check if normalization would change the limit
     if (normalizedLimitForCache > limit) {
-      const normalizedCacheKey = dataCache.generateFeedKey(
-        feedOptionsForCacheKey({
-          ...opts,
-          limit: normalizedLimitForCache,
-        })
-      );
+      const normalizedCacheKey = cacheKeyFor({
+        ...opts,
+        limit: normalizedLimitForCache,
+      });
       const normalizedCachedData =
         getCachedFeedResult<FeedItem>(normalizedCacheKey);
       if (normalizedCachedData && normalizedCachedData.length >= limit) {
@@ -779,14 +601,14 @@ export async function getPublicFeedOptimizedWithCount(
           limit,
           "memory-cache"
         );
-        const exactCacheKey = dataCache.generateFeedKey(feedOptionsForCacheKey(opts));
+        const exactCacheKey = cacheKeyFor(opts);
         cacheFeedResult(exactCacheKey, page.items, 2 * 60 * 1000);
         return page;
       }
     }
 
     // Step 2: Check exact cache key (fast path for exact matches)
-    const cacheKey = dataCache.generateFeedKey(feedOptionsForCacheKey(opts));
+    const cacheKey = cacheKeyFor(opts);
     const cachedData = getCachedFeedResult<FeedItem>(cacheKey);
     if (isNonemptyFeedCache(cachedData)) {
       return cachedPublicFeedPage(cachedData, limit, "memory-cache");
@@ -798,12 +620,10 @@ export async function getPublicFeedOptimizedWithCount(
     const largerLimits = [20, 40, 60, 80, 100];
     for (const largerLimit of largerLimits) {
       if (largerLimit > limit) {
-        const largerCacheKey = dataCache.generateFeedKey(
-          feedOptionsForCacheKey({
-            ...opts,
-            limit: largerLimit,
-          })
-        );
+        const largerCacheKey = cacheKeyFor({
+          ...opts,
+          limit: largerLimit,
+        });
         const largerCachedData = getCachedFeedResult<FeedItem>(largerCacheKey);
         if (largerCachedData && largerCachedData.length >= limit) {
           const page = cachedPublicFeedPage(
@@ -820,7 +640,7 @@ export async function getPublicFeedOptimizedWithCount(
     // [OPTIMIZATION: Phase 2] Cache lookup for paginated results (offset > 0)
     // Why: Reduces duplicate pagination requests when user scrolls or multiple rails load
     // Safety: Only cache offset < 100 to prevent memory bloat, 30s TTL for freshness
-    const cacheKey = dataCache.generateFeedKey(feedOptionsForCacheKey(opts));
+    const cacheKey = cacheKeyFor(opts);
     const cachedData = getCachedFeedResult<FeedItem>(cacheKey);
     if (isNonemptyFeedCache(cachedData)) {
       return cachedPublicFeedPage(cachedData, limit, "memory-cache");
@@ -849,7 +669,7 @@ export async function getPublicFeedOptimizedWithCount(
   const shouldSliceResult = offset === 0 && normalizedLimitForDedup > limit;
 
   // Generate unique dedupe key based on feed options (using normalized limit for offset=0)
-  const dedupeKey = buildPublicFeedOptimizedDedupeKey(opts);
+  const dedupeKey = buildPublicFeedOptimizedDedupeKey(opts, discoveryScopeAtStart);
 
   // [Top-level in-flight dedupe] Same requestKey → one RPC even if called twice back-to-back (e.g. StrictMode)
   const existingPromise = skipMemoryCache
@@ -876,12 +696,10 @@ export async function getPublicFeedOptimizedWithCount(
         if (offset === 0 && readMemoryCache) {
           // Step 1: Check normalized cache first (if normalization applies)
           if (normalizedLimitForCache > limit) {
-            const normalizedCacheKey = dataCache.generateFeedKey(
-              feedOptionsForCacheKey({
-                ...opts,
-                limit: normalizedLimitForCache,
-              })
-            );
+            const normalizedCacheKey = cacheKeyFor({
+              ...opts,
+              limit: normalizedLimitForCache,
+            });
             const normalizedCachedData =
               getCachedFeedResult<FeedItem>(normalizedCacheKey);
             if (normalizedCachedData && normalizedCachedData.length >= limit) {
@@ -890,14 +708,14 @@ export async function getPublicFeedOptimizedWithCount(
                 limit,
                 "memory-cache"
               );
-              const exactCacheKey = dataCache.generateFeedKey(feedOptionsForCacheKey(opts));
+              const exactCacheKey = cacheKeyFor(opts);
               cacheFeedResult(exactCacheKey, page.items, 2 * 60 * 1000);
               return page;
             }
           }
 
           // Step 2: Check exact cache key
-          const cacheKey = dataCache.generateFeedKey(feedOptionsForCacheKey(opts));
+          const cacheKey = cacheKeyFor(opts);
           const cachedData = getCachedFeedResult<FeedItem>(cacheKey);
           if (isNonemptyFeedCache(cachedData)) {
             return cachedPublicFeedPage(cachedData, limit, "memory-cache");
@@ -907,12 +725,10 @@ export async function getPublicFeedOptimizedWithCount(
           const largerLimits = [20, 40, 60, 80, 100];
           for (const largerLimit of largerLimits) {
             if (largerLimit > limit) {
-              const largerCacheKey = dataCache.generateFeedKey(
-                feedOptionsForCacheKey({
-                  ...opts,
-                  limit: largerLimit,
-                })
-              );
+              const largerCacheKey = cacheKeyFor({
+                ...opts,
+                limit: largerLimit,
+              });
               const largerCachedData =
                 getCachedFeedResult<FeedItem>(largerCacheKey);
               if (largerCachedData && largerCachedData.length >= limit) {
@@ -1035,10 +851,22 @@ export async function getPublicFeedOptimizedWithCount(
             ...interestParams,
           };
 
+          const discoveryPlan = await settleDiscoveryPlan(rpcParams, signal);
+          if (discoveryPlan.action === "empty") {
+            return { items: [], count: 0, countIsAuthoritative: true };
+          }
+          if (discoveryPlan.action === "closed") {
+            return {
+              items: [],
+              count: 0,
+              countIsAuthoritative: false,
+              discoveryClosed: true,
+            };
+          }
           const rpcStartedAt = import.meta.env.DEV ? performance.now() : 0;
           const { data, error } = await supabase.rpc(
             "get_feed_with_related_data",
-            rpcParams
+            discoveryPlan.args
           );
           const rpcElapsedMs = import.meta.env.DEV
             ? Math.round(performance.now() - rpcStartedAt)
@@ -1058,6 +886,26 @@ export async function getPublicFeedOptimizedWithCount(
             throw new Error("Aborted");
           }
 
+          const discoveryOutcome = geographicRpcDisposition(
+            error,
+            discoveryGenerationAtStart
+          );
+          if (discoveryOutcome === "stale") {
+            return {
+              items: [],
+              count: 0,
+              countIsAuthoritative: false,
+              discoveryStale: true,
+            };
+          }
+          if (discoveryOutcome === "closed") {
+            return {
+              items: [],
+              count: 0,
+              countIsAuthoritative: false,
+              discoveryClosed: true,
+            };
+          }
           if (error) {
             console.error("[getPublicFeedOptimized] RPC error:", error);
             if (IS_DEV_BUILD) {
@@ -1331,6 +1179,8 @@ export async function getPublicFeedOptimizedWithCount(
               anonymous_avatar: post.anonymous_avatar,
               created_at: post.created_at,
               selected_dates: post.selected_dates,
+              ...contentGeographicFromRow(post),
+              ...authoritativeUpdatedAt(post),
               tags: post.tags,
               author_id: post.author_id,
               author: post.author,
@@ -1518,7 +1368,7 @@ export async function getPublicFeedOptimizedWithCount(
 
           // Cache the result for first page queries (offset === 0, non-empty only)
           if (offset === 0 && finalData.length > 0) {
-            const cacheKey = dataCache.generateFeedKey(feedOptionsForCacheKey(opts));
+            const cacheKey = cacheKeyFor(opts);
             // Cache the exact result (sliced if applicable)
             cacheFeedResult(cacheKey, finalData, 2 * 60 * 1000); // Cache for 2 minutes
 
@@ -1529,12 +1379,10 @@ export async function getPublicFeedOptimizedWithCount(
               fullDataForCache &&
               fullDataForCache.length > finalData.length
             ) {
-              const fullCacheKey = dataCache.generateFeedKey(
-                feedOptionsForCacheKey({
-                  ...opts,
-                  limit: normalizedLimitForDedup,
-                })
-              );
+              const fullCacheKey = cacheKeyFor({
+                ...opts,
+                limit: normalizedLimitForDedup,
+              });
               cacheFeedResult(fullCacheKey, fullDataForCache, 2 * 60 * 1000); // Cache for 2 minutes
               // SILENCED: Too verbose
               // console.log('[DIAG-Cache] ✅ Full cache saved (offset=0, normalized limit):', {
@@ -1563,7 +1411,7 @@ export async function getPublicFeedOptimizedWithCount(
             // [OPTIMIZATION: Phase 2] Cache paginated results with shorter TTL
             // Why: Reduces duplicate pagination requests when user scrolls or multiple rails load
             // Safety: Only cache offset < 100 to prevent memory bloat, 30s TTL for freshness
-            const cacheKey = dataCache.generateFeedKey(feedOptionsForCacheKey(opts));
+            const cacheKey = cacheKeyFor(opts);
             cacheFeedResult(cacheKey, finalData, 30 * 1000); // Cache for 30 seconds (shorter than offset 0)
 
             // SILENCED: Too verbose
@@ -1607,7 +1455,7 @@ export async function getPublicFeedOptimizedWithCount(
             readMemoryCache &&
             (offset === 0 || (offset > 0 && offset < 100))
           ) {
-            const cacheKey = dataCache.generateFeedKey(feedOptionsForCacheKey(opts));
+            const cacheKey = cacheKeyFor(opts);
             const cachedData = getCachedFeedResult<FeedItem>(cacheKey);
             if (isNonemptyFeedCache(cachedData)) {
               if (IS_DEV_BUILD) {
@@ -1671,7 +1519,8 @@ export async function getAvailableTags(): Promise<string[]> {
   // [OPTIMIZATION] Check cache first (fast, synchronous path)
   // This prevents duplicate sequential requests (e.g., multiple components loading tags)
   const { getCachedTags, setCachedTags } = await import("../../lib/tagsCache");
-  const cachedTags = getCachedTags();
+  const discoveryScope = discoveryRequestScope();
+  const cachedTags = discoveryScope ? null : getCachedTags();
   if (cachedTags !== null) {
     return cachedTags;
   }
@@ -1679,14 +1528,14 @@ export async function getAvailableTags(): Promise<string[]> {
   // [OPTIMIZATION] Use RequestManager for deduplication
   // Multiple components calling this simultaneously will share the same request
   const { requestManager } = await import("../../lib/requestManager");
-  const dedupeKey = "available_tags";
+  const dedupeKey = `available_tags${discoveryRequestScope()}`;
 
   const result = await requestManager.execute(
     dedupeKey,
     async (signal) => {
       // [RACE CONDITION FIX] Check cache again inside RequestManager
       // Another call might have populated it
-      const cachedTagsAgain = getCachedTags();
+      const cachedTagsAgain = discoveryScope ? null : getCachedTags();
       if (cachedTagsAgain !== null) {
         return cachedTagsAgain;
       }
@@ -1696,31 +1545,43 @@ export async function getAvailableTags(): Promise<string[]> {
         throw new Error("Request aborted");
       }
 
-      const { data, error } = await supabase
-        .from("posts")
-        .select("tags")
-        .or("is_anonymous.is.null,is_anonymous.eq.false")
-        .not("tags", "is", null);
+      const tagPlan = await settleDiscoveryPlan(
+        {
+          p_query: null,
+          p_limit: 64,
+        },
+        signal,
+        { occursTimezone: false }
+      );
+      if (tagPlan.action === "empty" || tagPlan.action === "closed") return [];
+      const tagGeneration = getDiscoveryGeneration();
+      const { data, error } = await supabase.rpc(
+        "get_bounded_tag_catalog",
+        tagPlan.args
+      );
 
       // [ABORT CHECK] Check if aborted after async operation
       if (signal.aborted) {
         throw new Error("Request aborted");
       }
 
+      const tagOutcome = geographicRpcDisposition(error, tagGeneration);
+      if (tagOutcome === "stale") throw new Error("discovery-superseded");
+      if (tagOutcome === "closed") return [];
       if (error) throw error;
 
-      // Flatten all tags and get unique ones
-      const allTags = (data ?? [])
-        .flatMap((post) => post.tags || [])
+      // Counts come from the shared geographic candidate set. Starter names
+      // remain available as interest identities even when the local count is 0.
+      const allTags = ((data ?? []) as { tag?: string | null }[])
+        .map((row) => row.tag)
         .filter(
           (tag): tag is string => typeof tag === "string" && tag.trim() !== ""
         )
-        .filter((tag, index, arr) => arr.indexOf(tag) === index) // Remove duplicates
-        .sort(); // Sort alphabetically
+        .sort();
 
       // [CACHE UPDATE] Cache the result for 30 seconds
       // This prevents duplicate sequential requests
-      setCachedTags(allTags);
+      if (!discoveryScope) setCachedTags(allTags);
 
       return allTags;
     },

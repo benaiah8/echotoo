@@ -191,9 +191,10 @@ export default function BlockListDrawer({ open, onClose }: Props) {
                       <div className={rowPillClass}>
                         <Avatar
                           url={row.avatar_url}
+                          echoPreset={row.echo_preset}
                           name={displayName}
                           size={40}
-                          userId={row.profileId ?? row.blockedUserId}
+                          userId={row.blockedUserId}
                           tightLineBox
                           disableInnerPointer
                           className="shrink-0 self-center"

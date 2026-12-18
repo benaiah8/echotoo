@@ -6,6 +6,11 @@ vi.mock("../../api/services/groupUp", () => ({
   classifyGroupUpRequestError: vi.fn(() => "other"),
 }));
 
+vi.mock("../groupUpPhotoParticipationGate", () => ({
+  ensureGroupUpPhotoParticipation: vi.fn(() => true),
+  recoverGroupUpPhotoRequiredError: vi.fn(() => false),
+}));
+
 vi.mock("../showGroupUpRequestToast", () => ({
   showGroupUpRequestToast: vi.fn(),
   showGroupUpWithdrawnToast: vi.fn(),
@@ -16,6 +21,10 @@ import {
   requestGroupUp,
   withdrawGroupUpRequest,
 } from "../../api/services/groupUp";
+import {
+  ensureGroupUpPhotoParticipation,
+  recoverGroupUpPhotoRequiredError,
+} from "../groupUpPhotoParticipationGate";
 import {
   showGroupUpRequestToast,
   showGroupUpWithdrawnToast,
@@ -28,6 +37,7 @@ import {
   setGroupUpSourceListPage,
 } from "../groupUpSourceListCache";
 import {
+  __applySourceGroupRequestAuthForTests,
   __resetSourceGroupRequestFlightsForTests,
   getSourceGroupRequestFlight,
   isSourceGroupRequestBusy,
@@ -41,6 +51,8 @@ const withdrawMock = vi.mocked(withdrawGroupUpRequest);
 const showToastMock = vi.mocked(showGroupUpRequestToast);
 const showWithdrawnToastMock = vi.mocked(showGroupUpWithdrawnToast);
 const dismissToastMock = vi.mocked(dismissGroupUpRequestToast);
+const ensureGateMock = vi.mocked(ensureGroupUpPhotoParticipation);
+const recoverPhotoMock = vi.mocked(recoverGroupUpPhotoRequiredError);
 
 function makeRow(
   opportunityId: string,
@@ -74,6 +86,9 @@ describe("sourceGroupRequestActions", () => {
     __resetGroupUpSourceListCacheForTests();
     __resetSourceGroupRequestFlightsForTests();
     vi.clearAllMocks();
+    ensureGateMock.mockReturnValue(true);
+    recoverPhotoMock.mockReturnValue(false);
+    __applySourceGroupRequestAuthForTests("viewer-test");
     setGroupUpSourceListPage("src-1", {
       candidates: [makeRow("o1", "none")],
       has_more: false,
@@ -283,6 +298,41 @@ describe("sourceGroupRequestActions", () => {
 
     expect(withdrawMock).toHaveBeenCalledWith("o1");
     expect(showToastMock).not.toHaveBeenCalled();
+  });
+
+  it("blocks request_group_up when photo gate denies", async () => {
+    ensureGateMock.mockReturnValue(false);
+    await runSourceGroupRequest({
+      sourcePostId: "src-1",
+      row: makeRow("o1", "none"),
+      viewerUserId: "viewer-test",
+    });
+    expect(requestGroupUpMock).not.toHaveBeenCalled();
+    expect(getGroupUpSourceListEntry("src-1")?.rows[0].viewer_state).toBe(
+      "none",
+    );
+    expect(isSourceGroupRequestBusy("o1")).toBe(false);
+  });
+
+  it("recovers profile_photo_required without removing the row", async () => {
+    requestGroupUpMock.mockRejectedValue(
+      Object.assign(new Error("profile_photo_required"), {
+        code: "profile_photo_required",
+      }),
+    );
+    recoverPhotoMock.mockReturnValue(true);
+    await runSourceGroupRequest({
+      sourcePostId: "src-1",
+      row: makeRow("o1", "none"),
+      viewerUserId: "viewer-test",
+    });
+    expect(recoverPhotoMock).toHaveBeenCalled();
+    expect(getGroupUpSourceListEntry("src-1")?.rows[0].viewer_state).toBe(
+      "none",
+    );
+    expect(getGroupUpSourceListEntry("src-1")?.rows[0].opportunity_id).toBe(
+      "o1",
+    );
   });
 
   it("in-flight guard prevents duplicate request mutations", async () => {

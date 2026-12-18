@@ -50,7 +50,7 @@ import {
 } from "../components/profile/AvatarPreviewLightbox";
 import FullScreenProfileCreation from "../components/profile/FullScreenProfileCreation";
 import ProfilePhotoHero from "../components/profile/ProfilePhotoHero";
-import ProfileIdentityRow from "../components/profile/ProfileIdentityRow";
+import ProfileIdentityRow, { ProfilePublicLocationPill } from "../components/profile/ProfileIdentityRow";
 import ProfileCompletionCue from "../components/profile/ProfileCompletionCue";
 import ProfileCompletionChecklist from "../components/profile/ProfileCompletionChecklist";
 import AvatarCropModal from "../components/profile/AvatarCropModal";
@@ -79,7 +79,8 @@ import {
   useTabActive,
   useTabShellVisible,
 } from "../router/PersistentTabContainer.new";
-import { PROFILE_TAB_REFRESH_EVENT } from "../lib/homeRefreshEvents";
+import { PROFILE_CITY_UPDATED_EVENT, PROFILE_TAB_REFRESH_EVENT } from "../lib/homeRefreshEvents";
+import type { PublicProfileCity } from "../lib/profileLocation";
 import { SKIP_WELCOME_ONBOARDING } from "../lib/featureFlags";
 import { Paths } from "../router/Paths";
 import { dispatchBottomTabPeek } from "../lib/bottomTabPeek";
@@ -405,6 +406,25 @@ function OwnProfilePage() {
       window.removeEventListener(PROFILE_TAB_REFRESH_EVENT, onTabRefresh);
   }, [isProfileTabVisible, profile?.id, profile?.user_id]);
 
+  useEffect(() => {
+    const onCity = (event: Event) => {
+      const detail = (event as CustomEvent<PublicProfileCity>).detail;
+      if (!detail?.profileId) return;
+      setProfile((current) =>
+        current && current.id === detail.profileId
+          ? {
+              ...current,
+              profile_place_id: detail.profile_place_id,
+              profile_city: detail.profile_city,
+              profile_country_code: detail.profile_country_code,
+            }
+          : current
+      );
+    };
+    window.addEventListener(PROFILE_CITY_UPDATED_EVENT, onCity);
+    return () => window.removeEventListener(PROFILE_CITY_UPDATED_EVENT, onCity);
+  }, []);
+
   /** Publish success → profile: scroll top, remount Created feed, then clear one-shot nav state */
   useEffect(() => {
     if (!publishReturnToken) return;
@@ -656,10 +676,28 @@ function OwnProfilePage() {
           detailProfile.id &&
           detailProfile.user_id
         ) {
+          const photosIncluded = Object.prototype.hasOwnProperty.call(
+            detailProfile,
+            "profile_photos",
+          );
+          const echoIncluded = Object.prototype.hasOwnProperty.call(
+            detailProfile,
+            "echo_preset",
+          );
+
+          // Omit → unknown: do not coerce absent photos to [] (false known-empty).
           setCachedProfile({
             ...detailProfile,
-            profile_photos: detailProfile.profile_photos ?? [],
-            echo_preset: detailProfile.echo_preset ?? null,
+            ...(photosIncluded
+              ? {
+                  profile_photos: Array.isArray(detailProfile.profile_photos)
+                    ? detailProfile.profile_photos
+                    : [],
+                }
+              : {}),
+            ...(echoIncluded
+              ? { echo_preset: detailProfile.echo_preset ?? null }
+              : {}),
             member_no: detailProfile.member_no ?? null,
             is_private: detailProfile.is_private ?? null,
             social_media_public: detailProfile.social_media_public ?? null,
@@ -667,15 +705,42 @@ function OwnProfilePage() {
               detailProfile.p2p_discover_enabled ?? null,
           } as any);
 
-          setProfile({
-            ...detailProfile,
-            profile_photos: detailProfile.profile_photos ?? [],
-            echo_preset: detailProfile.echo_preset ?? null,
-          } as Profile);
+          setProfile((prev) => {
+            const next = {
+              ...(prev ?? {}),
+              ...detailProfile,
+            } as Profile;
+            if (!photosIncluded && prev?.profile_photos) {
+              next.profile_photos = prev.profile_photos;
+            } else if (photosIncluded) {
+              next.profile_photos = Array.isArray(detailProfile.profile_photos)
+                ? detailProfile.profile_photos
+                : [];
+            }
+            if (!echoIncluded && prev && "echo_preset" in prev) {
+              next.echo_preset = prev.echo_preset;
+            } else if (echoIncluded) {
+              next.echo_preset = detailProfile.echo_preset ?? null;
+            }
+            return next;
+          });
 
-          if (detailProfile.avatar_url) {
-            setCachedAvatar(detailProfile.user_id, detailProfile.avatar_url);
-            preloadAvatar(detailProfile.avatar_url);
+          // Authoritative identity media only — metadata-only events skip face sync.
+          if ((photosIncluded || echoIncluded) && detailProfile.user_id) {
+            const { syncAuthoritativeIdentityFace } = await import(
+              "../lib/publishProfileIdentityRow"
+            );
+            syncAuthoritativeIdentityFace({
+              userId: detailProfile.user_id,
+              avatar_url: detailProfile.avatar_url,
+              profile_photos: photosIncluded
+                ? detailProfile.profile_photos
+                : undefined,
+              echo_preset: echoIncluded
+                ? detailProfile.echo_preset
+                : undefined,
+              displayName: detailProfile.display_name ?? null,
+            });
           }
           if (detailProfile.username) {
             localStorage.setItem("my_username", detailProfile.username);
@@ -1298,6 +1363,10 @@ function OwnProfilePage() {
                 ) : profile ? (
                   <>
                     <div className="flex flex-col items-center">
+                      <ProfilePublicLocationPill
+                        city={profile.profile_city}
+                        countryCode={profile.profile_country_code}
+                      />
                       <ProfilePhotoHero
                         key={profile.id}
                         profilePhotos={profile.profile_photos}

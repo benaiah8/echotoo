@@ -78,7 +78,13 @@ describe("ProgressiveFeed empty-state flash guard", () => {
     );
   });
 
-  it("8. Home still passes PostSkeleton as loadingComponent", () => {
+  it("8. a confirmed empty feed stays settled when its tab is hidden", () => {
+    expect(feed).toContain("A confirmed empty page");
+    expect(feed).toContain("itemsRef.current.length === 0 && hasMoreRef.current");
+    expect(feed).toContain("confirmed empty page has nothing further to load");
+  });
+
+  it("9. Home still passes PostSkeleton as loadingComponent", () => {
     const section = readFileSync(
       join(root, "sections/home/HomePostsSection.tsx"),
       "utf8"

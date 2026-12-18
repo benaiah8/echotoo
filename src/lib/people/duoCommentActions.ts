@@ -5,6 +5,7 @@
 import type { PostScheduleLabelKind } from "../postScheduleLabel";
 import type { ProfileIdentityMediaSource } from "../profileIdentityMedia";
 import { joinPairUp } from "../../api/services/pairUp";
+import { resolveRequiredPhotoParticipation } from "../peoplePhotoPromptPolicy";
 import { getMyDuoComment, type MyDuoCommentLookup } from "./getMyDuoComment";
 import { joinDuoPoolAfterCreatedComment } from "./commentJoinsDuoPool";
 import {
@@ -59,6 +60,11 @@ function openSent(identity: DuoCommentIdentity, body: string): void {
   });
 }
 
+/**
+ * Shared comment-triggered pool enrollment.
+ * Photo-ineligible / unknown viewers skip silently (Approach A) — comment
+ * delivery is unchanged; no prompt, toast, sticky not-joined, or deferred join.
+ */
 async function joinUnlessAlreadyInPool(input: {
   key: string;
   sourcePostId: string;
@@ -68,6 +74,15 @@ async function joinUnlessAlreadyInPool(input: {
   if (getDuoCommentSnapshot(input.key).viewerHasActivePairUp === true) {
     return "skipped";
   }
+
+  const viewerId = getDuoCommentViewerId();
+  if (!viewerId) return "skipped";
+  const photo = resolveRequiredPhotoParticipation(viewerId);
+  if (photo.status !== "allow") {
+    /* Leave viewerHasActivePairUp unset so reopen does not sticky-retry. */
+    return "skipped";
+  }
+
   const result = await joinDuoPoolAfterCreatedComment({
     created: true,
     sourcePostId: input.sourcePostId,
@@ -76,10 +91,17 @@ async function joinUnlessAlreadyInPool(input: {
   if (result === "joined") {
     markDuoCommentPoolJoined(input.key);
     input.onJoined?.();
-  } else if (result === "failed") {
-    markDuoCommentPoolNotJoined(input.key);
+    return "joined";
   }
-  return result;
+  if (result === "photo_required") {
+    /* Backend photo policy — same as frontend skip; no sticky not-joined. */
+    return "skipped";
+  }
+  if (result === "failed") {
+    markDuoCommentPoolNotJoined(input.key);
+    return "failed";
+  }
+  return "skipped";
 }
 
 async function retryJoinOnly(input: {

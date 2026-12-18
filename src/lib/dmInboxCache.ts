@@ -224,3 +224,32 @@ export function patchDmInboxIsRequest(
   if (changed) setDmInboxCache(viewerUserId, next);
   return next;
 }
+
+/**
+ * Arch-5A.1C: identity-only inbox row patch. Does not bump list freshness,
+ * reorder, or seed group identity (avoids preserve-on-empty avatar resurrection).
+ * Unchanged row references are preserved.
+ */
+export function patchDmInboxParticipantIdentityRows(
+  viewerUserId: string,
+  apply: (row: InboxConversationRow) => InboxConversationRow,
+): boolean {
+  const key = viewerKey(viewerUserId);
+  if (!key) return false;
+  const entry = store.get(key);
+  if (!entry) return false;
+
+  let changed = false;
+  const next = entry.conversations.map((row) => {
+    const patched = apply(row);
+    if (patched !== row) changed = true;
+    return patched;
+  });
+  if (!changed) return false;
+
+  store.set(key, {
+    conversations: next,
+    updatedAt: entry.updatedAt,
+  });
+  return true;
+}

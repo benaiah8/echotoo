@@ -94,12 +94,16 @@ export function clearPhotoPromptCadenceForTests(userId: string): void {
 /**
  * Record a qualifying participation attempt and decide whether to show the prompt.
  * Never blocks participation — returns false to proceed directly.
+ *
+ * Phase A: soft reminders only while photoCount is 0. One uploaded photo ends
+ * this contextual pathway (second/third-photo nudges removed here).
  */
 export function shouldShowContextualPhotoPrompt(
   userId: string,
   photoCount: number,
 ): boolean {
   const count = clampPhotoCount(photoCount);
+  if (count >= 1) return false;
   if (count >= PROFILE_PHOTOS_MAX) return false;
   if (!userId) return false;
 

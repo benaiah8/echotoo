@@ -1,15 +1,31 @@
 // src/components/ui/Avatar.tsx
 import {
   avatarDisplayUrl,
+  isAdmissibleAvatarCacheValue,
   resolveCircleAvatarSource,
 } from "../../lib/avatarDisplayUrl";
-import React, { useState, useEffect, useMemo } from "react";
+import React, {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+} from "react";
 import {
   getCachedAvatar,
   setCachedAvatar,
   preloadAvatar,
 } from "../../lib/avatarCache";
+import {
+  avatarImgSrcMatchesExpected,
+  trimAvatarFaceToken,
+  type AvatarLoadIdentitySnap,
+} from "../../lib/avatarImageLoadIdentity";
 import { isGoogleOAuthProviderPhotoUrl } from "../../lib/people/discoverProfilePhotoSelection";
+import { shouldPersistAvatarUrlToUserCache } from "../../lib/viewerAvatarPresentation";
+
+const trimToken = trimAvatarFaceToken;
+const imgSrcMatchesExpected = avatarImgSrcMatchesExpected;
 
 export default function Avatar({
   url,
@@ -26,6 +42,13 @@ export default function Avatar({
   /** When false, sets `draggable={false}` on the avatar image. Default true (browser default). */
   imageDraggable = true,
   echoPreset,
+  /**
+   * When false, never write `url` / loaded face into `avatar_cache` for `userId`.
+   * Viewer chrome (BottomTab) must disable this so a retained prior-account URL
+   * cannot poison the newly authenticated user's cache entry.
+   * Feed / public cards keep the default (true): callers pass that person's URL.
+   */
+  persistUrlToCache = true,
 }: {
   url?: string | null;
   name?: string | null;
@@ -46,6 +69,7 @@ export default function Avatar({
   imageDraggable?: boolean;
   /** Stored Echo already on the caller. Not used to assign a new character. */
   echoPreset?: string | null;
+  persistUrlToCache?: boolean;
 }) {
   const letter =
     variant === "anon" && anonymousAvatar
@@ -53,41 +77,107 @@ export default function Avatar({
       : (name || "").trim().charAt(0).toUpperCase() || " ";
   const s = `${size}px`;
   const [showAnonymousMessage, setShowAnonymousMessage] = useState(false);
-  /** Failed upload falls through to a stored Echo, then the empty circle. */
-  const [imgFailed, setImgFailed] = useState(false);
+
+  /**
+   * Semantic tokens that failed to load for this identity.
+   * Cleared when authoritative props change (url / echo / userId).
+   * Does not delete avatar_cache entries — only skips them for this paint path.
+   */
+  const failedTokensRef = useRef<Set<string>>(new Set());
+  const [failEpoch, setFailEpoch] = useState(0);
+
+  const loadIdentityRef = useRef<AvatarLoadIdentitySnap>({
+    userId: null,
+    token: null,
+    resolvedSrc: undefined,
+  });
+
+  useEffect(() => {
+    failedTokensRef.current = new Set();
+    setFailEpoch((n) => n + 1);
+  }, [url, echoPreset, userId]);
 
   /**
    * Display precedence: anonymous → pass through.
-   * Otherwise a loadable upload, then a stored Echo preset already in hand
-   * (prop, avatar_url, or cache). Google and unresolved URLs are not photos.
-   * A non-empty upload still wins over cache. No preset is invented here.
+   * Otherwise loadable primary, then a *different* admissible cached face that
+   * has not failed, then Echo. Failed tokens are skipped (no retry loop).
+   * Google and unresolved URLs are not photos. No preset is invented here.
    */
   const displayUrl = useMemo(() => {
     if (variant === "anon") return url ?? undefined;
+
+    const failed = failedTokensRef.current;
+    const primary = trimToken(url);
+    const primaryOk =
+      primary && !failed.has(primary) ? primary : null;
+
+    const echo = trimToken(echoPreset);
+    const echoOk = echo && !failed.has(echo) ? echo : null;
+
+    let cachedUrl: string | null = null;
+    if (userId) {
+      const cached = trimToken(getCachedAvatar(userId));
+      if (
+        cached &&
+        !failed.has(cached) &&
+        isAdmissibleAvatarCacheValue(cached)
+      ) {
+        cachedUrl = cached;
+      }
+    }
+
     return resolveCircleAvatarSource({
-      url: imgFailed ? null : url,
-      echoPreset,
-      cachedUrl:
-        imgFailed || !userId ? null : getCachedAvatar(userId),
+      url: primaryOk,
+      echoPreset: echoOk,
+      cachedUrl,
     });
-  }, [variant, userId, url, echoPreset, imgFailed]);
+    // failEpoch re-reads failedTokensRef after markFailed
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- failEpoch intentional
+  }, [variant, userId, url, echoPreset, failEpoch]);
 
   useEffect(() => {
     if (!userId || variant === "anon") return;
-    const trimmed = typeof url === "string" ? url.trim() : "";
-    if (trimmed === "" || isGoogleOAuthProviderPhotoUrl(trimmed)) return;
-    const cached = getCachedAvatar(userId);
-    if (cached !== url) {
-      setCachedAvatar(userId, url as string);
-      preloadAvatar(url as string);
+    if (
+      !shouldPersistAvatarUrlToUserCache({
+        userId,
+        url,
+        persistUrlToCache,
+      })
+    ) {
+      return;
     }
-  }, [userId, variant, url]);
+    const next = typeof url === "string" ? url.trim() : "";
+    if (next === "" || isGoogleOAuthProviderPhotoUrl(next)) return;
+    const cached = getCachedAvatar(userId);
+    if (cached === next) return;
+    // Keep a different admissible warm face until this primary paints
+    // (onLoad). Replacing it here would erase the Arch-3 failure alternate.
+    if (cached && isAdmissibleAvatarCacheValue(cached)) {
+      preloadAvatar(next);
+      return;
+    }
+    setCachedAvatar(userId, next);
+    preloadAvatar(next);
+  }, [userId, variant, url, persistUrlToCache]);
 
   const resolvedAvatarSrc = avatarDisplayUrl(displayUrl);
 
-  useEffect(() => {
-    setImgFailed(false);
-  }, [url, echoPreset, userId]);
+  useLayoutEffect(() => {
+    loadIdentityRef.current = {
+      userId: typeof userId === "string" && userId.trim() ? userId.trim() : null,
+      token: displayUrl ? trimToken(displayUrl) || null : null,
+      resolvedSrc: resolvedAvatarSrc,
+    };
+  }, [userId, displayUrl, resolvedAvatarSrc]);
+
+  const markTokenFailed = (token: string | null | undefined) => {
+    const t = trimToken(token);
+    if (!t || failedTokensRef.current.has(t)) return;
+    const next = new Set(failedTokensRef.current);
+    next.add(t);
+    failedTokensRef.current = next;
+    setFailEpoch((n) => n + 1);
+  };
 
   const handleClick = () => {
     if (variant === "anon") {
@@ -148,6 +238,7 @@ export default function Avatar({
           }`}
           style={{ width: s, height: s, ...getBorderStyle() }}
           aria-label="avatar"
+          data-avatar-face-token={displayUrl ?? ""}
           {...(disableInnerPointer
             ? {}
             : {
@@ -171,14 +262,42 @@ export default function Avatar({
               className="w-full h-full object-cover rounded-full"
               loading="lazy"
               draggable={imageDraggable ? undefined : false}
-              onLoad={() => {
-                // [OPTIMIZATION: Phase 3.2] Cache the URL when it loads successfully (if userId provided)
-                if (userId && variant !== "anon" && displayUrl) {
-                  setCachedAvatar(userId, displayUrl);
+              onLoad={(e) => {
+                const snap = loadIdentityRef.current;
+                const img = e.currentTarget;
+                // Stale success for a prior src/user must not write cache.
+                if (!imgSrcMatchesExpected(img, snap.resolvedSrc)) return;
+                const liveUser =
+                  typeof userId === "string" && userId.trim()
+                    ? userId.trim()
+                    : null;
+                if (snap.userId !== liveUser) return;
+                if (variant === "anon" || !snap.token) return;
+                if (
+                  !shouldPersistAvatarUrlToUserCache({
+                    userId: snap.userId,
+                    url: snap.token,
+                    persistUrlToCache,
+                  })
+                ) {
+                  return;
                 }
+                // Paint success ≠ cross-user authorization; only persist the
+                // semantic token for the subject id that owns this request.
+                setCachedAvatar(snap.userId!, snap.token);
               }}
-              onError={() => {
-                setImgFailed(true);
+              onError={(e) => {
+                const snap = loadIdentityRef.current;
+                const img = e.currentTarget;
+                if (!imgSrcMatchesExpected(img, snap.resolvedSrc)) return;
+                const liveUser =
+                  typeof userId === "string" && userId.trim()
+                    ? userId.trim()
+                    : null;
+                if (snap.userId !== liveUser) return;
+                // Mark the semantic token that failed — keep a different
+                // admissible cache alternate available for the next resolve.
+                markTokenFailed(snap.token);
               }}
             />
           ) : variant === "default" ? (

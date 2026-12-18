@@ -200,6 +200,9 @@ export default function Hangout({
         selectedDates: post?.selected_dates ?? selectedDates,
         isRecurring: post?.is_recurring,
         recurrenceDays: post?.recurrence_days,
+        ...(post?.discovery_timezone
+          ? { eventTimeZone: post.discovery_timezone }
+          : {}),
       }),
     [
       authorRowType,

@@ -21,6 +21,7 @@ import {
   PiStarFill,
   PiThumbsUp,
 } from "react-icons/pi";
+import { useSelector } from "react-redux";
 import { cancelOpenPlan, createOpenPlan, getMyOpenPlansForSources } from "../../api/services/openPlans";
 import FutureDateTimePanel, {
   type FutureDatePickerSurface,
@@ -36,6 +37,16 @@ import {
 import { subscribeAndroidHardwareBack } from "../../lib/androidPostDetailModalBack";
 import { glassPeoplePanelClass } from "../../lib/glassActionSheetStyles";
 import { usePublishedVideoObscuringOverlay } from "../../lib/publishedMedia";
+import {
+  ensureOpenPlanPhotoParticipation,
+  recoverOpenPlanPhotoRequiredError,
+} from "../../lib/openPlanPhotoParticipationGate";
+import {
+  isPairUpPhotoPromptOpen,
+  shouldSuppressUnderlyingBackForPhotoPrompt,
+  subscribePairUpPhotoPrompt,
+} from "../../lib/pairUpPhotoPromptStore";
+import type { RootState } from "../../app/store";
 import {
   closeOpenPlanCancelConfirm,
   closeOpenPlanOverlay,
@@ -170,6 +181,13 @@ export default function OpenPlanActiveOverlay() {
   );
   const [noteDraft, setNoteDraft] = useState("");
   const [createBusy, setCreateBusy] = useState(false);
+  const authUserId = useSelector(
+    (state: RootState) => state.auth?.user?.id ?? null,
+  );
+  const photoPromptOpen = useSyncExternalStore(
+    subscribePairUpPhotoPrompt,
+    isPairUpPhotoPromptOpen,
+  );
   const [cancelBusy, setCancelBusy] = useState(false);
   const [manageHydrateBusy, setManageHydrateBusy] = useState(false);
   const [manageHydrateFailed, setManageHydrateFailed] = useState(false);
@@ -311,7 +329,7 @@ export default function OpenPlanActiveOverlay() {
       createOpen,
       discardConfirmOpen,
       dirty: createDraftDirty,
-      busy: createBusy,
+      busy: createBusy || photoPromptOpen,
     });
     switch (plan.kind) {
       case "noop-busy":
@@ -327,7 +345,13 @@ export default function OpenPlanActiveOverlay() {
       default:
         return;
     }
-  }, [createBusy, createDraftDirty, createOpen, discardConfirmOpen]);
+  }, [
+    createBusy,
+    createDraftDirty,
+    createOpen,
+    discardConfirmOpen,
+    photoPromptOpen,
+  ]);
   const requestCreateCloseRef = useRef(requestCreateClose);
   requestCreateCloseRef.current = requestCreateClose;
 
@@ -370,6 +394,7 @@ export default function OpenPlanActiveOverlay() {
   const createSwipeBlocked =
     !createSheetVisible ||
     createBusy ||
+    photoPromptOpen ||
     discardConfirmOpen ||
     showDatePanel ||
     createSwipeExitHold;
@@ -380,7 +405,7 @@ export default function OpenPlanActiveOverlay() {
       createOpen,
       discardConfirmOpen,
       dirty: createDraftDirty,
-      busy: createBusy,
+      busy: createBusy || photoPromptOpen,
     });
     switch (plan.kind) {
       case "noop-busy":
@@ -421,6 +446,7 @@ export default function OpenPlanActiveOverlay() {
     createOpen,
     createSwipeExitHold,
     discardConfirmOpen,
+    photoPromptOpen,
     postId,
   ]);
 
@@ -465,6 +491,7 @@ export default function OpenPlanActiveOverlay() {
   };
 
   const applyCreateBackPlan = useCallback(() => {
+    if (shouldSuppressUnderlyingBackForPhotoPrompt()) return;
     if (manageOpen) {
       if (cancelBusy) return;
       closeOpenPlanOverlayTop();
@@ -481,7 +508,7 @@ export default function OpenPlanActiveOverlay() {
       discardConfirmOpen,
       dirty: createDraftDirty,
       keyboardEditableFocused,
-      busy: createBusy,
+      busy: createBusy || photoPromptOpen,
     });
 
     switch (plan.kind) {
@@ -508,6 +535,7 @@ export default function OpenPlanActiveOverlay() {
     createOpen,
     discardConfirmOpen,
     manageOpen,
+    photoPromptOpen,
   ]);
 
   useEffect(() => {
@@ -547,13 +575,24 @@ export default function OpenPlanActiveOverlay() {
   };
 
   const handleCreate = async () => {
-    if (!postId || createBusy) return;
+    if (!postId || createBusy || photoPromptOpen) return;
     if (!selectedDate) {
       pulseDateTime();
       return;
     }
     if (!schedule || isPastSchedule) {
       pulseDateTime();
+      return;
+    }
+    const userId = authUserId;
+    if (!userId) return;
+    if (
+      !ensureOpenPlanPhotoParticipation({
+        userId,
+        intentKey: `open-plan-create:${postId}`,
+      })
+    ) {
+      /* Required prompt; create draft stays on this overlay. Deliberate Create again. */
       return;
     }
     setCreateBusy(true);
@@ -567,7 +606,15 @@ export default function OpenPlanActiveOverlay() {
       requestPeopleTabSuccessPulse("open_plan");
       closeOpenPlanOverlay();
       showOpenPlanJoinToast(postId, opportunityCreated.id);
-    } catch {
+    } catch (err) {
+      if (
+        recoverOpenPlanPhotoRequiredError(err, {
+          userId,
+          intentKey: `open-plan-create:${postId}`,
+        })
+      ) {
+        return;
+      }
       toast.error(peopleUiCopy.openPlanCreateError);
     } finally {
       setCreateBusy(false);
@@ -666,7 +713,7 @@ export default function OpenPlanActiveOverlay() {
   };
 
   const showGuide = noteDraft.length === 0;
-  const busy = createBusy;
+  const busy = createBusy || photoPromptOpen;
   const dateTimeActive = showDatePanel;
   const needsDate = selectedDate == null;
   const composeSummary = selectedDate

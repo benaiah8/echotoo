@@ -5,7 +5,7 @@
  * Reuses api/services/boundedTagCatalog cache (90s, dedupe). No polling.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   buildStaticBoundedTagCatalogFallback,
   canSatisfyTagQueryFromCachedPopular,
@@ -19,6 +19,26 @@ import {
 } from "../api/services/boundedTagCatalog";
 import { sortBoundedTagCatalogEntries } from "../lib/boundedTagCatalog";
 import { HOME_INTEREST_STATIC_TAG_VOCABULARY } from "../lib/homeInterestTagCatalog";
+import {
+  discoveryRequestScope,
+  getInternationalReleaseEpoch,
+  subscribeDiscoveryIdentity,
+  subscribeInternationalDiscoveryClosed,
+} from "../lib/discoveryRequest";
+
+export function tagCatalogScopeAction(input: {
+  enabled: boolean;
+  loadedScope: string | null;
+  scope: string;
+}): "idle" | "invalidate" | "load" {
+  if (!input.enabled) {
+    return input.loadedScope != null && input.loadedScope !== input.scope
+      ? "invalidate"
+      : "idle";
+  }
+  if (input.loadedScope === input.scope) return "idle";
+  return "load";
+}
 
 const DEFAULT_SERVER_SEARCH_DEBOUNCE_MS = 320;
 
@@ -109,6 +129,18 @@ export function useBoundedTagCatalogBrowser(
   const popularGenRef = useRef(0);
   const searchGenRef = useRef(0);
   const lastServerQueryRef = useRef<string | null>(null);
+  const loadedScopeRef = useRef<string | null>(null);
+  const discoveryScope = useSyncExternalStore(
+    subscribeDiscoveryIdentity,
+    discoveryRequestScope,
+    () => ""
+  );
+  const releaseEpoch = useSyncExternalStore(
+    subscribeInternationalDiscoveryClosed,
+    getInternationalReleaseEpoch,
+    () => 0
+  );
+  const catalogScope = enabled ? `${discoveryScope}|r${releaseEpoch}` : discoveryScope;
 
   const normalizedSearch = useMemo(
     () => normalizeBoundedTagCatalogQuery(search),
@@ -124,7 +156,20 @@ export function useBoundedTagCatalogBrowser(
 
   // Popular load when the surface opens — cache reuse / dedupe in the service.
   useEffect(() => {
-    if (!enabled) return;
+    const action = tagCatalogScopeAction({
+      enabled,
+      loadedScope: loadedScopeRef.current,
+      scope: catalogScope,
+    });
+    if (action === "idle") return;
+    if (action === "invalidate") {
+      loadedScopeRef.current = null;
+      setServerPopular([]);
+      setSource("static_fallback");
+      setError(null);
+      return;
+    }
+    loadedScopeRef.current = catalogScope;
 
     const cached = peekPopularBoundedTagCatalog();
     if (cached && cached.length > 0) {
@@ -154,7 +199,7 @@ export function useBoundedTagCatalogBrowser(
     return () => {
       cancelled = true;
     };
-  }, [enabled]);
+  }, [enabled, catalogScope]);
 
   // Reset server-search pane when query clears.
   useEffect(() => {

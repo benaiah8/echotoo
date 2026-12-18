@@ -19,7 +19,61 @@ export type IncomingFollowRow = {
   username: string | null;
   displayName: string | null;
   avatarUrl: string | null;
+  /** Compact Echo from profiles (Arch-5B). Absent when unknown. */
+  echoPreset?: string | null;
 };
+
+/** Arch-5B: pure hydrate of one incoming row from profile/cache/previous. */
+export function mapIncomingFollowIdentity(args: {
+  followerId: string;
+  followingId: string;
+  createdAt: string;
+  profile?: {
+    user_id?: string | null;
+    username?: string | null;
+    display_name?: string | null;
+    avatar_url?: string | null;
+    echo_preset?: string | null;
+  } | null;
+  cached?: {
+    user_id?: string | null;
+    username?: string | null;
+    display_name?: string | null;
+    avatar_url?: string | null;
+    echo_preset?: string | null;
+  } | null;
+  previous?: IncomingFollowRow | null;
+}): IncomingFollowRow {
+  const { profile, cached, previous } = args;
+  const next: IncomingFollowRow = {
+    followerId: args.followerId,
+    followingId: args.followingId,
+    createdAt: args.createdAt,
+    userId: profile?.user_id ?? cached?.user_id ?? previous?.userId ?? null,
+    username: profile?.username ?? cached?.username ?? previous?.username ?? null,
+    displayName:
+      profile?.display_name ??
+      cached?.display_name ??
+      previous?.displayName ??
+      null,
+    avatarUrl:
+      profile?.avatar_url ?? cached?.avatar_url ?? previous?.avatarUrl ?? null,
+  };
+  if (profile && Object.prototype.hasOwnProperty.call(profile, "echo_preset")) {
+    next.echoPreset = profile.echo_preset ?? null;
+  } else if (
+    cached &&
+    Object.prototype.hasOwnProperty.call(cached, "echo_preset")
+  ) {
+    next.echoPreset = cached.echo_preset ?? null;
+  } else if (
+    previous &&
+    Object.prototype.hasOwnProperty.call(previous, "echoPreset")
+  ) {
+    next.echoPreset = previous.echoPreset ?? null;
+  }
+  return next;
+}
 
 export type IncomingFollowPhase = "cold" | "ready" | "error";
 
@@ -188,13 +242,14 @@ async function fetchIncoming(
       username: string | null;
       display_name: string | null;
       avatar_url: string | null;
+      echo_preset?: string | null;
     }
   >();
   let hydrated = false;
   if (hydrate && reconciled.rows.length > 0) {
     const { data: profileRows, error: profileError } = await supabase
       .from("profiles")
-      .select("id, user_id, username, display_name, avatar_url")
+      .select("id, user_id, username, display_name, avatar_url, echo_preset")
       .in(
         "id",
         reconciled.rows.map((row) => row.followerId)
@@ -214,6 +269,7 @@ async function fetchIncoming(
           username: null,
           displayName: null,
           avatarUrl: null,
+          echoPreset: null,
         })),
         hydrated: false,
         updatedAt: Date.now(),
@@ -243,17 +299,17 @@ async function fetchIncoming(
     rows: settled.rows.map((row) => {
       const profile = profiles.get(row.followerId);
       const cached = profile ? null : getProfileCached(row.followerId);
-      const previous = snapshot.rows.find((item) => item.followerId === row.followerId);
-      return {
+      const previous = snapshot.rows.find(
+        (item) => item.followerId === row.followerId,
+      );
+      return mapIncomingFollowIdentity({
         followerId: row.followerId,
         followingId: row.followingId,
         createdAt: row.createdAt,
-        userId: profile?.user_id ?? cached?.user_id ?? previous?.userId ?? null,
-        username: profile?.username ?? cached?.username ?? previous?.username ?? null,
-        displayName:
-          profile?.display_name ?? cached?.display_name ?? previous?.displayName ?? null,
-        avatarUrl: profile?.avatar_url ?? cached?.avatar_url ?? previous?.avatarUrl ?? null,
-      };
+        profile,
+        cached,
+        previous,
+      });
     }),
     updatedAt: Date.now(),
   });

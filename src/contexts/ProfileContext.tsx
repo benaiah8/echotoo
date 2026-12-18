@@ -22,6 +22,10 @@ export type Profile = {
   social_media_public?: boolean; // Whether social media links are visible publicly even when account is private
   /** Own-profile only. Reciprocal Discover preference. */
   p2p_discover_enabled?: boolean | null;
+  /** Optional public city. Not a browsing preference. */
+  profile_place_id?: number | null;
+  profile_city?: string | null;
+  profile_country_code?: string | null;
 };
 
 type Ctx = {

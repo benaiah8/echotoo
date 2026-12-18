@@ -7,6 +7,12 @@ interface DrawerProfileCardProps {
   username: string | null;
   display_name: string | null;
   avatar_url: string | null;
+  /** Compact Echo for Avatar (Arch-5B.2a RSVP / shared drawers). */
+  echoPreset?: string | null;
+  /**
+   * Auth user id for avatar_cache when known. Falls back to `id` (often profile id).
+   */
+  avatarUserId?: string | null;
   onClick?: (e?: React.MouseEvent) => void;
   showFollowButton?: boolean;
   onFollowChange?: (nowFollowing: boolean) => void; // Callback for follow status changes
@@ -34,6 +40,8 @@ export default function DrawerProfileCard({
   username,
   display_name,
   avatar_url,
+  echoPreset,
+  avatarUserId,
   onClick,
   showFollowButton = false,
   onFollowChange,
@@ -74,10 +82,11 @@ export default function DrawerProfileCard({
       >
         <Avatar
           url={avatar_url || undefined}
+          echoPreset={echoPreset}
           name={display_name || "User"}
           size={avatarSize}
           variant={avatarVariant}
-          userId={id} // Pass profile ID for caching
+          userId={avatarUserId?.trim() || id}
           tightLineBox={isPill}
         />
       </div>

@@ -4,6 +4,10 @@
  */
 import { SESSION_SUPERSEDED_ERROR, sessionStillOwns } from "./sessionOwnership";
 
+/** Exact release-gate text. A generic 403 or 42501 is not this outcome. */
+export const INTERNATIONAL_DISCOVERY_CLOSED_MESSAGE =
+  "international discovery is not active";
+
 export type TransportFailureKind =
   | "cancelled"
   | "superseded"
@@ -12,6 +16,12 @@ export type TransportFailureKind =
   | "forbidden"
   | "server"
   | "failed";
+
+export type DiscoveryRequestOutcome =
+  | "data"
+  | "empty"
+  | TransportFailureKind
+  | "closed-scope";
 
 export type FeedPresentation =
   | "uninitialized"
@@ -78,6 +88,46 @@ export function classifyTransportFailure(error: unknown): TransportFailureKind {
     return "network";
   }
   return "failed";
+}
+
+/**
+ * Classify one geographic discovery response.
+ * Generation is checked before the closed-scope message so a late rejection
+ * cannot become an empty page for the identity that is current now.
+ */
+export function classifyDiscoveryRequestOutcome(input: {
+  error: unknown | null;
+  rowCount: number;
+  startedGeneration: number;
+  currentGeneration: number;
+}): DiscoveryRequestOutcome {
+  if (input.startedGeneration !== input.currentGeneration) return "superseded";
+  if (input.error) {
+    if (
+      readMessage(input.error).includes(INTERNATIONAL_DISCOVERY_CLOSED_MESSAGE)
+    ) {
+      return "closed-scope";
+    }
+    return classifyTransportFailure(input.error);
+  }
+  return input.rowCount > 0 ? "data" : "empty";
+}
+
+/** Only a real page, including a genuine empty page, may end the catalog. */
+export function authoritativeFeedCountAllowed(
+  outcome: DiscoveryRequestOutcome
+): boolean {
+  return outcome === "data" || outcome === "empty";
+}
+
+/** The caught-up footer is genuine exhaustion, never a closed city. */
+export function caughtUpFooterVisible(input: {
+  hasMore: boolean;
+  itemCount: number;
+  closedScope: boolean;
+}): boolean {
+  if (input.closedScope) return false;
+  return !input.hasMore && input.itemCount > 0;
 }
 
 /**

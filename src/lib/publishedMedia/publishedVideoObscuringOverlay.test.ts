@@ -209,6 +209,24 @@ describe("wiring — Share / Rating / Group / eligibility gates", () => {
     expect(rating).not.toContain("setPublishedVideoSoundPreferenceMuted");
   });
 
+  it("Filters, People filters, and Activities claim the shared pause", () => {
+    expect(read("src/components/home/HomeFiltersOverlay.tsx")).toContain(
+      'usePublishedVideoObscuringOverlay(open, "home-filters-overlay")',
+    );
+    expect(read("src/pages/people/PeopleFilterSheet.tsx")).toContain(
+      'usePublishedVideoObscuringOverlay(open, "people-filter-sheet")',
+    );
+    expect(read("src/components/messages/ActivitiesOverlay.tsx")).toContain(
+      'usePublishedVideoObscuringOverlay(presented, "activities-overlay")',
+    );
+    expect(read("src/components/discovery/DiscoveryLocationSheet.tsx")).toContain(
+      'usePublishedVideoObscuringOverlay(open, "discovery-location-sheet")',
+    );
+    expect(read("src/components/discovery/InviteFriendsSheet.tsx")).toContain(
+      'usePublishedVideoObscuringOverlay(open, "invite-friends-sheet")',
+    );
+  });
+
   it("hook is event-driven (open effect only) — no timers/IO/polling", () => {
     const hook = read(
       "src/lib/publishedMedia/usePublishedVideoObscuringOverlay.ts",

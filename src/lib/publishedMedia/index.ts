@@ -261,6 +261,19 @@ export {
   shouldSilencePublishedPlayBecauseInactive,
 } from "./publishedVideoInactiveSilence";
 export {
+  resolvePublishedVideoEffectiveMuted,
+  isPublishedVideoAudiblePolicyDenial,
+  shouldLatchAudibleAutoplayBlocked,
+  shouldResetAudibleAutoplayBlocked,
+  resolvePublishedVideoAutoplayMutePlan,
+  shouldSkipPublishedPlayReconciliation,
+  resolveExplicitUnmuteDenialRecovery,
+} from "./publishedVideoAudibleAutoplay";
+export type {
+  PublishedVideoPlayIntent,
+  AudibleAutoplayLatchResetReason,
+} from "./publishedVideoAudibleAutoplay";
+export {
   measurePublishedMediaViewportEffectiveRatio,
   evaluatePublishedListPlaybackEligibility,
 } from "./publishedListVideoPlaybackEligibility";

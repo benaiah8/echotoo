@@ -38,6 +38,7 @@ import {
 } from "../../lib/people/peopleDiscoverAppearanceFocus";
 import PeopleDiscoverFeedSkeleton from "./PeopleDiscoverFeedSkeleton";
 import PeoplePlansGroupsFeedSkeleton from "./PeoplePlansGroupsFeedSkeleton";
+import { noteDiscoverBrowseScrollFromScroller } from "../../lib/peoplePhotoBrowseGate";
 
 export type PeopleFeedListProps = {
   children: ReactNode;
@@ -104,6 +105,10 @@ export type PeopleFeedListProps = {
    * off, resetting, refreshing, or in error.
    */
   exhaustedFooter?: ReactNode;
+  /** Viewer id for Discover browsing photo requirement (Events list). */
+  browsePhotoGateUserId?: string | null;
+  /** When false, scroll still syncs position but does not accumulate browse gate. */
+  browsePhotoGateAllow?: boolean;
 }
 
 export default function PeopleFeedList({
@@ -127,8 +132,15 @@ export default function PeopleFeedList({
   paginationSuspended = false,
   presentationPending = false,
   exhaustedFooter = null,
+  browsePhotoGateUserId = null,
+  browsePhotoGateAllow = false,
 }: PeopleFeedListProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const lastBrowseScrollTopRef = useRef(0);
+  const browsePhotoGateUserIdRef = useRef(browsePhotoGateUserId);
+  browsePhotoGateUserIdRef.current = browsePhotoGateUserId;
+  const browsePhotoGateAllowRef = useRef(browsePhotoGateAllow);
+  browsePhotoGateAllowRef.current = browsePhotoGateAllow;
   const seenMarkedRef = useRef<Set<string>>(new Set());
   const paginationSuspendedRef = useRef(paginationSuspended);
   paginationSuspendedRef.current = paginationSuspended;
@@ -509,6 +521,14 @@ export default function PeopleFeedList({
         pendingScrollRestoreRef.current = false;
         hiddenFeedRef.current = false;
         rememberPeopleFeedScroll(scrollMemoryKey, root);
+        noteDiscoverBrowseScrollFromScroller({
+          userId: browsePhotoGateUserIdRef.current,
+          scroller: root,
+          lastScrollTopRef: lastBrowseScrollTopRef,
+          allow: browsePhotoGateAllowRef.current,
+        });
+      } else {
+        lastBrowseScrollTopRef.current = root.scrollTop;
       }
       measureFeed();
 

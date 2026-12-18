@@ -2,15 +2,18 @@
  * M3B — viewer-scoped conversation participant ID/metadata cache for group headers.
  * No message bodies. Seeded when People/Settings/mutations load members — not on every open.
  * Preserves real per-member joined_at for latest-joined ordering.
+ *
+ * Arch-5A.1: preserve optional echo_preset through toMeta / round-trip, and prime
+ * avatar_cache with the compact resolved face (not raw Google-only URLs).
  */
 
 import type { ConversationMemberRow } from "../api/services/messaging";
-import { setCachedAvatar } from "./avatarCache";
 import {
   clearGroupConversationIdentityCache,
   removeGroupConversationIdentity,
   setGroupConversationIdentityMembers,
 } from "./groupConversationIdentityCache";
+import { primeMessagingParticipantAvatarCache } from "./messagingParticipantFacePrime";
 
 export type ParticipantMemberMeta = {
   user_id: string;
@@ -19,6 +22,11 @@ export type ParticipantMemberMeta = {
   display_name: string | null;
   username: string | null;
   avatar_url: string | null;
+  /**
+   * Optional Echo from ConversationMemberRow (M9.3 / Arch-5A.1).
+   * Absent = unknown; null = explicit empty; string = preset token.
+   */
+  echo_preset?: string | null;
 };
 
 export type DmConversationParticipantsEntry = {
@@ -57,7 +65,7 @@ function toMeta(m: ConversationMemberRow): ParticipantMemberMeta {
     typeof m.joined_at === "string" && m.joined_at.trim()
       ? m.joined_at.trim()
       : "";
-  return {
+  const base: ParticipantMemberMeta = {
     user_id: m.user_id,
     role: typeof m.role === "string" ? m.role : String(m.role ?? "member"),
     joined_at: joined,
@@ -65,13 +73,20 @@ function toMeta(m: ConversationMemberRow): ParticipantMemberMeta {
     username: m.username ?? null,
     avatar_url: m.avatar_url ?? null,
   };
+  // Preserve omit vs null vs string — same contract as parseConversationMemberRow.
+  if (Object.prototype.hasOwnProperty.call(m, "echo_preset")) {
+    base.echo_preset =
+      typeof m.echo_preset === "string"
+        ? m.echo_preset
+        : m.echo_preset === null
+          ? null
+          : null;
+  }
+  return base;
 }
 
 function primeAvatarFromMeta(m: ParticipantMemberMeta) {
-  const url = (m.avatar_url ?? "").trim();
-  if (url && m.user_id) {
-    setCachedAvatar(m.user_id, url);
-  }
+  primeMessagingParticipantAvatarCache(m);
 }
 
 export function getDmConversationParticipantsCache(
@@ -87,14 +102,20 @@ export function getDmConversationParticipantsCache(
 export function participantsEntryToMemberRows(
   entry: DmConversationParticipantsEntry
 ): ConversationMemberRow[] {
-  return entry.members.map((m) => ({
-    user_id: m.user_id,
-    role: m.role,
-    joined_at: m.joined_at,
-    display_name: m.display_name,
-    username: m.username,
-    avatar_url: m.avatar_url,
-  }));
+  return entry.members.map((m) => {
+    const row: ConversationMemberRow = {
+      user_id: m.user_id,
+      role: m.role,
+      joined_at: m.joined_at,
+      display_name: m.display_name,
+      username: m.username,
+      avatar_url: m.avatar_url,
+    };
+    if (Object.prototype.hasOwnProperty.call(m, "echo_preset")) {
+      row.echo_preset = m.echo_preset ?? null;
+    }
+    return row;
+  });
 }
 
 export function setDmConversationParticipantsCache(
@@ -133,6 +154,43 @@ export function removeDmConversationParticipantsCache(
 export function clearDmConversationParticipantsCache(): void {
   store.clear();
   clearGroupConversationIdentityCache();
+}
+
+/**
+ * Arch-5A.1C: patch matching participant identity in viewer-scoped entries.
+ * Preserves unchanged member object references. Does not clear conversations.
+ * Does not mirror into group identity (caller owns coordinated identity patch).
+ */
+export function patchDmConversationParticipantsIdentity(
+  viewerUserId: string,
+  subjectUserId: string,
+  apply: (member: ParticipantMemberMeta) => ParticipantMemberMeta,
+): boolean {
+  const viewer = (viewerUserId ?? "").trim();
+  const subject = (subjectUserId ?? "").trim();
+  if (!viewer || !subject) return false;
+
+  const prefix = `${viewer}:`;
+  let anyChanged = false;
+  for (const [key, entry] of [...store.entries()]) {
+    if (!key.startsWith(prefix)) continue;
+    let membersChanged = false;
+    const members = entry.members.map((m) => {
+      if (m.user_id !== subject) return m;
+      const next = apply(m);
+      if (next !== m) membersChanged = true;
+      return next;
+    });
+    if (!membersChanged) continue;
+    anyChanged = true;
+    touchOrder(key, {
+      ...entry,
+      members,
+      memberCount: members.length,
+      updatedAt: Date.now(),
+    });
+  }
+  return anyChanged;
 }
 
 /** Test-only. */

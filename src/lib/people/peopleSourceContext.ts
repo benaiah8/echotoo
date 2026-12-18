@@ -10,7 +10,7 @@
  * - One shared surface clock drives minute remaps; no per-card timers.
  */
 
-import { HOME_EVENT_TIMEZONE } from "../homeFeedConstants";
+import { discoveryCalendarTimeZone } from "../timeZones";
 import { getMatchedOccurrenceDayKey } from "../homeMatchedOccurrence";
 import type { PairUpCandidate } from "./types";
 import {
@@ -212,7 +212,7 @@ export function preparePeopleScheduleForOccurrenceWindow(
       {
         occursFrom,
         occursTo,
-        occursTz: HOME_EVENT_TIMEZONE,
+        occursTz: discoveryCalendarTimeZone(),
       }
     );
     if (!matchedOccurrenceDayKey) return null;
@@ -223,7 +223,7 @@ export function preparePeopleScheduleForOccurrenceWindow(
       isRecurring: row.source_is_recurring,
       recurrenceDays: row.source_recurrence_days,
       now: wall,
-      timeZone: HOME_EVENT_TIMEZONE,
+      timeZone: discoveryCalendarTimeZone(),
       matchedOccurrenceDayKey,
     });
     return preparedToPeopleSchedulePrep(prepared);
@@ -308,7 +308,7 @@ export function peopleSourceContextEffectiveTimeZone(
 ): string {
   const occursFrom = window?.occursFrom?.trim() || "";
   const occursTo = window?.occursTo?.trim() || "";
-  if (occursFrom && occursTo) return HOME_EVENT_TIMEZONE;
+  if (occursFrom && occursTo) return discoveryCalendarTimeZone();
   return resolveViewerTimeZone(explicit);
 }
 
@@ -336,7 +336,7 @@ export function peopleSourceContextEntryFingerprint(
         {
           occursFrom,
           occursTo,
-          occursTz: HOME_EVENT_TIMEZONE,
+          occursTz: discoveryCalendarTimeZone(),
         }
       ) ?? "";
   }

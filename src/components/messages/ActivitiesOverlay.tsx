@@ -16,6 +16,7 @@ import { subscribeAndroidHardwareBack } from "../../lib/androidPostDetailModalBa
 import { useOverlayEdgeSwipeDismiss } from "../../hooks/useOverlayEdgeSwipeDismiss";
 import { useOverlayContentSwipeDismiss } from "../../hooks/useOverlayContentSwipeDismiss";
 import { useOverlayBackgroundScrollLock } from "../../hooks/useOverlayBackgroundScrollLock";
+import { usePublishedVideoObscuringOverlay } from "../../lib/publishedMedia";
 import { useHomePullToRefresh } from "../../hooks/useHomePullToRefresh";
 import { getLatestEligibleActivityCreatedAt } from "../../api/services/notifications";
 import { getViewerAuthUserId } from "../../api/services/follows";
@@ -105,6 +106,7 @@ export default function ActivitiesOverlay({ open, onClose }: Props) {
 
   // Lock while the sheet is visually present (through exit), not merely while `open`.
   useOverlayBackgroundScrollLock(presented);
+  usePublishedVideoObscuringOverlay(presented, "activities-overlay");
 
   const finishDismiss = useCallback(() => {
     if (closingRef.current) return;

@@ -1,5 +1,6 @@
 // src/lib/supabaseClient.ts
 import { createClient } from "@supabase/supabase-js";
+import { geographicEndpointIsDisposableLocal, geographicLabOptIn } from "./geographicLabGuard";
 import {
   isDefinitiveInvalidRefreshFailure,
   latchInvalidRefresh,
@@ -7,6 +8,10 @@ import {
 
 const url = import.meta.env.VITE_SUPABASE_URL!;
 const anon = import.meta.env.VITE_SUPABASE_ANON_KEY!;
+
+if (geographicLabOptIn() && !geographicEndpointIsDisposableLocal(url)) {
+  throw new Error("Geographic lab refused a Supabase URL that is not the disposable local stack.");
+}
 
 function requestUrl(input: RequestInfo | URL): string {
   if (typeof input === "string") return input;

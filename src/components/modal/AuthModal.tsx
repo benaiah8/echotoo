@@ -99,23 +99,32 @@ async function finalizeAppleProfileClientSync(userId: string): Promise<void> {
   };
 
   const { setCachedProfile } = await import("../../lib/profileCache");
-  const { setCachedAvatar, preloadAvatar } = await import(
-    "../../lib/avatarCache"
+  const { syncAuthoritativeIdentityFace } = await import(
+    "../../lib/publishProfileIdentityRow"
   );
   const { clearCachedFollowCounts } = await import(
     "../../lib/followCountsCache"
   );
 
   setCachedProfile(profilePayload);
-  if (profilePayload.avatar_url) {
-    setCachedAvatar(profilePayload.user_id, profilePayload.avatar_url);
-    preloadAvatar(profilePayload.avatar_url);
-  }
+  // Full selected row — resolve face (not raw Google avatar_url) then clear/replace.
+  syncAuthoritativeIdentityFace({
+    userId: profilePayload.user_id,
+    avatar_url: profilePayload.avatar_url,
+    profile_photos: profilePayload.profile_photos,
+    echo_preset: profilePayload.echo_preset,
+    displayName: profilePayload.display_name,
+  });
   clearCachedFollowCounts(row.id);
 
   window.dispatchEvent(
     new CustomEvent("profile:updated", {
-      detail: { id: row.id, profile: profilePayload },
+      detail: {
+        id: row.id,
+        user_id: row.user_id,
+        profile: profilePayload,
+        feedInvalidation: "identity" as const,
+      },
     })
   );
 }

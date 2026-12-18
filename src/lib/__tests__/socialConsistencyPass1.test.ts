@@ -30,6 +30,11 @@ vi.mock("../../api/services/groupUp", () => ({
   classifyGroupUpRequestError: vi.fn(() => "other"),
 }));
 
+vi.mock("../groupUpPhotoParticipationGate", () => ({
+  ensureGroupUpPhotoParticipation: () => true,
+  recoverGroupUpPhotoRequiredError: () => false,
+}));
+
 vi.mock("../showGroupUpRequestToast", () => ({
   showGroupUpRequestToast: vi.fn(),
   showGroupUpWithdrawnToast: vi.fn(),

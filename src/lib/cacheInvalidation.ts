@@ -28,6 +28,7 @@ import { invalidatePostDetailCache } from "../api/queries/getPostById";
 import { invalidatePairUpForPost } from "./pairUpCache";
 import { clearCachedRSVPData } from "./rsvpCache";
 import {
+  classifyProfileUpdateFeedInvalidation,
   invalidateCachesAfterProfileDisplayUpdate,
   parseProfileAuthorDisplayPayload,
 } from "./profileAuthorSync";
@@ -163,6 +164,7 @@ export function setupCacheInvalidationListeners(): void {
 
     const profilePayload = parseProfileAuthorDisplayPayload(event.detail);
     const postsUserId = profilePayload?.user_id ?? null;
+    const feedKind = classifyProfileUpdateFeedInvalidation(event.detail);
 
     // Do not clear profile row here — FullScreenProfileCreation / editors write fresh
     // data first; clearing caused stale UI and races with OwnProfilePage. Still
@@ -172,8 +174,13 @@ export function setupCacheInvalidationListeners(): void {
       posts: postsUserId ? [postsUserId] : [],
     });
 
-    if (postsUserId) {
-      invalidateCachesAfterProfileDisplayUpdate(postsUserId).catch((error) => {
+    // Thin / XP-only: no author payload → no Home wipe.
+    // Identity-only: targeted author list caches; retain Home persistence.
+    // Structural / ambiguous: full Home wipe (privacy/visibility safety).
+    if (postsUserId && feedKind !== "thin") {
+      invalidateCachesAfterProfileDisplayUpdate(postsUserId, {
+        wipeHomeFeed: feedKind === "structural",
+      }).catch((error) => {
         console.warn(
           "[CacheInvalidation] Failed to clear author display caches:",
           error

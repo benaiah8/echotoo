@@ -1,7 +1,6 @@
 import {
   inspectCachedProfileByUserId,
-  peekCachedProfileByUserIdExpired,
-  getCachedProfile,
+  inspectCachedProfile,
 } from "./profileCache";
 import { normalizeProfilePhotos } from "./profilePhotos";
 
@@ -32,6 +31,8 @@ function fromCachedRow(
 /**
  * Cache-only viewer profile for photo-prompt decisions.
  * Never performs a Profile SELECT — returns null on cache miss.
+ * Thin primes that omit `profile_photos` also return null so eligibility
+ * stays UNKNOWN instead of false NO-PHOTO.
  */
 export function getCachedViewerProfileForPhotoPrompt(
   userId: string,
@@ -40,8 +41,8 @@ export function getCachedViewerProfileForPhotoPrompt(
 
   const byUser = inspectCachedProfileByUserId(userId);
   if (byUser?.data) {
-    const resolved = fromCachedRow(byUser.data, userId);
-    if (resolved) return resolved;
+    if (!byUser.profilePhotosKnown) return null;
+    return fromCachedRow(byUser.data, userId);
   }
 
   const storedProfileId =
@@ -50,24 +51,11 @@ export function getCachedViewerProfileForPhotoPrompt(
       : null;
 
   if (storedProfileId) {
-    const cached = getCachedProfile(storedProfileId);
-    if (cached) {
-      const resolved = fromCachedRow(cached, userId);
-      if (resolved) return resolved;
+    const hit = inspectCachedProfile(storedProfileId);
+    if (hit?.data && hit.profilePhotosKnown) {
+      return fromCachedRow(hit.data, userId);
     }
   }
 
-  const peek = peekCachedProfileByUserIdExpired(userId);
-  if (peek) {
-    return fromCachedRow(peek, userId);
-  }
-
   return null;
-}
-
-/** @deprecated Use getCachedViewerProfileForPhotoPrompt (cache-only, sync). */
-export function resolveViewerProfileForPhotoPrompt(
-  userId: string,
-): Promise<ResolvedViewerProfileForPhotoPrompt | null> {
-  return Promise.resolve(getCachedViewerProfileForPhotoPrompt(userId));
 }

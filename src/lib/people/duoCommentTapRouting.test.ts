@@ -1,6 +1,18 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const resolveRequiredPhotoParticipation = vi.fn(
+  (_userId: string): { status: "allow" | "unknown" | "require_photo" } => ({
+    status: "allow",
+  }),
+);
+
+vi.mock("../peoplePhotoPromptPolicy", () => ({
+  resolveRequiredPhotoParticipation: (userId: string) =>
+    resolveRequiredPhotoParticipation(userId),
+}));
+
 import { routeDuoCommentTap } from "./duoCommentActions";
 import {
   applyDuoCommentListFlags,
@@ -37,6 +49,10 @@ function absentLookup(): MyDuoCommentLookup {
 }
 
 describe("Duo comment tap routing", () => {
+  beforeEach(() => {
+    resolveRequiredPhotoParticipation.mockReturnValue({ status: "allow" });
+  });
+
   it("opens a writable composer when this session already confirmed there is no comment", async () => {
     setDuoCommentViewerForTests("viewer-1");
     markDuoCommentIdle(key());

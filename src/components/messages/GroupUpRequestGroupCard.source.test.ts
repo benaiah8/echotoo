@@ -105,7 +105,9 @@ describe("GroupUpRequestGroupCard presentation (source)", () => {
 
   it("uses cache-first requester previews and the 1 vs 2+ preview rules", () => {
     const src = readCard();
-    expect(src).toContain("getCachedAvatar");
+    expect(src).toContain("readViewerScopedFaceToken");
+    expect(src).not.toMatch(/getItem\(\s*["']my_avatar_url["']\s*\)/);
+    expect(src).not.toMatch(/readLocal\(\s*["']my_avatar_url["']\s*\)/);
     expect(src).toContain("getCachedGroupUpRequesters");
     expect(src).toContain("subscribeGroupUpRequestersCache");
     expect(src).toContain("useSyncExternalStore");

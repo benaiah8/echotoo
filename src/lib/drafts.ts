@@ -53,6 +53,18 @@ export type DraftMeta = {
   ownerUserId?: string;
   /** V4 create flow: persisted Place/Event choice (survives Place→Event conversion). */
   createPostType?: "hangout" | "experience";
+  /**
+   * City explicitly chosen for this draft. Absent means the composer may
+   * still use a confirmed device city. A browsing city is never stored here.
+   */
+  contentPlace?: {
+    geonameId: number;
+    name: string;
+    admin1Name: string | null;
+    countryCode: string;
+    countryName: string | null;
+    timeZone: string;
+  } | null;
   /** PASS C1: stable local media order (images + at most one video). */
   mediaOrder?: DraftMediaOrderItem[];
   /** PASS C1: storage URL → stable image clientId map. */
@@ -90,6 +102,38 @@ export function persistDraftCreatePostType(
   if (isEditModeActive()) return;
   const prev = readDraftMetaRecord();
   writeDraftMetaRecord({ ...prev, createPostType: type });
+  notifyLocalDraftPersisted();
+}
+
+export function readDraftContentPlace(): DraftMeta["contentPlace"] {
+  const place = readDraftMetaRecord().contentPlace;
+  if (!place || typeof place !== "object") return null;
+  if (
+    typeof place.geonameId !== "number" ||
+    typeof place.name !== "string" ||
+    !place.name.trim() ||
+    typeof place.countryCode !== "string" ||
+    typeof place.timeZone !== "string"
+  ) {
+    return null;
+  }
+  return {
+    geonameId: place.geonameId,
+    name: place.name.trim(),
+    admin1Name: typeof place.admin1Name === "string" ? place.admin1Name : null,
+    countryCode: place.countryCode,
+    countryName: typeof place.countryName === "string" ? place.countryName : null,
+    timeZone: place.timeZone,
+  };
+}
+
+/** Persist an explicit content city into the existing local draft. */
+export function persistDraftContentPlace(
+  place: NonNullable<DraftMeta["contentPlace"]> | null,
+): void {
+  if (isEditModeActive()) return;
+  const prev = readDraftMetaRecord();
+  writeDraftMetaRecord({ ...prev, contentPlace: place });
   notifyLocalDraftPersisted();
 }
 

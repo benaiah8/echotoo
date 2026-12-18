@@ -439,7 +439,7 @@ describe("own Profile rail reuse + caption / self actions (source)", () => {
     expect(src).toContain("expressPairUpInterest");
     expect(src).toContain("settleProfileConnect");
     expect(src).toContain("completePairUpMatch");
-    expect(src).toContain("openPairUpPhotoPrompt");
+    expect(src).toContain("openRequiredPhotoParticipationPrompt");
     expect(src).toContain("showProfileConnectToast");
     expect(src).toContain("viewer_profile_connected");
     expect(src).toContain("viewer_duo_interested");

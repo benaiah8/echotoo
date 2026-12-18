@@ -14,6 +14,11 @@ import {
 } from "../lib/people/peopleListFilter";
 import { scheduleAfterPeopleFirstPaint } from "../lib/peopleActivationPaint";
 import { useTabActive } from "../router/PersistentTabContainer.new";
+import {
+  hiddenDiscoveryPresentation,
+  useBrowsingDiscoveryScope,
+  useLiveDiscoveryScope,
+} from "../lib/useBrowsingDiscoveryScope";
 
 export type UseOpenPlanCandidatesResult = {
   candidates: OpenPlanCandidate[];
@@ -71,16 +76,22 @@ export function useOpenPlanCandidates(options?: {
   enabled?: boolean;
   /** Dates only. A name query is dropped before the request and the cache key. */
   filter?: PeopleListFilter | null;
+  followBrowsing?: boolean;
 }): UseOpenPlanCandidatesResult {
   const limit = options?.limit ?? 20;
   const enabled = options?.enabled === true;
+  const followBrowsing = options?.followBrowsing === true;
+  const followBrowsingRef = useRef(followBrowsing);
+  followBrowsingRef.current = followBrowsing;
   const dateFilter: PeopleListFilter | null = options?.filter
     ? {
         occursFrom: options.filter.occursFrom,
         occursTo: options.filter.occursTo,
       }
     : null;
-  const filterKey = peopleListFilterCacheKey(dateFilter);
+  const browsingScope = useBrowsingDiscoveryScope(followBrowsing);
+  const liveScope = useLiveDiscoveryScope();
+  const filterKey = peopleListFilterCacheKey(dateFilter) + browsingScope;
   const filterRef = useRef(dateFilter);
   filterRef.current = dateFilter;
   /** Pause automatic soft refresh while People tab is hidden (Duo pattern). */
@@ -110,6 +121,37 @@ export function useOpenPlanCandidates(options?: {
   const nextCursorRef = useRef(nextCursor);
   nextCursorRef.current = nextCursor;
   const seenFilterKeyRef = useRef<string | null>(null);
+  const [paintedScope, setPaintedScope] = useState(filterKey);
+  const hiddenRows = hiddenDiscoveryPresentation({
+    follow: followBrowsing,
+    liveScope,
+    heldScope: browsingScope,
+    hasPaintedRows: candidates.length > 0,
+  });
+  if (hiddenRows.dropPaintedRows) {
+    candidatesRef.current = [];
+    hasLoadedRef.current = false;
+    nextCursorRef.current = null;
+    setCandidates([]);
+    setHasMore(false);
+    setNextCursor(null);
+    setHasLoaded(false);
+    setLoading(false);
+    setError(null);
+  }
+  if (followBrowsing && paintedScope !== filterKey) {
+    setPaintedScope(filterKey);
+    seenFilterKeyRef.current = "";
+    candidatesRef.current = [];
+    hasLoadedRef.current = false;
+    nextCursorRef.current = null;
+    setCandidates([]);
+    setHasMore(false);
+    setNextCursor(null);
+    setHasLoaded(false);
+    setLoading(true);
+    setError(null);
+  }
   const inflightRef = useRef<Promise<void> | null>(null);
   const listGenerationRef = useRef(0);
 
@@ -178,6 +220,7 @@ export function useOpenPlanCandidates(options?: {
           hasCursor: Boolean(page.next_cursor),
         });
       } catch (err) {
+        if (err instanceof Error && err.message === "discovery-superseded") return;
         if (genAtStart !== listGenerationRef.current) return;
         setError(toError(err));
         if (!hasLoadedRef.current) {
@@ -238,6 +281,7 @@ export function useOpenPlanCandidates(options?: {
       hasLoadedRef.current = true;
       setError(null);
     } catch (err) {
+      if (err instanceof Error && err.message === "discovery-superseded") return;
       if (gen !== listGenerationRef.current) return;
       setError(toError(err));
       if (!usable) throw err;
@@ -298,7 +342,7 @@ export function useOpenPlanCandidates(options?: {
       return;
     }
     // Keep deck memory while People is hidden; resume soft checks on return.
-    if (!peopleActive) return;
+    if (!peopleActive || !followBrowsingRef.current) return;
 
     if (seenFilterKeyRef.current !== filterKey) {
       const firstFilter = seenFilterKeyRef.current === null;
@@ -359,7 +403,7 @@ export function useOpenPlanCandidates(options?: {
     return () => {
       cancelDeferred?.();
     };
-  }, [enabled, userId, peopleActive, revalidate, filterKey]);
+  }, [enabled, userId, peopleActive, followBrowsing, revalidate, filterKey]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -399,6 +443,7 @@ export function useOpenPlanCandidates(options?: {
         hasMore: page.has_more,
       });
     } catch (err) {
+      if (err instanceof Error && err.message === "discovery-superseded") return;
       if (gen !== listGenerationRef.current) return;
       setError(toError(err));
       throw err;

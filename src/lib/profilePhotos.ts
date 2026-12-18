@@ -75,7 +75,13 @@ export function normalizeEchoPreset(value: unknown): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-/** True when the user has at least one real profile photo path/URL. */
+/**
+ * True when `profile_photos` has any nonempty string entry after normalize.
+ * Does **not** apply presentation filters (Google OAuth CDN / Echo presets).
+ * For soft participation eligibility, use
+ * {@link hasManagedOwnUploadedProfilePhoto} from
+ * `profilePhotoParticipationEligibility` (not display loadability).
+ */
 export function hasRealProfilePhoto(
   photos: string[] | null | undefined,
 ): boolean {

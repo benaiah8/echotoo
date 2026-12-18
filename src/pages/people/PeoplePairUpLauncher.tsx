@@ -281,6 +281,7 @@ export default function PeoplePairUpLauncher({
       key: "viewer",
       slot: "front",
       avatarUrl: viewer.avatarUrl,
+      echoPreset: viewer.echoPreset,
       userId: viewer.userId,
     });
     if (candidates[1]) {
@@ -297,7 +298,11 @@ export default function PeoplePairUpLauncher({
   const idleSlots: StackSlot[] = ["backLeft", "front", "backRight"];
   const showDevPhotoFallback =
     import.meta.env.DEV && !hasCandidates && DEV_FALLBACK_PHOTO_URLS.length >= 3;
-  const viewerSrc = resolveCardSrc(viewer.avatarUrl, viewer.userId);
+  const viewerSrc = resolveCardSrc(
+    viewer.avatarUrl,
+    viewer.userId,
+    viewer.echoPreset,
+  );
   const devFaces: Array<{
     key: string;
     slot: StackSlot;

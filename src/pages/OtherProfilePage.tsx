@@ -67,7 +67,7 @@ import {
   AvatarPreviewLightboxAction,
 } from "../components/profile/AvatarPreviewLightbox";
 import ProfilePhotoHero from "../components/profile/ProfilePhotoHero";
-import ProfileIdentityRow from "../components/profile/ProfileIdentityRow";
+import ProfileIdentityRow, { ProfilePublicLocationPill } from "../components/profile/ProfileIdentityRow";
 import SocialMediaLinks from "../components/profile/SocialMediaLinks";
 import ShareProfileModal from "../components/profile/ShareProfileModal";
 import ProfileHeroAvatarAtmosphere from "../components/profile/ProfileHeroAvatarAtmosphere";
@@ -112,8 +112,10 @@ import {
   USAGE_DESTINATION_SETTLE_MS,
 } from "../lib/usageAnalytics";
 import {
+  PROFILE_CITY_UPDATED_EVENT,
   PROFILE_TAB_REFRESH_EVENT,
 } from "../lib/homeRefreshEvents";
+import type { PublicProfileCity } from "../lib/profileLocation";
 import { useHomePullToRefresh } from "../hooks/useHomePullToRefresh";
 import { nextProfileHeaderHiddenFromScroll } from "../lib/profileHeaderScrollChrome";
 
@@ -516,6 +518,25 @@ export default function OtherProfilePage({
     return () =>
       window.removeEventListener(PROFILE_TAB_REFRESH_EVENT, onTabRefresh);
   }, [isOtherProfileVisible, profile?.user_id, profile?.id, username]);
+
+  useEffect(() => {
+    const onCity = (event: Event) => {
+      const detail = (event as CustomEvent<PublicProfileCity>).detail;
+      if (!detail?.profileId) return;
+      setProfile((current) =>
+        current && current.id === detail.profileId
+          ? {
+              ...current,
+              profile_place_id: detail.profile_place_id,
+              profile_city: detail.profile_city,
+              profile_country_code: detail.profile_country_code,
+            }
+          : current
+      );
+    };
+    window.addEventListener(PROFILE_CITY_UPDATED_EVENT, onCity);
+    return () => window.removeEventListener(PROFILE_CITY_UPDATED_EVENT, onCity);
+  }, []);
 
   const {
     pullPx,
@@ -1447,6 +1468,10 @@ export default function OtherProfilePage({
                 ) : profile ? (
                   <>
                     <div className="flex flex-col items-center">
+                      <ProfilePublicLocationPill
+                        city={profile.profile_city}
+                        countryCode={profile.profile_country_code}
+                      />
                       <ProfilePhotoHero
                         key={profile.id}
                         profilePhotos={profile.profile_photos}
@@ -1493,8 +1518,6 @@ export default function OtherProfilePage({
                             ? profile.username.trim()
                             : null
                         }
-                        city={profile.profile_city}
-                        countryCode={profile.profile_country_code}
                         nameMuted={
                           !profile.display_name?.trim() &&
                           !profile.username?.trim()

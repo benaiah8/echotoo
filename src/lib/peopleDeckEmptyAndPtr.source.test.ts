@@ -68,8 +68,8 @@ describe("People PTR ownership + empty cards", () => {
 
   it("9–12: empty Duo/Discover/Plans/Groups New use shared card", () => {
     expect(overlay).toContain("<PeopleDeckEmptyCard");
-    expect(overlay).toContain('emptyKind = isDiscoverScope ? ("discover"');
-    expect(overlay).toContain('("duo" as const)');
+    expect(overlay).toContain('kind={visualScope === "discover" ? "discover" : "duo"}');
+    expect(overlay).toContain('geographic: visualScope === "discover"');
     expect(plans).toContain('kind="plans"');
     expect(plans).toContain("<PeopleDeckEmptyCard");
     expect(groups).toContain('kind="groups_new"');
@@ -96,7 +96,8 @@ describe("People PTR ownership + empty cards", () => {
     expect(emptyCard).toContain("peopleMineUnseenEdgeRingStyle");
     expect(emptyCard).not.toContain("PEOPLE_MINE_UNSEEN_EDGE_GRADIENT");
     expect(emptyCard).toContain("PEOPLE_EDGE_CARD_SURFACE_CLASS");
-    expect(emptyCard).toContain("#f2efe6_94%");
+    expect(emptyCard).toContain("#d5d8de");
+    expect(emptyCard).not.toContain("#f2efe6");
     expect(emptyCard).toContain("data-people-deck-carousel-host");
     expect(media).toContain("export function peopleMineUnseenEdgeRingStyle");
   });
@@ -174,7 +175,7 @@ describe("People PTR ownership + empty cards", () => {
     expect(overlay).toContain("appHomePath()");
     expect(copy).toContain('discoverEmpty: "Nothing to discover yet"');
     expect(overlay).toMatch(
-      /isDiscoverScope[\s\S]*ctaLabel=\{[\s\S]*undefined/
+      /visualScope === "discover"[\s\S]*ctaLabel: visualScope === "discover"[\s\S]*undefined/
     );
     expect(copy).toContain('openPlansEmpty: "No open plans yet"');
     expect(copy).toContain(

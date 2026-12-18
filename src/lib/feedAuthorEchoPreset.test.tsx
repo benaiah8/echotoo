@@ -53,7 +53,9 @@ describe("feed and detail author Echo", () => {
     const body = read("src/components/detail/PostDetailBody.tsx");
     const post = read("src/components/Post.tsx");
 
-    expect(feed.match(/echo_preset/g)?.length).toBeGreaterThanOrEqual(4);
+    // Concurrent feed path: author is RPC passthrough (`author: post.author`).
+    // echo_preset remains on the author type; the old profiles! join selects were removed.
+    expect(feed.match(/echo_preset/g)?.length).toBeGreaterThanOrEqual(2);
     expect(feed).toContain("author: post.author");
     expect(feed).toContain("author_id: post.author_id");
     expect(feed).not.toContain("getProfilesByUserIds");

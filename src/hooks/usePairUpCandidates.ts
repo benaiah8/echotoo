@@ -26,6 +26,11 @@ import {
 import { isNativeApp } from "../lib/storage/utils/capacitorDetection";
 import { scheduleAfterPeopleFirstPaint } from "../lib/peopleActivationPaint";
 import { useTabActive } from "../router/PersistentTabContainer.new";
+import {
+  hiddenDiscoveryPresentation,
+  useBrowsingDiscoveryScope,
+  useLiveDiscoveryScope,
+} from "../lib/useBrowsingDiscoveryScope";
 import { peopleDebugRecord } from "../lib/people/peopleDeckDebug";
 import {
   noteDiscoverLoadAttemptStart as noteDiscoverLoadAttemptStartRaw,
@@ -312,6 +317,8 @@ export function usePairUpCandidates(options?: {
    */
   enabled?: boolean;
   filter?: PeopleListFilter | null;
+  /** When false, keep the last loaded city and do not request on a location change. */
+  followBrowsing?: boolean;
   /**
    * When false, this deck is mounted but another Discover body owns the screen.
    * Defaults true so My Plans and callers that omit it keep their current fetch.
@@ -322,6 +329,9 @@ export function usePairUpCandidates(options?: {
   const limit = options?.limit ?? 20;
   const kind = options?.kind ?? PAIR_UP_DECK_KIND_MY_PLANS;
   const enabled = options?.enabled !== false;
+  const followBrowsing = options?.followBrowsing === true;
+  const followBrowsingRef = useRef(followBrowsing);
+  followBrowsingRef.current = followBrowsing;
   const presentationActive = options?.presentationActive !== false;
   const presentationActiveRef = useRef(presentationActive);
   presentationActiveRef.current = presentationActive;
@@ -351,7 +361,12 @@ export function usePairUpCandidates(options?: {
         : peekDiscoverSessionWindow(userId)
       : null;
   const rankingKey = discoverRankingCacheSuffix(sessionWindow);
-  const listIdentity = `${filterKey}${rankingKey}`;
+  const browsingFollow = isDiscover && followBrowsing;
+  const browsingScope = useBrowsingDiscoveryScope(browsingFollow);
+  const liveScope = useLiveDiscoveryScope();
+  const discoveryScope = isDiscover ? browsingScope : "";
+  const scopedFilterKey = `${filterKey}${discoveryScope}`;
+  const listIdentity = `${scopedFilterKey}${rankingKey}`;
   const rankingRevision = isDiscover ? discoverSessionRevision : 0;
 
   const peopleActiveRef = useRef(peopleActive);
@@ -393,6 +408,37 @@ export function usePairUpCandidates(options?: {
   const discoverFirstPageIdsRef = useRef<Set<string>>(new Set());
   /** 0-based Discover page index for DEV completeness diagnostics. */
   const discoverPageIndexRef = useRef(0);
+  const [paintedScope, setPaintedScope] = useState(discoveryScope);
+  const hiddenRows = hiddenDiscoveryPresentation({
+    follow: browsingFollow,
+    liveScope,
+    heldScope: browsingScope,
+    hasPaintedRows: isDiscover && candidates.length > 0,
+  });
+  if (hiddenRows.dropPaintedRows) {
+    candidatesRef.current = [];
+    hasLoadedRef.current = false;
+    nextCursorRef.current = null;
+    setCandidates([]);
+    setHasMore(false);
+    setNextCursor(null);
+    setHasLoaded(false);
+    setLoading(false);
+    setError(null);
+  }
+  if (isDiscover && followBrowsing && paintedScope !== discoveryScope) {
+    setPaintedScope(discoveryScope);
+    seenFilterKeyRef.current = "";
+    candidatesRef.current = [];
+    hasLoadedRef.current = false;
+    nextCursorRef.current = null;
+    setCandidates([]);
+    setHasMore(false);
+    setNextCursor(null);
+    setHasLoaded(false);
+    setLoading(true);
+    setError(null);
+  }
 
   const resetDeckLocalState = useCallback(
     (opts?: { hasLoaded?: boolean; clearRetention?: boolean }) => {
@@ -630,6 +676,7 @@ export function usePairUpCandidates(options?: {
         hasLoadedRef.current = true;
         setError(null);
       } catch (err) {
+        if (err instanceof Error && err.message === "discovery-superseded") return;
         if (genAtStart !== listGenerationRef.current) {
           if (isDiscoverRef.current) {
             noteDiscoverLoadCandidatesDiscarded({
@@ -945,6 +992,7 @@ export function usePairUpCandidates(options?: {
         cycleReceived: discoverCycleReceivedIdsRef.current.size,
       });
     } catch (err) {
+      if (err instanceof Error && err.message === "discovery-superseded") return;
       if (gen !== listGenerationRef.current) return;
       if (userIdRef.current !== uid) return;
       const rpcErr = toPairUpRpcError(err);
@@ -996,6 +1044,7 @@ export function usePairUpCandidates(options?: {
     if (userId === undefined) return;
     if (!userId) return;
     if (!peopleActive) return;
+    if (isDiscover && !followBrowsingRef.current) return;
     if (isDiscover && !presentationActiveRef.current) return;
 
     if (isDiscover && isOwnP2pDiscoverDisabled(userId)) {
@@ -1008,7 +1057,9 @@ export function usePairUpCandidates(options?: {
     const surfaceActive = pairUpSurfaceActive({
       peopleActive: true,
       enabled: true,
-      followBrowsing: presentationActiveRef.current,
+      followBrowsing:
+        (!isDiscover || followBrowsingRef.current) &&
+        presentationActiveRef.current,
     });
 
     if (seenFilterKeyRef.current !== listIdentity) {
@@ -1053,7 +1104,7 @@ export function usePairUpCandidates(options?: {
       cacheSourcePostId,
       0,
       kind,
-      filterKey,
+      scopedFilterKey,
       rankingKey
     );
     if (!cached && holdIdentityFetchRef.current) {
@@ -1117,7 +1168,7 @@ export function usePairUpCandidates(options?: {
           cacheSourcePostId,
           0,
           kind,
-          filterKey,
+          scopedFilterKey,
           rankingKey
         ),
       })
@@ -1126,6 +1177,7 @@ export function usePairUpCandidates(options?: {
       cancelDeferred = scheduleAfterPeopleFirstPaint(
         () => {
           if (!peopleActiveRef.current || !enabledRef.current) return;
+          if (isDiscoverRef.current && !followBrowsingRef.current) return;
           if (isDiscoverRef.current && !presentationActiveRef.current) return;
           if (!userIdRef.current) return;
           fired = true;
@@ -1135,6 +1187,7 @@ export function usePairUpCandidates(options?: {
           isStillCurrent: () =>
             peopleActiveRef.current === true &&
             enabledRef.current === true &&
+            (!isDiscoverRef.current || followBrowsingRef.current === true) &&
             presentationActiveRef.current === true,
         }
       );
@@ -1153,6 +1206,7 @@ export function usePairUpCandidates(options?: {
     userId,
     sourcePostId,
     peopleActive,
+    followBrowsing,
     presentationActive,
     kind,
     isDiscover,
@@ -1160,6 +1214,7 @@ export function usePairUpCandidates(options?: {
     resetDeckLocalState,
     noteDiscoverCycleReceived,
     filterKey,
+    scopedFilterKey,
     listIdentity,
     rankingKey,
     rankingRevision,
@@ -1242,7 +1297,8 @@ export function usePairUpCandidates(options?: {
         surfaceActive: pairUpSurfaceActive({
           peopleActive: peopleActiveRef.current,
           enabled: enabledRef.current,
-          followBrowsing: presentationActiveRef.current,
+          followBrowsing:
+            followBrowsingRef.current && presentationActiveRef.current,
         }),
       });
       if (disposition === "reset") {
@@ -1433,6 +1489,7 @@ export function usePairUpCandidates(options?: {
         hasMore: page.has_more,
       });
     } catch (err) {
+      if (err instanceof Error && err.message === "discovery-superseded") return;
       if (gen !== listGenerationRef.current) return;
       if (userIdRef.current !== uid) return;
       // Keep hasMore true so near-end / prefetch can retry — no permanent latch.

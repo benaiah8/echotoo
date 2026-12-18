@@ -9,6 +9,7 @@ import { createComment } from "../../api/services/comments";
 import Avatar from "./Avatar";
 import { supabase } from "../../lib/supabaseClient";
 import { getViewerAuthUserId } from "../../api/services/follows";
+import { readViewerScopedCachedAvatar } from "../../lib/viewerAvatarPresentation";
 import { imgUrlPublic } from "../../lib/img";
 import { uploadImage } from "../../api/services/mediaUpload";
 import { PiCaretUp, PiImage, PiPaperPlaneRight, PiX } from "react-icons/pi";
@@ -192,41 +193,36 @@ export default function FloatingCommentInput({
     return () => window.removeEventListener("scroll", handleScroll);
   }, [isModal]);
 
-  // Get current user profile from cache first
+  // Get current user profile — viewer-scoped cache, never my_avatar_url (Arch-5B).
   useEffect(() => {
     const getUserProfile = async () => {
-      // Try to get from cache first
-      const cachedProfile = localStorage.getItem("my_avatar_url");
+      const userId = await getViewerAuthUserId();
+      if (!userId) return;
+
+      const scopedAvatar = readViewerScopedCachedAvatar(userId);
       const cachedUsername = localStorage.getItem("my_username");
       const cachedDisplayName = localStorage.getItem("my_display_name");
 
-      if (cachedProfile && cachedUsername && cachedDisplayName) {
+      if (scopedAvatar && cachedUsername && cachedDisplayName) {
         setUserProfile({
           username: cachedUsername,
           display_name: cachedDisplayName,
-          avatar_url: cachedProfile,
+          avatar_url: scopedAvatar,
         });
-        return;
       }
 
-      // Fallback to API if cache is empty
-      const userId = await getViewerAuthUserId();
-      if (userId) {
-        // [PHASE 2.3 - OPTIMIZATION] Use getProfileByUserId() for caching and deduplication
-        // Why: Centralizes profile fetching, reduces duplicate profiles?select=id requests
-        const { getProfileByUserId } = await import(
-          "../../api/services/follows"
-        );
-        const profile = await getProfileByUserId(userId);
+      const { getProfileByUserId } = await import(
+        "../../api/services/follows"
+      );
+      const profile = await getProfileByUserId(userId);
 
-        if (profile) {
-          setUserProfile({
-            username: profile.username || "",
-            display_name: profile.display_name || "",
-            avatar_url: profile.avatar_url || undefined,
-            echo_preset: profile.echo_preset,
-          });
-        }
+      if (profile) {
+        setUserProfile({
+          username: profile.username || "",
+          display_name: profile.display_name || "",
+          avatar_url: profile.avatar_url || undefined,
+          echo_preset: profile.echo_preset,
+        });
       }
     };
     getUserProfile();

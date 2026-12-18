@@ -46,6 +46,9 @@ export type PairUpCandidate = {
   profile_id: string | null;
   bio: string | null;
   source_caption: string | null;
+  source_timezone?: string | null;
+  source_label?: string | null;
+  source_country_code?: string | null;
   source_type: "hangout" | "experience" | null;
   source_created_at: string | null;
   source_selected_dates: string[] | null;
@@ -144,6 +147,9 @@ export type OpenPlanCandidate = {
   /** Public creator name. Null when missing or blank. Not a profile-open key. */
   display_name: string | null;
   source_caption: string | null;
+  source_timezone?: string | null;
+  source_label?: string | null;
+  source_country_code?: string | null;
   source_type: "experience" | null;
   /** Bulk request state for the viewer. Accepted plans are excluded from the deck. */
   my_request_status: "pending" | null;
@@ -198,6 +204,9 @@ export type OpenPlanIncomingRequest = {
   bio: string | null;
   source_post_id: string;
   source_caption: string | null;
+  source_timezone?: string | null;
+  source_label?: string | null;
+  source_country_code?: string | null;
   source_type: "experience" | null;
   plan_description: string | null;
   occurs_at: string;
@@ -225,6 +234,9 @@ export type OpenPlanRequestGroup = {
   source_post_id: string;
   plan_description: string | null;
   source_caption: string | null;
+  source_timezone?: string | null;
+  source_label?: string | null;
+  source_country_code?: string | null;
   occurs_at: string | null;
   occurs_time_explicit: boolean;
   pending_count: number;
@@ -347,6 +359,9 @@ export type ProfileSocialOpportunity = {
   source_post_id: string;
   source_type: "hangout" | "experience";
   source_caption: string | null;
+  source_timezone?: string | null;
+  source_label?: string | null;
+  source_country_code?: string | null;
   source_cover_url: string | null;
   source_author_id: string;
   source_author_profile_id: string | null;
@@ -354,6 +369,8 @@ export type ProfileSocialOpportunity = {
   source_author_display_name: string | null;
   source_author_username: string | null;
   source_author_avatar_url: string | null;
+  /** Compact Echo from list_profile_social_opportunities (Arch-5B.2b). */
+  source_author_echo_preset?: string | null;
   source_selected_dates: string[] | null;
   source_recurrence_days: string[] | null;
   source_is_recurring: boolean | null;
@@ -392,6 +409,9 @@ export type GroupUpCandidate = {
   /** Null when `source_unavailable`. */
   source_type: "hangout" | "experience" | null;
   source_caption: string | null;
+  source_timezone?: string | null;
+  source_label?: string | null;
+  source_country_code?: string | null;
   source_selected_dates: string[] | null;
   source_recurrence_days: string[] | null;
   source_is_recurring: boolean | null;
@@ -452,6 +472,9 @@ export type GroupUpIncomingRequest = {
   source_post_id: string;
   source_type: "hangout" | "experience" | null;
   source_caption: string | null;
+  source_timezone?: string | null;
+  source_label?: string | null;
+  source_country_code?: string | null;
   occurs_at: string | null;
   /** false = date-only intent; never display internal noon. Missing → true. */
   occurs_time_explicit: boolean;
@@ -544,4 +567,5 @@ export type GroupUpRequestErrorKind =
   | "already_member"
   | "declined"
   | "blocked"
+  | "photo_required"
   | "unknown";

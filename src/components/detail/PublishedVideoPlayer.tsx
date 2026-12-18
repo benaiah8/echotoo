@@ -70,7 +70,6 @@ import {
   shouldApplyPosterProvisionalVideoDimensions,
   posterProvisionalDimensionsAlreadyApplied,
   resolvePublishedVideoHandoffLatchUi,
-  resolvePublishedVideoHandoffPlayMute,
   resolvePublishedVideoPlayback,
   resolvePublishedVideoSeekPlaybackAction,
   setPublishedVideoSoundPreferenceMuted,
@@ -96,6 +95,13 @@ import {
   shouldSuppressCompetingPlayDuringHandoff,
   waitForPublishedVideoSeekSettled,
   publishedVideoObjectIdentity,
+  resolvePublishedVideoEffectiveMuted,
+  isPublishedVideoAudiblePolicyDenial,
+  shouldLatchAudibleAutoplayBlocked,
+  shouldResetAudibleAutoplayBlocked,
+  resolvePublishedVideoAutoplayMutePlan,
+  shouldSkipPublishedPlayReconciliation,
+  resolveExplicitUnmuteDenialRecovery,
   type PublishedMediaItem,
   type PublishedVideoPlaybackSnapshot,
 } from "../../lib/publishedMedia";
@@ -121,12 +127,7 @@ function canPlayNativeHls(video: HTMLVideoElement): boolean {
 
 /** Autoplay blocked with sound — safe to retry muted once. */
 function isAutoplaySoundBlockedError(err: unknown): boolean {
-  if (!err || typeof err !== "object") return true;
-  const name = String((err as { name?: unknown }).name ?? "");
-  if (name === "AbortError") return false;
-  if (name === "NotAllowedError") return true;
-  // Some WebViews omit name; treat generic play() rejection as retryable once.
-  return name === "" || name === "Error" || name === "DOMException";
+  return isPublishedVideoAudiblePolicyDenial(err, true);
 }
 
 /** Buffered media ahead of currentTime (seconds). */
@@ -277,6 +278,11 @@ export default function PublishedVideoPlayer({
   const hlsAttachedRef = useRef(false);
   /** Autoplay rejected by browser even after muted retry — do not loop. */
   const autoplayRejectedRef = useRef(false);
+  /**
+   * Browser denied audible autoplay for this media lifecycle.
+   * Separate from preference and from total autoplayRejectedRef.
+   */
+  const audibleAutoplayBlockedRef = useRef(false);
   /** Distinguishes autoplay intent from manual play. */
   const playIntentRef = useRef<"none" | "autoplay" | "manual">("none");
   /** Protects idle tearDown while list ownership render catches up. */
@@ -938,21 +944,41 @@ export default function PublishedVideoPlayer({
       }
       const intent = playIntentRef.current;
       const preferredMuted = getPublishedVideoPreferredMuted();
-      const mutePlan = opts?.fromHandoff
-        ? resolvePublishedVideoHandoffPlayMute({
-            snapshotMuted: Boolean(opts.snapshotMuted),
-            preferredMuted,
-          })
-        : {
-            initialMuted: preferredMuted,
-            allowMutedRetry: !preferredMuted,
-          };
+      // Only an explicit user play gesture may bypass the audible-autoplay latch.
+      const allowAudibleAttempt = Boolean(opts?.explicitManualPlay);
+      const mutePlan = resolvePublishedVideoAutoplayMutePlan({
+        preferredMuted,
+        audibleAutoplayBlocked: audibleAutoplayBlockedRef.current,
+        allowAudibleAttempt,
+        fromHandoff: Boolean(opts?.fromHandoff),
+        snapshotMuted: opts?.snapshotMuted,
+      });
+      const effectiveMuted = mutePlan.initialMuted;
       const logBase = {
         mediaKey: item.key,
         playIntent: intent,
         isActive,
         isWarm,
       };
+      if (
+        shouldSkipPublishedPlayReconciliation({
+          userWantsPlay: userWantsPlayRef.current,
+          videoPaused: video.paused,
+          videoEnded: Boolean(video.ended),
+          elementMuted: video.muted,
+          effectiveMuted,
+        })
+      ) {
+        setPlaying(true);
+        setPlayPending(false);
+        logPublishedVideoState("play-result", {
+          ...collectDiag({
+            playResult: "played",
+            reason: "already-permitted",
+          }),
+        });
+        return "played";
+      }
       const finishPlayed = (): "played" | "rejected" | "aborted" => {
         if (
           shouldAbortPublishedPlayBecauseNotActive({
@@ -1028,11 +1054,7 @@ export default function PublishedVideoPlayer({
           return "aborted";
         }
         const initialMuted = mutePlan.initialMuted;
-        if (opts?.fromHandoff) {
-          video.muted = initialMuted;
-        } else {
-          video.muted = preferredMuted;
-        }
+        video.muted = initialMuted;
         mutedRef.current = video.muted;
         setMuted(video.muted);
         await video.play();
@@ -1040,6 +1062,16 @@ export default function PublishedVideoPlayer({
       } catch (err) {
         const kind = classifyPublishedVideoPlayError(err);
         const playErrorName = publishedVideoPlayErrorName(err);
+        const attemptedUnmuted = !mutePlan.initialMuted;
+        if (
+          shouldLatchAudibleAutoplayBlocked({
+            playIntent: intent,
+            attemptedUnmuted,
+            error: err,
+          })
+        ) {
+          audibleAutoplayBlockedRef.current = true;
+        }
         const retryMuted = shouldRetryPublishedVideoPlayMuted({
           errorKind: kind,
           allowMutedRetry: mutePlan.allowMutedRetry,
@@ -1051,7 +1083,7 @@ export default function PublishedVideoPlayer({
           !retryMuted &&
           kind === "abort" &&
           !(
-            !mutePlan.initialMuted &&
+            attemptedUnmuted &&
             isAutoplaySoundBlockedError(err) &&
             (intent === "autoplay" || intent === "manual")
           )
@@ -1067,7 +1099,7 @@ export default function PublishedVideoPlayer({
         }
         if (
           retryMuted ||
-          (!mutePlan.initialMuted &&
+          (attemptedUnmuted &&
             isAutoplaySoundBlockedError(err) &&
             (intent === "autoplay" || intent === "manual"))
         ) {
@@ -1082,6 +1114,7 @@ export default function PublishedVideoPlayer({
             video.muted = true;
             mutedRef.current = true;
             setMuted(true);
+            // Muted success must not clear audible-autoplay block.
             await video.play();
             const played = finishPlayed();
             if (intent === "manual" && played === "played") {
@@ -1676,6 +1709,9 @@ export default function PublishedVideoPlayer({
     });
     lastHandoffMediaKeyRef.current = item.key;
     if (!reset) return;
+    if (shouldResetAudibleAutoplayBlocked("media-key")) {
+      audibleAutoplayBlockedRef.current = false;
+    }
     logPublishedVideoState("media-key-change", {
       playerId: playerIdRef.current,
       surface: mode,
@@ -1862,10 +1898,14 @@ export default function PublishedVideoPlayer({
     let cancelled = false;
     const gen = ++autoplayGenRef.current;
     const preferredMuted = getPublishedVideoPreferredMuted();
+    const effectiveMuted = resolvePublishedVideoEffectiveMuted({
+      preferredMuted,
+      audibleAutoplayBlocked: audibleAutoplayBlockedRef.current,
+    });
     playIntentRef.current = "autoplay";
     userWantsPlayRef.current = true;
-    setMuted(preferredMuted);
-    mutedRef.current = preferredMuted;
+    setMuted(effectiveMuted);
+    mutedRef.current = effectiveMuted;
     setPlayPending(true);
     logPublishedVideoState("autoplay-start", collectDiag({ reason: "eligible" }));
 
@@ -1960,6 +2000,7 @@ export default function PublishedVideoPlayer({
         });
         autoplayGenRef.current += 1;
         autoplayRejectedRef.current = false;
+        // Do not clear audibleAutoplayBlockedRef — resume must stay muted if blocked.
         manualPlayInFlightRef.current = false;
         tearDownPlayback();
         return;
@@ -1989,10 +2030,14 @@ export default function PublishedVideoPlayer({
       autoplayGenRef.current += 1;
       const gen = autoplayGenRef.current;
       const preferredMuted = getPublishedVideoPreferredMuted();
+      const effectiveMuted = resolvePublishedVideoEffectiveMuted({
+        preferredMuted,
+        audibleAutoplayBlocked: audibleAutoplayBlockedRef.current,
+      });
       playIntentRef.current = "autoplay";
       userWantsPlayRef.current = true;
-      setMuted(preferredMuted);
-      mutedRef.current = preferredMuted;
+      setMuted(effectiveMuted);
+      mutedRef.current = effectiveMuted;
       setPlayPending(true);
       void (async () => {
         try {
@@ -2067,7 +2112,7 @@ export default function PublishedVideoPlayer({
     };
   }, [tearDownPlayback]);
 
-  // Active: honor UI/preference mute. Inactive: force element silence without setMuted.
+  // Active: honor UI mute + audible-autoplay latch. Inactive: force silence without setMuted.
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
@@ -2075,6 +2120,7 @@ export default function PublishedVideoPlayer({
       isActive,
       silenceWhenInactive: true,
       uiMuted: muted,
+      audibleAutoplayBlocked: audibleAutoplayBlockedRef.current,
     });
   }, [muted, isActive]);
 
@@ -2160,6 +2206,22 @@ export default function PublishedVideoPlayer({
         return;
       }
       if (!assertListPlaybackEligible("media-canplay-playing")) {
+        return;
+      }
+      const preferredMuted = getPublishedVideoPreferredMuted();
+      const effectiveMuted = resolvePublishedVideoEffectiveMuted({
+        preferredMuted,
+        audibleAutoplayBlocked: audibleAutoplayBlockedRef.current,
+      });
+      if (
+        shouldSkipPublishedPlayReconciliation({
+          userWantsPlay: userWantsPlayRef.current,
+          videoPaused: video.paused,
+          videoEnded: Boolean(video.ended),
+          elementMuted: video.muted,
+          effectiveMuted,
+        })
+      ) {
         return;
       }
       void tryPlayIfWanted();
@@ -2393,6 +2455,9 @@ export default function PublishedVideoPlayer({
 
     manualPlayInFlightRef.current = true;
     autoplayRejectedRef.current = false;
+    if (shouldResetAudibleAutoplayBlocked("manual-play")) {
+      audibleAutoplayBlockedRef.current = false;
+    }
     playIntentRef.current = "manual";
     userWantsPlayRef.current = true;
     setLocalUserPaused(false);
@@ -3037,10 +3102,43 @@ export default function PublishedVideoPlayer({
               aria-label={muted ? "Unmute video" : "Mute video"}
               onClick={(e) => {
                 e.stopPropagation();
+                const video = videoRef.current;
+                const wasPlaying = Boolean(video && !video.paused);
                 setMuted((m) => {
                   const next = !m;
                   setPublishedVideoSoundPreferenceMuted(next);
+                  if (
+                    !next &&
+                    shouldResetAudibleAutoplayBlocked("explicit-unmute")
+                  ) {
+                    audibleAutoplayBlockedRef.current = false;
+                  }
                   mutedRef.current = next;
+                  if (video) {
+                    video.muted = resolvePublishedVideoElementMuted({
+                      isActive: isActiveRef.current,
+                      silenceWhenInactive: true,
+                      uiMuted: next,
+                      audibleAutoplayBlocked:
+                        audibleAutoplayBlockedRef.current,
+                    });
+                    if (!next) {
+                      const recovery = resolveExplicitUnmuteDenialRecovery({
+                        preferUnmuted: true,
+                        elementMuted: video.muted,
+                        elementPaused: video.paused,
+                        wasPlayingBeforeUnmute: wasPlaying,
+                      });
+                      if (recovery.restoreMuted) {
+                        if (recovery.latchAudibleBlocked) {
+                          audibleAutoplayBlockedRef.current = true;
+                        }
+                        video.muted = true;
+                        mutedRef.current = true;
+                        return true;
+                      }
+                    }
+                  }
                   return next;
                 });
                 revealChrome();

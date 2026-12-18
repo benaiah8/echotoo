@@ -82,10 +82,9 @@ import {
   Paths,
   profileByUsername,
 } from "../../router/Paths";
-import { resolvePhotoPromptOffer } from "../../lib/peoplePhotoPromptPolicy";
+import { ensureGroupUpPhotoParticipation } from "../../lib/groupUpPhotoParticipationGate";
 import {
   isPairUpPhotoPromptOpen,
-  openPairUpPhotoPrompt,
   subscribePairUpPhotoPrompt,
 } from "../../lib/pairUpPhotoPromptStore";
 import {
@@ -514,12 +513,13 @@ export default function SourceGroupsOverlay() {
         sourcePostId,
         row,
         note,
+        viewerUserId: authUserId,
         reloadSourceList: (id) => {
           void loadFirstPage(id, true);
         },
       });
     },
-    [sourcePostId, loadFirstPage]
+    [authUserId, sourcePostId, loadFirstPage]
   );
 
   const proceedWithdraw = useCallback(
@@ -599,17 +599,13 @@ export default function SourceGroupsOverlay() {
       const userId = authUserId;
       if (!userId) return;
 
-      const profile = resolvePhotoPromptOffer(userId, "group_up_request", false);
-      if (profile) {
-        openPairUpPhotoPrompt({
-          intentKey: `group-req:${row.opportunity_id}`,
-          profileId: profile.profileId,
-          userId: profile.userId,
-          photos: profile.photos,
-          onContinue: () => {
-            openRequestComposer(row);
-          },
-        });
+      if (
+        !ensureGroupUpPhotoParticipation({
+          userId,
+          intentKey: `group-up-request:${row.opportunity_id}`,
+        })
+      ) {
+        /* Required prompt; preserve list context. Deliberate Join again. */
         return;
       }
       openRequestComposer(row);

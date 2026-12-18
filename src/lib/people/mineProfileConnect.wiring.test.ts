@@ -109,7 +109,8 @@ describe("runMinePairUpConnect wiring (source)", () => {
 
     expect(runner).toContain("express_pair_up_interest");
     expect(runner).toContain("connect_discover_pair_up");
-    expect(runner).toContain("people_connect");
+    expect(runner).toContain("resolveRequiredPhotoParticipation");
+    expect(runner).toContain("openRequiredPhotoParticipationPrompt");
     expect(runner).not.toContain("connectProfilePairUp");
     expect(runner.includes("connect_profile_pair_up")).toBe(false);
 

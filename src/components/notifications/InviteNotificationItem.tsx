@@ -21,6 +21,10 @@ import FrostedCenterModal, {
 import { PostTypeMetaChip } from "../ui/PostFeedSurfaceMeta";
 import { Paths } from "../../router/Paths";
 import { getViewerAuthUserId } from "../../api/services/follows";
+import {
+  readViewerScopedFaceToken,
+  splitViewerFaceToken,
+} from "../../lib/viewerAvatarPresentation";
 import PersonalInviteThreadOverlay from "./PersonalInviteThreadOverlay";
 import GroupInviteThreadOverlay from "./GroupInviteThreadOverlay";
 import InviteExpiryPill, { inviteExpiryActive } from "./InviteExpiryPill";
@@ -125,6 +129,7 @@ export default function InviteNotificationItem({
   const [inviteDirection, setInviteDirection] = useState<
     "sent" | "received" | null
   >(null);
+  const [viewerUserId, setViewerUserId] = useState<string | null>(null);
   const [personalThreadDrawerOpen, setPersonalThreadDrawerOpen] =
     useState(false);
   const [groupThreadDrawerOpen, setGroupThreadDrawerOpen] = useState(false);
@@ -152,6 +157,16 @@ export default function InviteNotificationItem({
     setAnnouncementInterestUi(parseInterestUi(notification.additional_data));
     /* Omit notification.additional_data from deps so parent re-renders do not reset optimistic interest UI. */
   }, [echoModalOpen, notification.id, threadKind]); // eslint-disable-line react-hooks/exhaustive-deps -- seed on open / id change only
+
+  useEffect(() => {
+    let cancelled = false;
+    void getViewerAuthUserId().then((uid) => {
+      if (!cancelled) setViewerUserId(uid);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     const additionalData = notification.additional_data;
@@ -474,8 +489,10 @@ export default function InviteNotificationItem({
     inviteDirection === "received" && personalThreadId != null;
   const echoModalSenderCount = inviteDirection === "sent";
   const modalSenderName = inviteDirection === "sent" ? "You" : actorName;
-  const cachedViewerAvatarUrl =
-    typeof window !== "undefined" ? localStorage.getItem("my_avatar_url") : null;
+  // Viewer-scoped face only — never unscoped my_avatar_url (Arch-5C).
+  const viewerFace = splitViewerFaceToken(
+    readViewerScopedFaceToken(viewerUserId),
+  );
   const cachedViewerDisplayName =
     typeof window !== "undefined"
       ? localStorage.getItem("my_display_name")
@@ -483,9 +500,11 @@ export default function InviteNotificationItem({
   const cachedViewerUsername =
     typeof window !== "undefined" ? localStorage.getItem("my_username") : null;
   const hasCachedViewerIdentity =
-    (cachedViewerDisplayName != null && cachedViewerDisplayName.trim().length > 0) ||
+    (cachedViewerDisplayName != null &&
+      cachedViewerDisplayName.trim().length > 0) ||
     (cachedViewerUsername != null && cachedViewerUsername.trim().length > 0) ||
-    (cachedViewerAvatarUrl != null && cachedViewerAvatarUrl.trim().length > 0);
+    viewerFace.url != null ||
+    viewerFace.echoPreset != null;
 
   const announcementRowBody = (
     <>
@@ -710,12 +729,10 @@ export default function InviteNotificationItem({
                       <>
                         <Avatar
                           variant="default"
-                          url={
-                            cachedViewerAvatarUrl != null &&
-                            cachedViewerAvatarUrl.trim().length > 0
-                              ? cachedViewerAvatarUrl
-                              : undefined
-                          }
+                          url={viewerFace.url ?? undefined}
+                          echoPreset={viewerFace.echoPreset}
+                          userId={viewerUserId}
+                          persistUrlToCache={false}
                           name={
                             hasCachedViewerIdentity
                               ? cachedViewerDisplayName ||

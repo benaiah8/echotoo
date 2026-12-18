@@ -160,9 +160,14 @@ import {
 } from "../../router/Paths";
 import { appHomePath } from "../../lib/webAppRouting";
 import PeopleDeckEmptyCard from "../../components/people/PeopleDeckEmptyCard";
+import {
+  discoveryRequestScope,
+  subscribeDiscoveryIdentity,
+} from "../../lib/discoveryRequest";
 import PeopleFilteredEmptyPanel, {
   PeopleFilteredEndFooter,
 } from "../../components/people/PeopleFilteredEmptyPanel";
+import PeoplePhotoBrowseRequired from "../../components/people/PeoplePhotoBrowseRequired";
 import { shouldShowPeopleFilteredEnd } from "../../lib/people/peopleFilteredEnd";
 import PeopleDuoCardSkeleton from "../../components/skeletons/PeopleDuoCardSkeleton";
 import { useTabVisibility } from "../../router/PersistentTabContainer.new";
@@ -237,6 +242,7 @@ import {
 } from "../../lib/people/discoverHeartState";
 import {
   peopleDuoModernScrollTopInset,
+  peopleFeedContentBottomPad,
   peopleFeedContentTopPad,
   peopleFeedCssVars,
 } from "../../lib/people/peopleFeedLayout";
@@ -341,6 +347,13 @@ import {
 } from "../../lib/people/peopleSourceContext";
 import { pairUpPersonKey } from "../../lib/people/pairUpPersonKey";
 import { noteDiscoverCardPresented } from "../../lib/people/discoverRefreshVariety";
+import {
+  bindPeoplePhotoBrowseGateViewer,
+  getPeoplePhotoBrowseGateSnapshot,
+  noteDuoCompletedCardTransition,
+  subscribePeoplePhotoBrowseGate,
+  syncPeoplePhotoBrowseGateWithEligibility,
+} from "../../lib/peoplePhotoBrowseGate";
 
 /** DEV proxy: same identity media pipeline as Mine portrait — no new fetch. */
 function resolveMineProxyImageUrl(
@@ -734,6 +747,9 @@ export default function MatchDeckOverlay({
   const previousAuthUserIdRef = useRef<string | null>(null);
   const [discoverEnableBusy, setDiscoverEnableBusy] = useState(false);
   const [authUserId, setAuthUserId] = useState<string | null>(null);
+  /** Bumps when viewer profile cache warms / updates for photo eligibility. */
+  const [photoPreviewEligibilityEpoch, setPhotoPreviewEligibilityEpoch] =
+    useState(0);
   /** Bumps when People seen history writes so visuals/order refresh. */
   const [pairUpSeenEpoch, setPairUpSeenEpoch] = useState(0);
   /** Bumps when fresh-device seen bootstrap settles for a scope. */
@@ -752,6 +768,14 @@ export default function MatchDeckOverlay({
     subscribePairUpPhotoPrompt,
     isPairUpPhotoPromptOpen,
   );
+  const browseGateSnap = useSyncExternalStore(
+    subscribePeoplePhotoBrowseGate,
+    getPeoplePhotoBrowseGateSnapshot,
+  );
+  const browsePhotoRequired =
+    Boolean(authUserId) &&
+    browseGateSnap.userId === authUserId &&
+    browseGateSnap.required;
   const discoverHeartRevision = useSyncExternalStore(
     subscribeDiscoverHeart,
     getDiscoverHeartRevision
@@ -979,6 +1003,8 @@ export default function MatchDeckOverlay({
       if (cancelled) return;
       const enabled = me?.p2p_discover_enabled !== false;
       setDiscoverEnabled(enabled);
+      // Warm photo eligibility for browsing requirement without a per-card fetch.
+      setPhotoPreviewEligibilityEpoch((n) => n + 1);
       if (!enabled && activeScopeRef.current === "discover") {
         setActiveScope("my_plans");
         setMode("p2p");
@@ -1455,6 +1481,25 @@ export default function MatchDeckOverlay({
     peopleShellActiveTab === "people" && !peopleTabsCovered;
   const peopleHardRefreshActiveRef = useRef(peopleHardRefreshActive);
   peopleHardRefreshActiveRef.current = peopleHardRefreshActive;
+  const discoveryRefreshPendingRef = useRef(false);
+
+  useEffect(() => {
+    const onIdentity = () => {
+      if (!peopleHardRefreshActiveRef.current) {
+        discoveryRefreshPendingRef.current = true;
+        return;
+      }
+      setPeopleRefreshEpoch((n) => n + 1);
+    };
+    window.addEventListener("echotoo:discovery-identity", onIdentity);
+    return () => window.removeEventListener("echotoo:discovery-identity", onIdentity);
+  }, []);
+
+  useEffect(() => {
+    if (!peopleHardRefreshActive || !discoveryRefreshPendingRef.current) return;
+    discoveryRefreshPendingRef.current = false;
+    setPeopleRefreshEpoch((n) => n + 1);
+  }, [peopleHardRefreshActive]);
   const mineProfileOpenRef = useRef(mineProfileOpen);
   mineProfileOpenRef.current = mineProfileOpen;
 
@@ -2080,7 +2125,12 @@ export default function MatchDeckOverlay({
     PEOPLE_COMBINED_DISCOVER_RPC_ENABLED && discoverFeed === "combined";
   const overlayDiscoverStagingScope =
     contentScope === "discover" && !combinedRpcOwnsDiscoverPresentation;
-  const discoverStagedCancelKey = `${authUserId ?? ""}|${discoverFeed}|${eventsScrollResetKey}`;
+  const discoverPresentationScope = useSyncExternalStore(
+    subscribeDiscoveryIdentity,
+    discoveryRequestScope,
+    () => ""
+  );
+  const discoverStagedCancelKey = `${authUserId ?? ""}|${discoverFeed}|${eventsScrollResetKey}|${discoverPresentationScope}`;
   const {
     presentedRows: discoverStagedPresentedRows,
     stagingActive: discoverStagingActive,
@@ -2154,6 +2204,27 @@ export default function MatchDeckOverlay({
     if (!row) return null;
     return `${row.opportunity_id}:${pairUpPersonKey(row)}`;
   }, [current, isDuoAtmosphereScope]);
+
+  useEffect(() => {
+    bindPeoplePhotoBrowseGateViewer(authUserId);
+  }, [authUserId]);
+
+  // Sync browsing-gate eligibility when profile photos change (no per-card fetch).
+  useEffect(() => {
+    if (!authUserId) return;
+    const onUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<{ user_id?: string; id?: string }>).detail;
+      if (detail?.user_id && detail.user_id !== authUserId) return;
+      setPhotoPreviewEligibilityEpoch((n) => n + 1);
+    };
+    window.addEventListener("profile:updated", onUpdated);
+    return () => window.removeEventListener("profile:updated", onUpdated);
+  }, [authUserId]);
+
+  useEffect(() => {
+    if (!authUserId) return;
+    syncPeoplePhotoBrowseGateWithEligibility(authUserId);
+  }, [authUserId, photoPreviewEligibilityEpoch]);
 
   useLayoutEffect(() => {
     mineAtmosphereIdentityRef.current = mineAtmosphereIdentityKey;
@@ -2704,12 +2775,15 @@ export default function MatchDeckOverlay({
         controlsLocked ||
         connectResolving ||
         photoPromptOpen ||
+        browsePhotoRequired ||
         phase === "completeFailed"
       ) {
         return false;
       }
       const clamped = Math.max(0, Math.min(carouselItems.length - 1, next));
-      const id = carouselItems[clamped]?.opportunity_id ?? null;
+      const dest = carouselItems[clamped] ?? null;
+      const id = dest?.opportunity_id ?? null;
+
       const previousId = scopeStateRef.current[contentScope].currentOpportunityId;
       if (
         (contentScope === "my_plans" || contentScope === "discover") &&
@@ -2720,12 +2794,16 @@ export default function MatchDeckOverlay({
       ) {
         markLocalPeopleDeckSeenAndEnqueue(authUserId, contentScope, previousId);
         setPairUpSeenEpoch((n) => n + 1);
+        if (contentScope === "my_plans") {
+          noteDuoCompletedCardTransition(authUserId);
+        }
       }
       patchScope(contentScope, { currentOpportunityId: id });
       return true;
     },
     [
       authUserId,
+      browsePhotoRequired,
       contentScope,
       carouselItems,
       connectResolving,
@@ -2740,6 +2818,7 @@ export default function MatchDeckOverlay({
     controlsLocked ||
     connectResolving ||
     photoPromptOpen ||
+    browsePhotoRequired ||
     phase === "completeFailed";
   const canMineGoPrev = !mineEdgeNavLocked && index > 0;
   const canMineGoNext =
@@ -3585,7 +3664,7 @@ export default function MatchDeckOverlay({
     useDevMocks,
   ]);
 
-  const discoverAppearances = useMemo(() => {
+  const discoverAppearancesRaw = useMemo(() => {
     if (contentScope !== "discover") {
       return [] as DiscoverPersonAppearance<PairUpCandidate>[];
     }
@@ -3595,11 +3674,13 @@ export default function MatchDeckOverlay({
     });
   }, [contentScope, discoverListRows, discoverRotateEpoch]);
 
+  const discoverAppearances = discoverAppearancesRaw;
+
   useEffect(() => {
     if (contentScope === "discover") {
-      discoverAppearancesFreezeRef.current = discoverAppearances;
+      discoverAppearancesFreezeRef.current = discoverAppearancesRaw;
     }
-  }, [contentScope, discoverAppearances]);
+  }, [contentScope, discoverAppearancesRaw]);
 
   const discoverAppearancesRef = useRef(discoverAppearances);
   discoverAppearancesRef.current = discoverAppearances;
@@ -4121,8 +4202,6 @@ export default function MatchDeckOverlay({
     !current &&
     deckRows.length === 0 &&
     trueCaughtUp;
-  const emptyKind = isDiscoverScope ? ("discover" as const) : ("duo" as const);
-
   /**
    * DEV-only Discover load presentation timings (observation).
    * Flag: localStorage DBG_DISCOVER_LOAD_PRESENT=1
@@ -4165,7 +4244,10 @@ export default function MatchDeckOverlay({
     navigate(appHomePath());
   }, [navigate, onClose]);
   const connectInteractionLocked =
-    controlsLocked || connectResolving || photoPromptOpen;
+    controlsLocked ||
+    connectResolving ||
+    photoPromptOpen ||
+    browsePhotoRequired;
 
   const openPairUpCommentComposer = useCallback(
     (
@@ -4714,6 +4796,7 @@ export default function MatchDeckOverlay({
                 discoverFeed === "combined" ? (
                 <PeopleDiscoverCombinedBody
                   visible={isPeopleTabVisible}
+                  viewerUserId={authUserId}
                   scrollResetKey={
                     eventsScrollResetKey
                       ? `${combinedScrollResetKey}:${eventsScrollResetKey}`
@@ -4868,12 +4951,12 @@ export default function MatchDeckOverlay({
                   >
                     <PeopleFilteredEmptyPanel
                       title={
-                        isDiscoverScope
+                        visualScope === "discover"
                           ? peopleUiCopy.filteredEventsEmpty
                           : peopleUiCopy.filteredDuoEmpty
                       }
                       body={
-                        isDiscoverScope
+                        visualScope === "discover"
                           ? peopleUiCopy.filteredEventsEmptyBody
                           : peopleUiCopy.filteredDuoEmptyBody
                       }
@@ -4882,34 +4965,32 @@ export default function MatchDeckOverlay({
                   </div>
                 ) : (
                 <div
-                  className="relative flex min-h-0 w-full flex-1 flex-col"
+                  className="relative flex min-h-0 w-full flex-1 flex-col items-center justify-center"
                   style={{
-                    paddingTop: isDiscoverScope
+                    paddingTop: visualScope === "discover"
                       ? discoverSegmentTopPad
                       : peopleFeedContentTopPad(),
+                    paddingBottom: peopleFeedContentBottomPad(),
                   }}
                   data-people-feed-out-of-list-chrome="true"
                 >
                   <PeopleDeckEmptyCard
-                    kind={emptyKind}
-                    title={
-                      isDiscoverScope
-                        ? peopleUiCopy.discoverEmpty
-                        : peopleUiCopy.deckEmpty
-                    }
-                    body={
-                      isDiscoverScope
-                        ? peopleUiCopy.discoverEmptyBody
-                        : peopleUiCopy.deckEmptyBody
-                    }
-                    ctaLabel={
-                      isDiscoverScope
-                        ? undefined
-                        : peopleUiCopy.deckEmptyCtaExplore
-                    }
-                    onCta={
-                      isDiscoverScope ? undefined : handleEmptyExploreHome
-                    }
+                    kind={visualScope === "discover" ? "discover" : "duo"}
+                    discovery={{
+                      geographic: visualScope === "discover",
+                      base: {
+                        title: visualScope === "discover"
+                          ? peopleUiCopy.discoverEmpty
+                          : peopleUiCopy.deckEmpty,
+                        body: visualScope === "discover"
+                          ? peopleUiCopy.discoverEmptyBody
+                          : peopleUiCopy.deckEmptyBody,
+                        ctaLabel: visualScope === "discover"
+                          ? undefined
+                          : peopleUiCopy.deckEmptyCtaExplore,
+                        onCta: visualScope === "discover" ? undefined : handleEmptyExploreHome,
+                      },
+                    }}
                   />
                 </div>
                 )
@@ -4917,6 +4998,7 @@ export default function MatchDeckOverlay({
                 <PeopleDiscoverTodayBody
                   opened
                   visible={isPeopleTabVisible}
+                  viewerUserId={authUserId}
                   sections={todaySections}
                   scrollMemoryKey={
                     todaySections === "events"
@@ -4936,7 +5018,11 @@ export default function MatchDeckOverlay({
                   onSeePost={handleSeePostFor}
                   onOpenProfile={openMineProfileForCandidate}
                   canSeePost={canSeePostFor}
-                  messageDisabled={connectInteractionLocked || photoPromptOpen}
+                  messageDisabled={
+                    connectInteractionLocked ||
+                    photoPromptOpen ||
+                    browsePhotoRequired
+                  }
                   onExploreOtherDates={() => applyPeopleDateChoice(PEOPLE_DATE_NONE)}
                 />
               ) : isDiscoverScope ? (
@@ -4948,6 +5034,10 @@ export default function MatchDeckOverlay({
                   hasMore={useDevMocks ? false : hasMore}
                   loadMoreInFlight={loadMoreInFlight}
                   loadMorePlaceholder="discover"
+                  browsePhotoGateUserId={authUserId}
+                  browsePhotoGateAllow={
+                    isPeopleTabVisible && !browsePhotoRequired
+                  }
                   paginationSuspended={discoverStagingActive}
                   presentationPending={
                     discoverStagingActive &&
@@ -5174,9 +5264,13 @@ export default function MatchDeckOverlay({
                           : undefined
                       }
                       locked={
-                        connectInteractionLocked || phase === "completeFailed"
+                        connectInteractionLocked ||
+                        browsePhotoRequired ||
+                        phase === "completeFailed"
                       }
-                      renderItem={(candidate, meta) => (
+                      renderItem={(candidate, meta) => {
+                        const duoPersonKey = pairUpPersonKey(candidate);
+                        return (
                         <div
                           className="relative h-full w-full"
                           data-people-duo-slide-shell="true"
@@ -5190,19 +5284,14 @@ export default function MatchDeckOverlay({
                               candidate
                             )}
                             photoIndex={clampDiscoverPhotoIndex(
-                              photoIndexByPersonKey[
-                                pairUpPersonKey(candidate)
-                              ] ?? 0,
+                              photoIndexByPersonKey[duoPersonKey] ?? 0,
                               normalizeProfilePhotos(
                                 identitySourceForDuoPresentation(candidate)
                                   .profile_photos
                               ).length
                             )}
                             onPhotoIndexChange={(next) =>
-                              setPhotoIndexForPerson(
-                                pairUpPersonKey(candidate),
-                                next
-                              )
+                              setPhotoIndexForPerson(duoPersonKey, next)
                             }
                             isCurrent={meta.isCurrent}
                             withPhoto={meta.withPhoto}
@@ -5247,7 +5336,8 @@ export default function MatchDeckOverlay({
                             }
                           />
                         </div>
-                      )}
+                        );
+                      }}
                     />
                   </div>
                 </div>
@@ -5296,6 +5386,7 @@ export default function MatchDeckOverlay({
             duoBottomNavDisabled ||
             connectInteractionLocked ||
             photoPromptOpen ||
+            browsePhotoRequired ||
             !current?.creator_id?.trim() ||
             !current?.source_post_id?.trim() ||
             duoBottomCommentVisual.disabled
@@ -5385,6 +5476,13 @@ export default function MatchDeckOverlay({
             </div>
           </div>
         </div>
+      ) : null}
+
+      {authUserId && isPeopleTabVisible ? (
+        <PeoplePhotoBrowseRequired
+          userId={authUserId}
+          open={browsePhotoRequired}
+        />
       ) : null}
     </div>
   );

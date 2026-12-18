@@ -36,13 +36,13 @@ import {
   railScheduleLabelUsesPill,
 } from "../../lib/postScheduleLabelStyles";
 import { formatSocialOccursSchedule } from "../../lib/openPlanSchedule";
-import { resolvePhotoPromptOffer } from "../../lib/peoplePhotoPromptPolicy";
-import { openPairUpPhotoPrompt } from "../../lib/pairUpPhotoPromptStore";
-import { isPeoplePhotoPromptBypassed } from "../../lib/peoplePhotoPromptSession";
+import { getProfileByUserId } from "../../api/services/follows";
 import {
-  PAIR_UP_CONNECT_PHOTO_PROMPT_DESCRIPTION,
-  PAIR_UP_CONNECT_PHOTO_PROMPT_TITLE,
-} from "../../lib/pairUpPhotoPromptCopy";
+  openRequiredPhotoParticipationPrompt,
+  resolveRequiredPhotoParticipation,
+} from "../../lib/peoplePhotoPromptPolicy";
+import { REQUIRED_PHOTO_ELIGIBILITY_UNKNOWN_TOAST } from "../../lib/pairUpPhotoPromptCopy";
+import { getCachedViewerProfileForPhotoPrompt } from "../../lib/resolveViewerProfileForPhotoPrompt";
 import { showPairUpJoinToast } from "../../lib/showPairUpJoinToast";
 import { showProfileConnectToast } from "../../lib/showProfileConnectToast";
 import {
@@ -195,7 +195,8 @@ export default function ProfileSocialOpportunityCard({
     if (occursAt) {
       const label = formatSocialOccursSchedule(
         occursAt,
-        occursTimeExplicit !== false
+        occursTimeExplicit !== false,
+        row.source_timezone
       );
       return {
         label: label || peopleUiCopy.groupUpNoDateSet,
@@ -209,6 +210,7 @@ export default function ProfileSocialOpportunityCard({
       selectedDates: row.source_selected_dates,
       isRecurring: row.source_is_recurring,
       recurrenceDays: row.source_recurrence_days,
+      ...(row.source_timezone ? { eventTimeZone: row.source_timezone } : {}),
     });
   }, [occursAt, occursTimeExplicit, row]);
 
@@ -479,6 +481,17 @@ export default function ProfileSocialOpportunityCard({
           scope: "profile",
         });
         const toastKind = peopleConnectUserToastKind(err);
+        if (toastKind === "photo_required") {
+          const profile = getCachedViewerProfileForPhotoPrompt(viewerUserId);
+          if (profile) {
+            openRequiredPhotoParticipationPrompt({
+              intentKey: `connect:${duoOppId}:profile`,
+              profile,
+              recovery: true,
+            });
+          }
+          return;
+        }
         toast.error(
           toastKind === "stale"
             ? peopleUiCopy.deckConnectUnavailable
@@ -492,38 +505,27 @@ export default function ProfileSocialOpportunityCard({
       }
     };
 
-    if (isPeoplePhotoPromptBypassed()) {
+    const decision = resolveRequiredPhotoParticipation(viewerUserId);
+    if (decision.status === "allow") {
       await runConnect();
       return;
     }
-
-    const profile = resolvePhotoPromptOffer(
-      viewerUserId,
-      "people_connect",
-      false
-    );
-    if (!profile) {
-      await runConnect();
+    if (decision.status === "unknown") {
+      void getProfileByUserId(viewerUserId).catch(() => {});
+      toast.error(REQUIRED_PHOTO_ELIGIBILITY_UNKNOWN_TOAST);
       return;
     }
 
     setConnectBusy(true);
-    const opened = openPairUpPhotoPrompt({
+    const opened = openRequiredPhotoParticipationPrompt({
       intentKey: `connect:${duoOppId}:profile`,
-      profileId: profile.profileId,
-      userId: profile.userId,
-      photos: profile.photos,
-      title: PAIR_UP_CONNECT_PHOTO_PROMPT_TITLE,
-      description: PAIR_UP_CONNECT_PHOTO_PROMPT_DESCRIPTION,
-      onContinue: () => {
-        void runConnect();
-      },
+      profile: decision.profile,
       onDismiss: () => {
         setConnectBusy(false);
       },
     });
     if (!opened) {
-      await runConnect();
+      setConnectBusy(false);
     }
   }, [
     ensureAuthed,
@@ -705,6 +707,11 @@ export default function ProfileSocialOpportunityCard({
             >
               <Avatar
                 url={row.source_author_avatar_url}
+                echoPreset={
+                  row.source_author_echo_preset !== undefined
+                    ? row.source_author_echo_preset
+                    : undefined
+                }
                 name={authorName}
                 userId={row.source_author_id}
                 size={24}

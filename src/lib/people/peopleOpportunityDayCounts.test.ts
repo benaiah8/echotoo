@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   acceptPeopleDayCountWrite,
@@ -20,6 +21,35 @@ vi.mock("../supabaseClient", () => ({
 }));
 
 describe("people opportunity day count client", () => {
+  it("keeps Duo independent of the browsing location", () => {
+    const cache = readFileSync("src/lib/people/peopleOpportunityDayCountCache.ts", "utf8");
+    const query = readFileSync("src/api/queries/getPeopleOpportunityDayCounts.ts", "utf8");
+    const sql = readFileSync(
+      "supabase/migrations/20270115130000_duo_calendar_without_browsing_city.sql",
+      "utf8"
+    );
+    const peopleFilter = readFileSync("src/pages/people/PeopleFilterSheet.tsx", "utf8");
+    expect(cache).toContain('params.surface === "duo" ? "" : discoveryRequestScope()');
+    expect(query).toContain('params.surface === "duo"');
+    expect(query).toContain('if (params.surface !== "duo")');
+    expect(query).toContain("geographicRpcDisposition");
+    const duoAt = sql.indexOf("WHERE v_surface = 'duo'");
+    const groupAt = sql.indexOf("WHERE v_surface = 'group_new'");
+    const duo = sql.slice(duoAt, sql.indexOf("UNION ALL", duoAt));
+    expect(duo).not.toContain("discovery_candidate_post_ids");
+    expect(duo).toContain("discovery_international_release_enabled()");
+    expect(duo).toContain("coalesce(p.status, 'published') = 'published'");
+    expect(sql.split("INNER JOIN public.discovery_candidate_post_ids").length - 1).toBe(3);
+    expect(sql.lastIndexOf("discovery_candidate_post_ids", groupAt)).toBeGreaterThan(duoAt);
+    const deck = sql.slice(sql.indexOf("FUNCTION public.list_pair_up_candidates"));
+    expect(deck).toContain("discovery_international_release_enabled()");
+    expect(deck).not.toContain("discovery_candidate_post_ids");
+    expect(deck).not.toContain("planDiscoveryRpc");
+    expect(peopleFilter).toContain('surface !== "duo"');
+    expect(peopleFilter).toContain("openDiscoveryLocationSheet({ coverFilters: true })");
+    expect(peopleFilter).toContain('locationCoversFilters ? "hidden"');
+  });
+
   beforeEach(() => {
     rpcMock.mockReset();
     getSessionMock.mockReset();

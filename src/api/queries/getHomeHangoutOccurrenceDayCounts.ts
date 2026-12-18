@@ -1,5 +1,10 @@
 import { supabase } from "../../lib/supabaseClient";
 import { HOME_EVENT_TIMEZONE } from "../../lib/homeFeedConstants";
+import {
+  geographicRpcDisposition,
+  getDiscoveryGeneration,
+  settleDiscoveryPlan,
+} from "../../lib/discoveryRequest";
 
 export type HomeHangoutOccurrenceDayCountRow = {
   day: string;
@@ -68,13 +73,18 @@ export async function fetchHomeHangoutOccurrenceDayCounts(
     };
   }
 
+  const plan = await settleDiscoveryPlan({
+    p_month_start: params.monthStartYmd,
+    p_friends_only: params.friendsOnly,
+    p_occurs_tz: occursTz,
+  }, params.signal);
+  if (plan.action === "empty" || plan.action === "closed") {
+    return { ok: true, countsByYmd: rowsToOccurrenceCountMap([]) };
+  }
+  const started = getDiscoveryGeneration();
   const { data, error } = await supabase.rpc(
     "get_home_hangout_occurrence_day_counts",
-    {
-      p_month_start: params.monthStartYmd,
-      p_friends_only: params.friendsOnly,
-      p_occurs_tz: occursTz,
-    }
+    plan.args
   );
 
   if (params.signal?.aborted) {
@@ -85,6 +95,13 @@ export async function fetchHomeHangoutOccurrenceDayCounts(
     };
   }
 
+  const disposition = geographicRpcDisposition(error, started);
+  if (disposition === "stale") {
+    return { ok: false, error: new Error("discovery-superseded"), missingRpc: false };
+  }
+  if (disposition === "closed") {
+    return { ok: true, countsByYmd: rowsToOccurrenceCountMap([]) };
+  }
   if (error) {
     const missingRpc = isMissingRpcError(error.message);
     return {
@@ -93,7 +110,6 @@ export async function fetchHomeHangoutOccurrenceDayCounts(
       missingRpc,
     };
   }
-
   const rows = (Array.isArray(data) ? data : []) as HomeHangoutOccurrenceDayCountRow[];
   return {
     ok: true,
