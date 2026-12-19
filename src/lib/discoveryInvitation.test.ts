@@ -61,15 +61,12 @@ function position(latitude: number, longitude: number) {
 }
 
 describe("first-launch location invitation", () => {
-  it("offers location access when permission is still unknown", () => {
+  it("does not show an in-app allow prompt while the OS location dialog is pending", () => {
     markDiscoveryUnresolved();
     const invitation = unresolvedDiscoveryInvitation();
-    expect(invitation.title).toBe("Discover what's around you");
-    expect(invitation.body).toBe(
-      "Allow location access to discover nearby posts, events and experiences."
-    );
-    expect(invitation.primary?.label).toBe("Allow location access");
-    expect(invitation.secondary?.label).toBe("Explore another location");
+    expect(invitation.title).toBe("Finding your location");
+    expect(invitation.primary).toBeUndefined();
+    expect(invitation.body).not.toContain("Allow location access");
     expect(planDiscoveryRpc({ p_limit: 12 }).action).toBe("empty");
     expect(legacyDiscoveryIdentity.center).toBeNull();
   });
@@ -160,7 +157,7 @@ describe("first-launch location invitation", () => {
       await requestForegroundDiscovery();
       const invitation = unresolvedDiscoveryInvitation();
       expect(invitation.body).toContain("too long");
-      expect(invitation.primary?.label).toBe("Allow location access");
+      expect(invitation.primary?.label).toBe("Try again");
       expect(invitation.secondary?.label).toBe("Explore another location");
       await requestForegroundDiscovery();
       expect(reads).toBe(2);

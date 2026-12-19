@@ -138,11 +138,17 @@ export function unresolvedDiscoveryInvitation(): DiscoveryLocationInvitation {
     };
   }
   const temporary = foreground.failure;
+  if (!temporary) {
+    return {
+      title: "Finding your location",
+      body: "Checking nearby posts, events and experiences.",
+    };
+  }
   return {
     title: LOCATION_INVITATION_TITLE,
     body: temporary ? currentLocationFailureMessage(temporary) : LOCATION_INVITATION_BODY,
     primary: {
-      label: foreground.pending ? "Finding location" : "Allow location access",
+      label: foreground.pending ? "Finding location" : "Try again",
       disabled: foreground.pending,
       run: () => {
         if (getForegroundDiscoverySnapshot().pending) return;

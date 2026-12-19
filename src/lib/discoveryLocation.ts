@@ -405,15 +405,14 @@ export function notePermission(permission: LocationPermission): DiscoveryLocatio
 
 export type InitialDiscoveryStep = "restore" | "resolve" | "prompt" | "fallback";
 
-/** Confirmed storage wins. Granted permission resolves. Denial never prompts again. */
+/** Confirmed storage wins. Unknown permission asks the OS once. Denial never prompts again. */
 export function decideInitialDiscovery(input: {
   confirmed: boolean;
   permission: LocationPermission;
 }): InitialDiscoveryStep {
   if (input.confirmed) return "restore";
-  if (input.permission === "granted") return "resolve";
   if (input.permission === "denied") return "fallback";
-  return "prompt";
+  return "resolve";
 }
 
 /** Reads a permission that was already decided. It does not prompt. */
@@ -765,11 +764,17 @@ function carrySavedPermission(saved: PeekedDiscovery | null): void {
   applyRememberedDevicePermission();
 }
 
+/** Keep browsing available when location is denied or the first reading misses. */
+function keepBrowsingWithoutDeviceFix(): void {
+  if (state.source === "manual" && state.basis === "chosen") return;
+  useLegacyDiscovery();
+}
+
 /**
- * No confirmed city. A granted device resolves through the shared reader and
- * keeps bootstrap pending until that finishes. Unknown permission stays on
- * the empty-state invitation. Denial does not prompt. A temporary miss can
- * be retried from that invitation. Nothing here writes a public profile city.
+ * No confirmed city. First launch asks the OS/browser once, including for a
+ * guest. A grant resolves through the shared reader. Denial does not prompt
+ * again and does not block the feed. A temporary miss can be retried later.
+ * Nothing here writes a public profile city.
  */
 export async function settleUnresolvedDiscovery(epoch: number): Promise<void> {
   if (epoch !== classifyEpoch) return;
@@ -782,16 +787,10 @@ export async function settleUnresolvedDiscovery(epoch: number): Promise<void> {
   const step = decideInitialDiscovery({ confirmed: false, permission });
   if (step === "fallback") {
     notePermission("denied");
-    publishUnresolved();
+    keepBrowsingWithoutDeviceFix();
     finishDiscoveryBootstrap("ready");
     return;
   }
-  if (step !== "resolve") {
-    publishUnresolved();
-    finishDiscoveryBootstrap("ready");
-    return;
-  }
-  notePermission("granted");
   const preview = await startupLocationFix();
   if (epoch !== classifyEpoch || state.source === "manual") {
     if (epoch === classifyEpoch) finishDiscoveryBootstrap("ready");
@@ -805,7 +804,7 @@ export async function settleUnresolvedDiscovery(epoch: number): Promise<void> {
     } else {
       rememberForegroundDiscoveryFailure(preview.reason);
     }
-    publishUnresolved();
+    keepBrowsingWithoutDeviceFix();
     finishDiscoveryBootstrap("ready");
     return;
   }
@@ -815,7 +814,7 @@ export async function settleUnresolvedDiscovery(epoch: number): Promise<void> {
     preview.resolved,
     DISCOVERY_DEFAULT_RADIUS_METERS
   );
-  if (applied.decision !== "apply") publishUnresolved();
+  if (applied.decision !== "apply") keepBrowsingWithoutDeviceFix();
   finishDiscoveryBootstrap("ready");
 }
 
