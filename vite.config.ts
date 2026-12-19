@@ -151,11 +151,70 @@ function legacyLogo2SvgAlias(): Plugin {
   };
 }
 
+
+/**
+ * iOS App Store build: landingMarketingCopy.json is bundled as one module, so the
+ * runtime __ECHOTOO_IOS_BUILD__ FAQ swap still leaves the authored "Google Play"
+ * CTA labels, Play Store URL, and download FAQ answer in the iOS web assets.
+ * Rewrite that JSON at transform time for ECHOTOO_BUILD_TARGET=ios only.
+ * Web and Android builds load the authored copy unchanged.
+ */
+function stripGooglePlayMarketingCopyForIos(): Plugin {
+  const authoredDownloadFaqAnswer =
+    "Download EchoToo from the App Store and Google Play using the official links on this page, or open the web app directly.";
+  const iosDownloadFaqAnswer =
+    "Download EchoToo using the official links on this page, or open the web app directly.";
+
+  function scrub(value: unknown): unknown {
+    if (Array.isArray(value)) {
+      return value
+        .filter((item) => {
+          if (!item || typeof item !== "object") return true;
+          const cta = item as { hrefRef?: unknown; id?: unknown };
+          return (
+            cta.hrefRef !== "playStore" &&
+            cta.id !== "play-store" &&
+            cta.id !== "download-play-store"
+          );
+        })
+        .map(scrub);
+    }
+    if (value && typeof value === "object") {
+      const out: Record<string, unknown> = {};
+      for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+        if (key === "playStoreUrl" || key === "playStoreLabel") {
+          out[key] = "";
+          continue;
+        }
+        out[key] = scrub(child);
+      }
+      return out;
+    }
+    if (typeof value === "string" && value === authoredDownloadFaqAnswer) {
+      return iosDownloadFaqAnswer;
+    }
+    return value;
+  }
+
+  return {
+    name: "strip-google-play-marketing-copy-for-ios",
+    enforce: "pre",
+    transform(code, id) {
+      if (!IS_IOS_BUILD) return undefined;
+      const norm = id.split("?")[0].replace(/\\/g, "/");
+      if (!norm.endsWith("/src/lib/landingMarketingCopy.json")) return undefined;
+      const parsed = JSON.parse(code) as unknown;
+      return { code: JSON.stringify(scrub(parsed)), map: null };
+    },
+  };
+}
+
 export default defineConfig({
   plugins: [
     legacyLogo2SvgAlias(),
     react(),
     tailwindcss(),
+    stripGooglePlayMarketingCopyForIos(),
     stripAndroidOnlyPublicFilesForIos(),
     generateMarketingLandingHtmlPlugin(),
     marketingPreviewRewritePlugin(),
