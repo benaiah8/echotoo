@@ -9,7 +9,7 @@ export function TermsPolicyDocument() {
         intro="These terms explain the rules for using EchoToo."
       >
         {/* POLICY CONTENT START */}
-        <p>Last updated: September 27, 2026</p>
+        <p>Last updated: December 18, 2026</p>
 
         <p>
           These Terms of Service govern your use of EchoToo. By creating an
@@ -32,9 +32,11 @@ export function TermsPolicyDocument() {
         <h3>1. About EchoToo</h3>
         <p>
           EchoToo is a social discovery platform that helps users find and share
-          real-world experiences, hangouts, events, and itineraries. Users may
-          create posts, upload images and videos, comment, follow other users,
-          and interact with content shared on the platform.
+          real-world experiences, hangouts, events, and itineraries. It is
+          operated by an individual developer in Ethiopia. Users may create
+          posts, upload images and videos, comment, follow other users, and
+          interact with content shared on the platform. EchoToo does not
+          display advertisements.
         </p>
         <p>
           EchoToo also offers optional connection features such as Duo and Group
@@ -42,6 +44,17 @@ export function TermsPolicyDocument() {
           plan or place, send or accept connection requests, and message after
           they connect. Messaging may include direct messages and group chats
           related to those plans.
+        </p>
+        <p>
+          You can discover posts, events, and people around a city you select
+          or a foreground location you allow while using the app. EchoToo does
+          not track your location continuously in the background. You may
+          choose to show a city and country on your profile. That display is
+          off unless you turn it on, and it is a label you chose, not a
+          statement of where you are. A post or event may be tied to a city so
+          it can be found there, including in other countries when that
+          discovery and publishing is available. EchoToo does not guarantee
+          that content or discovery is available in every city.
         </p>
 
         <h3>2. Eligibility</h3>
@@ -90,7 +103,9 @@ export function TermsPolicyDocument() {
         <p>
           You are responsible for the content you post on EchoToo, including
           posts, comments, images, videos, messages, activity details, and
-          location-related information.
+          location-related information. You are also responsible for the city
+          you attach to a post or event. EchoToo does not verify that you are
+          at that place.
         </p>
         <p>
           You retain ownership of the content you create. However, by posting
@@ -163,9 +178,16 @@ export function TermsPolicyDocument() {
         <p>
           EchoToo provides an in-app account deletion option. When you confirm
           deletion, EchoToo processes your request to remove your account
-          access. As part of that flow, your profile and your posts are removed
-          from EchoToo under the ordinary operation of the service, so they
-          should no longer appear in the app to you or others.
+          access. As part of that flow, your profile, your public profile
+          city, your posts, and your private discovery and profile-location
+          preferences are removed with your account, so they should no longer
+          appear in the app to you or others.
+        </p>
+        <p>
+          A discovery place saved only on a device, including a guest
+          preference, can remain on that device after the account is deleted.
+          EchoToo has not set a fixed period for other records it still needs
+          to keep.
         </p>
         <p>
           Some limited information may still be retained where required or
@@ -191,8 +213,10 @@ export function TermsPolicyDocument() {
         <h3>11. Third-Party Services</h3>
         <p>
           EchoToo may rely on third-party services and infrastructure to provide
-          login, storage, media handling, and other platform functionality. Your
-          use of some features may also involve third-party tools or links.
+          login, storage, media handling, notifications, and other platform
+          functionality. Google or Apple handles its own sign-in. A map search
+          or map link you open may use Google Maps. Your use of some features
+          may also involve other third-party tools or links.
         </p>
         <p>
           We are not responsible for third-party services, websites, or content

@@ -93,7 +93,10 @@ describe("private geographic client", () => {
     const testflight = readFileSync(".github/workflows/ios-testflight.yml", "utf8");
     expect(iosPrep).toContain("npm run build");
     expect(iosPrep).not.toContain("build:geographic-qa");
-    expect(testflight).toContain("Public distribution is blocked");
+    expect(testflight).toContain("ECHOTOO_BUILD_TARGET: ios");
+    expect(testflight).toContain("npm run build");
+    expect(testflight).toContain("npx cap sync ios");
+    expect(testflight).toContain("Google Play references found in iOS web assets");
     expect(testflight).toContain("exit 1");
     const release = readFileSync(
       "supabase/migrations/20270112120000_discovery_geography_eligibility.sql",

@@ -10,16 +10,21 @@ export function PrivacyPolicyDocument() {
       >
         {/* POLICY CONTENT START */}
 
-        <p>Last updated: September 27, 2026</p>
+        <p>Last updated: December 18, 2026</p>
 
         <p>
           EchoToo is a social discovery platform for finding and sharing
           real-world experiences, hangouts, events, and itineraries. It also
           includes optional features that help people connect around plans
           (such as Duo and Group Up), message after they connect, and share
-          photos or videos. This Privacy Policy explains what information we
-          collect, how we use it, how it is stored, and what choices you have
-          when using EchoToo.
+          photos or videos. EchoToo is operated by an individual developer in
+          Ethiopia. This Privacy Policy explains what information we collect,
+          how we use it, how it is stored, and what choices you have when using
+          EchoToo.
+        </p>
+        <p>
+          EchoToo does not display advertisements and does not sell your
+          personal information.
         </p>
 
         <h3>1. Introduction</h3>
@@ -35,13 +40,17 @@ export function PrivacyPolicyDocument() {
         <p>
           When you create or use an EchoToo account, we may collect basic
           account information such as your name, email address, login method,
-          and profile details.
+          and profile details. You can sign in with Google or Apple. Those
+          providers receive the sign-in. EchoToo stores the account that
+          results from it.
         </p>
 
         <h3>Profile Information</h3>
         <p>
           We may store information you choose to add to your profile, such as
-          your username, bio, profile image, and other public-facing details.
+          your username, bio, profile photos, and other public-facing details.
+          A public city is separate from this and is described below. It is off
+          unless you turn it on.
         </p>
 
         <h3>Optional Private Profile Details</h3>
@@ -84,30 +93,76 @@ export function PrivacyPolicyDocument() {
           acceptances, and membership in a group chat tied to that plan.
         </p>
 
-        <h3>Location Information You Provide</h3>
+        <h3>Location and Nearby Discovery</h3>
         <p>
-          EchoToo does not require precise device location to create content.
-          However, you may choose to provide location-related information in
-          your posts or activities, such as:
+          You can discover posts, events, and people around a city. You may
+          allow a foreground location reading while EchoToo is in use, or you
+          may choose a city yourself. EchoToo does not require device location
+          to create content, and it does not track your location continuously
+          in the background.
         </p>
-        <ul>
-          <li>a place name or written address</li>
-          <li>a Google Maps or similar location link</li>
-          <li>optional map-selected location details you choose to submit</li>
-        </ul>
         <p>
-          If you allow location permission on your device, EchoToo may use it
-          to help with map-related features you choose to use. We do not claim
-          continuous background tracking as a core product feature.
+          If you are not signed in, the discovery place you choose stays on
+          your device. If you are signed in, EchoToo can store a private
+          discovery preference for your account. That preference can include
+          the place, the country, a reduced-precision center, a radius, the
+          timezone, and the accuracy reported with a device reading. It is used
+          to choose what you see. It is not your public profile, and it is not
+          shown to other people as your location.
+        </p>
+        <p>
+          You may also save a private profile-location choice, either from a
+          foreground reading or from a city you pick. Showing a city and
+          country on your profile is a separate choice. It is off until you
+          turn it on. If you turn it on, other people can see that city name
+          and country. They do not receive your coordinates, your discovery
+          center, or your radius. The public city is a label you chose. It
+          does not mean EchoToo is reporting where you are at that moment. You
+          can hide it again later.
+        </p>
+        <p>
+          A post or event can be assigned to a city so people can find it
+          there. EchoToo stores that city, country, label, and timezone with
+          the content. An event time is kept in that city&apos;s timezone. You
+          can also add a place name, a map link, or a map point you choose for
+          an activity. Discovery and publishing in more than one country are
+          part of the service when that part is available. EchoToo does not
+          guarantee that content or discovery is available in every city.
+        </p>
+        <p>
+          The discovery reading is not sent to a separate location company.
+          City search for discovery uses EchoToo&apos;s own place list. If you
+          open the activity map picker or a map link, that action can send the
+          place request to Google Maps.
         </p>
 
         <h3>Device Permissions You Choose to Allow</h3>
         <p>
           Depending on the features you use, the app may request optional
           device permissions such as camera and microphone (for photos or
-          videos), notifications (for invites, messages, and updates), photo
-          library access, and location (for map help). You can deny or later
-          change these permissions in your device settings.
+          videos), photo library access, notifications (for invites, messages,
+          and updates), and foreground location (to discover nearby posts,
+          events, and people, or to help you choose a city). You can deny these
+          permissions or change them later in your device settings. Denying
+          location still leaves manual city selection available.
+        </p>
+
+        <h3>Notifications</h3>
+        <p>
+          EchoToo does not register a device for push notifications just
+          because the app is installed. If you turn notifications on, EchoToo
+          can store a device token and send a notification through Apple or
+          Google&apos;s notification service. The token is used to deliver that
+          notification.
+        </p>
+
+        <h3>Diagnostics</h3>
+        <p>
+          If the app hits an error it is built to report, EchoToo may store a
+          crash report in its own systems. A report can include the error name,
+          message, stack, route, platform, app version, build, and a short
+          runtime summary. EchoToo does not use a separate advertising or
+          analytics service for this.
         </p>
 
         <h3>Social Activity</h3>
@@ -133,6 +188,10 @@ export function PrivacyPolicyDocument() {
             enable social features such as posting, commenting, following,
             notifications, Duo, Group Up, messaging, and media sharing
           </li>
+          <li>
+            show nearby or city-based discovery, and show a public city only
+            when you have turned that on
+          </li>
           <li>deliver and maintain direct messages and group conversations</li>
           <li>review reports and respond to safety or moderation issues</li>
           <li>maintain, secure, and improve the platform</li>
@@ -156,7 +215,8 @@ export function PrivacyPolicyDocument() {
         <p>
           EchoToo uses third-party infrastructure and backend services to
           operate the platform, including account services, database storage,
-          and media storage.
+          and media storage. Some choices, including a guest discovery place,
+          are stored only on your device until you save them to an account.
         </p>
         <p>
           We take reasonable steps to protect information from unauthorized
@@ -166,12 +226,18 @@ export function PrivacyPolicyDocument() {
         </p>
 
         <h3>6. Data Sharing</h3>
-        <p>We do not sell your personal information.</p>
+        <p>
+          We do not sell your personal information, and we do not display
+          advertisements.
+        </p>
         <p>We may share information in the following situations:</p>
         <ul>
           <li>
-            with service providers and infrastructure providers that help us
-            operate EchoToo
+            with service providers that host EchoToo, including account,
+            database, and media storage, Google or Apple when you use their
+            sign-in, Google Maps when you choose to open a map or the activity
+            map picker, and Apple or Google notification delivery when you have
+            turned notifications on
           </li>
           <li>
             when content is shared within the platform as part of normal app
@@ -201,23 +267,27 @@ export function PrivacyPolicyDocument() {
 
         <h3>8. Data Retention</h3>
         <p>
-          We keep information for as long as it is reasonably necessary to
-          operate the platform, comply with legal obligations, resolve disputes,
-          enforce our policies, and maintain safety and moderation records.
+          EchoToo has not set a fixed retention period. We keep information for
+          as long as it is reasonably necessary to operate the platform, comply
+          with legal obligations, resolve disputes, enforce our policies, and
+          maintain safety and moderation records.
         </p>
         <p>
-          User content may remain stored unless it is removed by the user,
-          removed through moderation, or deleted as part of a future account or
-          data management process.
+          User content may remain stored until you delete it, until moderation
+          removes it, or until it is removed with your account. Some records
+          can remain for the safety, backup, and legal reasons described below.
         </p>
 
         <h3>9. Account Deletion</h3>
         <p>
           EchoToo provides an account deletion option in the app. When you
           confirm deletion, EchoToo processes your request to remove your
-          account access. As part of that flow, your profile and your posts are
-          removed from EchoToo under the ordinary operation of the service, so
-          they should no longer appear in the app to you or others.
+          account access. As part of that flow, your profile, your public
+          profile city, your posts, and your private discovery and
+          profile-location preferences are removed with your account, so they
+          should no longer appear in the app to you or others. A discovery
+          place saved only on a device, including a guest preference, can
+          remain on that device after the account is deleted.
         </p>
         <p>
           Some limited information may still be retained where required or

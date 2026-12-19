@@ -7,9 +7,7 @@ import {
   type DiscoveryEmptyKind,
 } from "../../lib/discoveryEmpty";
 import {
-  getConfirmedDeviceLocation,
   getDiscoveryLocationState,
-  restoreConfirmedDeviceLocation,
   retryDiscoveryPreference,
   subscribeDiscoveryLocation,
 } from "../../lib/discoveryLocation";
@@ -43,8 +41,7 @@ export function DiscoveryBrowseEmpty() {
   const { enterCreateAsDefaultPost } = useCreateChooser();
   const kind = currentDiscoveryEmptyKind();
   const city = discoveryDisplayCity();
-  const device = getConfirmedDeviceLocation();
-  const copy = copyFor(kind, city, Boolean(device));
+  const copy = copyFor(kind, city);
 
   return (
     <div className="w-full px-3 py-8 text-center" data-discovery-empty={kind}>
@@ -71,8 +68,7 @@ export function DiscoveryBrowseEmpty() {
 
   function copyFor(
     emptyKind: DiscoveryEmptyKind,
-    place: string,
-    hasDevice: boolean
+    place: string
   ): {
     title: string;
     body: string;
@@ -80,7 +76,6 @@ export function DiscoveryBrowseEmpty() {
     invite?: boolean;
   } {
     const changeLocation = { label: "Change location", run: () => openDiscoveryLocationSheet() };
-    const backToDevice = { label: "Back to your location", run: () => restoreConfirmedDeviceLocation() };
     if (emptyKind === "device") {
       return {
         title: `Be the first in ${place}`,
@@ -98,7 +93,6 @@ export function DiscoveryBrowseEmpty() {
         body: "Share an experience or an event worth discovering in this city.",
         actions: [
           { label: "Create a post", run: () => enterCreateAsDefaultPost() },
-          ...(hasDevice ? [backToDevice] : []),
           changeLocation,
         ],
         invite: true,

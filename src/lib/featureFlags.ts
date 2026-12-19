@@ -89,7 +89,7 @@ export const PEOPLE_COMBINED_DISCOVER_RPC_ENABLED =
  * Geographic interface for `npm run dev` and `npm run build`.
  * Vitest stays off so its imported constant does not call discovery RPCs.
  * No second build command or environment variable turns this on or off.
- * International discovery and publishing stay closed in the database.
+ * Production international discovery and publishing are open in the database.
  */
 export function geographicPrivateClientEnabledFor(env: { mode: string }): boolean {
   return env.mode === "development" || env.mode === "production";

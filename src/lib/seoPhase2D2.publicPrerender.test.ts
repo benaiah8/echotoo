@@ -53,9 +53,11 @@ describe("Phase 2D.2 public pages static prerender", () => {
       PUBLIC_PRERENDER_ROUTES.find((r) => r.path === Paths.privacy)!,
       assets
     );
-    expect(privacy).toContain("Last updated: September 27, 2026");
+    expect(privacy).toContain("Last updated: December 18, 2026");
     expect(privacy).toContain("Privacy Policy");
     expect(privacy).toContain("Information We Collect");
+    expect(privacy).toContain("Location and Discovery");
+    expect(privacy).toContain("does not display advertisements");
 
     const links = buildPublicRouteHtmlDocument(
       PUBLIC_PRERENDER_ROUTES.find((r) => r.path === Paths.links)!,

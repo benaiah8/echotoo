@@ -23,7 +23,7 @@ export function DeleteAccountPolicyDocument({
       intro="You can request account deletion from within the EchoToo app. This page provides the steps and a fallback contact method for users who cannot access the app."
     >
       {/* POLICY CONTENT START */}
-      <p>Last updated: April 13, 2026</p>
+      <p>Last updated: December 18, 2026</p>
 
       <p>
         {deletionPurpose} It explains how to delete your account and what
@@ -69,10 +69,16 @@ export function DeleteAccountPolicyDocument({
       <h3>What Happens When You Delete Your Account</h3>
       <p>
         When you confirm deletion in the app, EchoToo processes your request
-        to remove your account access. As part of that flow, your profile and
-        your posts are removed from EchoToo under the ordinary operation of
-        the service, so they should no longer appear in the app to you or
-        others.
+        to remove your account access. As part of that flow, your profile,
+        your public profile city, your posts, and your private discovery and
+        profile-location preferences are removed with your account, so they
+        should no longer appear in the app to you or others.
+      </p>
+      <p>
+        A discovery place saved only on a device, including a guest
+        preference, can remain on that device after the account is deleted.
+        EchoToo has not set a fixed period for other records it still needs
+        to keep.
       </p>
       <p>
         Some limited information may still be retained where required or

@@ -24,6 +24,7 @@ import {
 import { getHomeFilterEndCopy, getHomeSearchPostsEmptyHeading } from "../../lib/homeFilterEndCopy";
 import HomeFilterEndState from "../../components/home/HomeFilterEndState";
 import { DiscoveryBrowseEmpty } from "../../components/discovery/DiscoveryBrowseEmpty";
+import { HomeLocalAvailabilityNotice } from "../../components/home/HomeLocalAvailabilityNotice";
 import { discoveryLocationUiVisible } from "../../lib/discoveryLocationSelector";
 import { discoveryRequestScope } from "../../lib/discoveryRequest";
 import HomeSearchPostsEmptyReporter from "../../components/home/HomeSearchPostsEmptyReporter";
@@ -610,6 +611,22 @@ export default function HomePostsSection({
         ref={containerRef}
         className="flex flex-col w-full px-1.5 gap-4 mt-3"
       >
+        <HomeLocalAvailabilityNotice
+          filtered={
+            explicitContentFilters ||
+            hasActiveFilters ||
+            viewMode !== "all" ||
+            dateSpotlightActive ||
+            searchQuery.trim().length > 0 ||
+            selectedTags.length > 0 ||
+            Boolean(feedOptions?.friendsFilter) ||
+            Boolean(feedOptions?.type) ||
+            Boolean(feedOptions?.q) ||
+            Boolean(feedOptions?.occursOn) ||
+            Boolean(feedOptions?.occursFrom) ||
+            Boolean(feedOptions?.occursTo)
+          }
+        />
         {!explicitContentFilters && dateSpotlightActive ? (
           <div className="flex flex-col gap-4">
             {showDateSpotlightEmptyNotice && showDateSpotlightFallback ? (

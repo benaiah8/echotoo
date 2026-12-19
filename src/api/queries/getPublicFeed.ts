@@ -34,6 +34,11 @@ import { requestManager } from "../../lib/requestManager";
 import { unwrapOwnedRequest } from "../../lib/requestOutcome";
 import { engagementFields } from "../../lib/postEngagement";
 import {
+  isCityAvailabilityRequest,
+  noteHomeLocalAvailability,
+  noteHomeLocalAvailabilityFailure,
+} from "../../lib/homeLocalAvailability";
+import {
   discoveryResponseIsCurrent,
   geographicRpcDisposition,
   getDiscoveryGeneration,
@@ -1102,7 +1107,25 @@ export async function getPublicFeedOptimizedWithCount(
               latest_comment_preview?: LatestCommentPreview | null;
             }>;
             count: number;
+            local_post_count?: unknown;
+            local_upcoming_event_count?: unknown;
           };
+
+          const cityAvailabilityRequest = isCityAvailabilityRequest({
+            offset,
+            type,
+            tags,
+            search: q,
+            friendsOnly,
+            occursOn,
+            occursFrom,
+            occursTo,
+            excludeTags: interestRpc.excludeTags,
+            includeUntagged: interestRpc.includeUntagged,
+          });
+          if (cityAvailabilityRequest) {
+            noteHomeLocalAvailability(discoveryScopeAtStart, result ?? {});
+          }
 
           if (!result || !result.posts) {
             console.warn(
@@ -1448,6 +1471,22 @@ export async function getPublicFeedOptimizedWithCount(
           }
 
           console.error("[getPublicFeedOptimizedWithCount] Error:", error);
+          if (
+            isCityAvailabilityRequest({
+              offset,
+              type,
+              tags,
+              search: q,
+              friendsOnly,
+              occursOn,
+              occursFrom,
+              occursTo,
+              excludeTags: interestRpc.excludeTags,
+              includeUntagged: interestRpc.includeUntagged,
+            })
+          ) {
+            noteHomeLocalAvailabilityFailure(discoveryScopeAtStart);
+          }
 
           // Graceful degradation: return cached data on error
           // Check cache for both offset 0 and paginated results

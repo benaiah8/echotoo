@@ -1,0 +1,22 @@
+diff --git a/src/lib/featureFlags.ts b/src/lib/featureFlags.ts
+--- a/src/lib/featureFlags.ts
++++ b/src/lib/featureFlags.ts
+@@
+- * Public geographic persistence. Stays false until geographic release
+- * acceptance, legal and privacy updates, and store disclosures are done.
+- * The same change must remove `PROFILE_LOCATION_DEV_NOTICE`.
+- * This is not a second build command.
+- */
+-export const GEOGRAPHIC_RELEASE_PERSISTENCE_ENABLED = false;
++ * Public geographic persistence. The release build may write an account
++ * discovery preference, a profile-location preference, and an Ethiopian place.
++ * International publishing still depends on the database publishing gate.
++ * This is not a second build command.
++ */
++export const GEOGRAPHIC_RELEASE_PERSISTENCE_ENABLED = true;
+
+Applied to the local release candidate. Do not apply again.
+GEOGRAPHIC_RELEASE_PERSISTENCE_ENABLED is true.
+PROFILE_LOCATION_DEV_NOTICE is removed.
+Public visibility stays the saved show_on_profile value and defaults to false.
+Production international gates were not changed.

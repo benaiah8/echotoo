@@ -196,6 +196,8 @@ describe("discovery selection", () => {
     expect(empty).toContain("Be the first in");
     expect(empty).toContain("It's quiet in");
     expect(empty).toContain("Create a post");
+    expect(empty).toContain("Change location");
+    expect(empty).not.toContain("Back to your location");
     const gated = empty.slice(empty.indexOf('emptyKind === "gated"'), empty.indexOf('emptyKind === "unresolved"'));
     expect(gated).toContain("Coming to");
     expect(gated).toContain("invite: true");
