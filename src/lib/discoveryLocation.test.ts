@@ -440,6 +440,61 @@ describe("discovery location lifecycle", () => {
     expect(planDiscoveryRpc({ p_limit: 12 }).action).toBe("empty");
   });
 
+  it("keeps a granted location permission after login and does not treat iOS prompt as a new ask", async () => {
+    const memory = new Map<string, string>();
+    setDiscoveryStorageForTests({
+      getItem: (key) => memory.get(key) ?? null,
+      setItem: (key, value) => {
+        memory.set(key, value);
+      },
+      removeItem: (key) => {
+        memory.delete(key);
+      },
+    });
+    const previous = globalThis.navigator;
+    try {
+      setDiscoveryAccount(null);
+      notePermission("granted");
+      expect(getDiscoveryLocationState().permission).toBe("granted");
+
+      setDiscoveryAccount("account-after-login");
+      expect(getDiscoveryLocationState().permission).toBe("granted");
+      expect(decideInitialDiscovery({
+        confirmed: false,
+        permission: getDiscoveryLocationState().permission,
+      })).toBe("resolve");
+
+      // iOS WKWebView: Permissions API missing or stuck on "prompt".
+      Object.defineProperty(globalThis, "navigator", {
+        configurable: true,
+        value: {
+          permissions: {
+            query: async () => ({ state: "prompt" }),
+          },
+        },
+      });
+      expect(await readDevicePermission()).toBe("granted");
+
+      // Android WebView: Permissions API reports the existing grant.
+      Object.defineProperty(globalThis, "navigator", {
+        configurable: true,
+        value: {
+          permissions: {
+            query: async () => ({ state: "granted" }),
+          },
+        },
+      });
+      expect(await readDevicePermission()).toBe("granted");
+      expect(getDiscoveryLocationState().permission).toBe("granted");
+    } finally {
+      Object.defineProperty(globalThis, "navigator", {
+        configurable: true,
+        value: previous,
+      });
+      setDiscoveryStorageForTests(null);
+    }
+  });
+
   it("stores each account separately and restores the last confirmed place", () => {
     const memory = new Map<string, string>();
     setDiscoveryStorageForTests({

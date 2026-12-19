@@ -33,9 +33,7 @@ describe("Hangout Home Event rail fixed geometry", () => {
       'from "../lib/homeEventRailCardGeometry"'
     );
     expect(hangout).toContain("HOME_EVENT_RAIL_CARD_BORDER_BOX_PX");
-    expect(hangout).toContain(
-      "style={{ height: HOME_EVENT_RAIL_CARD_BORDER_BOX_PX }}"
-    );
+    expect(hangout).toContain("height: HOME_EVENT_RAIL_CARD_BORDER_BOX_PX");
     expect(hangout).toContain("data-hangout-rail-card-shell");
   });
 

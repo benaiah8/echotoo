@@ -506,10 +506,13 @@ export default function Hangout({
       className="w-[38vw] min-w-[180px] max-w-[240px] shrink-0 cursor-pointer"
     >
       <div
-        className={`relative overflow-visible mb-3 box-border rounded-[14px] border border-[var(--border)] pt-2 px-3 pb-2 ${
+        className={`relative isolate overflow-visible mb-3 box-border rounded-[14px] border border-[var(--border)] pt-2 px-3 pb-2 ${
           showRailCover ? "bg-transparent" : "ui-card"
         } ${isDraft ? "opacity-60" : ""}`}
-        style={{ height: HOME_EVENT_RAIL_CARD_BORDER_BOX_PX }}
+        style={{
+          height: HOME_EVENT_RAIL_CARD_BORDER_BOX_PX,
+          transform: "translateZ(0)",
+        }}
         data-hangout-rail-card-shell
       >
         {showRailCover && railCoverUrl && (
@@ -679,7 +682,11 @@ export default function Hangout({
           </div>
         ) : null}
 
-        <div className="relative z-10 flex flex-col">
+        <div
+          className="relative z-10 flex flex-col"
+          data-hangout-rail-card-body
+          style={{ transform: "translateZ(0)" }}
+        >
           {/* Date / priority strip — fixed row height for pill vs plain posted-age */}
           <div className={RAIL_LABEL_ROW_CLASS}>
             <span

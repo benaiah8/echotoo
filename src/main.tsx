@@ -27,6 +27,7 @@ import { getFeedRpcInFlightDebugKeys } from "./api/queries/getPublicFeed";
 
 function applyNativeIOSViewportLock() {
   if (!isNativeApp() || !isIOS()) return;
+  document.documentElement.classList.add("native-ios");
   const viewport = document.querySelector<HTMLMetaElement>(
     'meta[name="viewport"]'
   );
