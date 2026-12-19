@@ -25,6 +25,7 @@ import { getHomeFilterEndCopy, getHomeSearchPostsEmptyHeading } from "../../lib/
 import HomeFilterEndState from "../../components/home/HomeFilterEndState";
 import { DiscoveryBrowseEmpty } from "../../components/discovery/DiscoveryBrowseEmpty";
 import { HomeLocalAvailabilityNotice } from "../../components/home/HomeLocalAvailabilityNotice";
+import { HomeLocationPermissionNotice } from "../../components/home/HomeLocationPermissionNotice";
 import { discoveryLocationUiVisible } from "../../lib/discoveryLocationSelector";
 import { discoveryRequestScope } from "../../lib/discoveryRequest";
 import HomeSearchPostsEmptyReporter from "../../components/home/HomeSearchPostsEmptyReporter";
@@ -611,6 +612,7 @@ export default function HomePostsSection({
         ref={containerRef}
         className="flex flex-col w-full px-1.5 gap-4 mt-3"
       >
+        <HomeLocationPermissionNotice />
         <HomeLocalAvailabilityNotice
           filtered={
             explicitContentFilters ||

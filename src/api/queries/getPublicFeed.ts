@@ -1546,8 +1546,13 @@ export async function getPublicFeedOptimizedWithCount(
 export async function getPublicFeedOptimized(
   opts: FeedOptions = {}
 ): Promise<FeedItem[]> {
-  const { items } = await getPublicFeedOptimizedWithCount(opts);
-  return items;
+  // A discovery identity change marks the in-flight page stale. Rails must not
+  // treat that as an empty city; retry against the identity that replaced it.
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const result = await getPublicFeedOptimizedWithCount(opts);
+    if (!result.discoveryStale) return result.items;
+  }
+  return [];
 }
 
 /**

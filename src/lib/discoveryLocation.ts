@@ -66,6 +66,8 @@ export type ResolvedDeviceLocation = {
 };
 
 const STORAGE_PREFIX = "echotoo.discovery.location.v2";
+/** OS location permission is device-wide. Account switches must not forget a grant. */
+const DEVICE_PERMISSION_KEY = "echotoo.discovery.location.permission.v1";
 
 type DiscoveryStorage = {
   getItem: (key: string) => string | null;
@@ -155,6 +157,28 @@ export function setDiscoveryStorageForTests(storage: DiscoveryStorage | null): v
   storageOverride = storage;
 }
 
+function readStoredDevicePermission(): LocationPermission | null {
+  const raw = browserStorage()?.getItem(DEVICE_PERMISSION_KEY);
+  if (raw === "granted" || raw === "denied") return raw;
+  return null;
+}
+
+function persistDevicePermission(permission: LocationPermission): void {
+  if (permission !== "granted" && permission !== "denied") return;
+  browserStorage()?.setItem(DEVICE_PERMISSION_KEY, permission);
+}
+
+/** Keep a decided OS permission across guest → account switches and reloads. */
+function applyRememberedDevicePermission(): void {
+  if (state.permission === "granted" || state.permission === "denied") {
+    persistDevicePermission(state.permission);
+    return;
+  }
+  const stored = readStoredDevicePermission();
+  if (!stored) return;
+  state = { ...state, permission: stored };
+}
+
 export function setDiscoveryAccount(userId: string | null): DiscoveryLocationState {
   const next = userId ?? null;
   if (accountBound && next === accountId) return state;
@@ -163,7 +187,13 @@ export function setDiscoveryAccount(userId: string | null): DiscoveryLocationSta
   state = inheritedState();
   preferenceStamp = { classified: null, serverUpdatedAt: null, localChoiceAt: null };
   reading = null;
-  if (!GEOGRAPHIC_PRIVATE_CLIENT_ENABLED) return restoreDiscoveryLocation();
+  if (!GEOGRAPHIC_PRIVATE_CLIENT_ENABLED) {
+    restoreDiscoveryLocation();
+    applyRememberedDevicePermission();
+    emitLocation();
+    return state;
+  }
+  applyRememberedDevicePermission();
   beginDiscoveryBootstrap();
   const epoch = ++classifyEpoch;
   void classifyDiscoveryAccount(next, epoch);
@@ -225,6 +255,7 @@ function commit(next: DiscoveryLocationState): DiscoveryLocationState {
 export function persistDiscoveryLocation(value: DiscoveryLocationState): void {
   const storage = browserStorage();
   if (!storage) return;
+  persistDevicePermission(value.permission);
   const stored = {
     source: value.source,
     basis: value.basis,
@@ -247,6 +278,7 @@ export function restoreDiscoveryLocation(): DiscoveryLocationState {
   }
   const raw = storage.getItem(storageKey());
   if (!raw) {
+    applyRememberedDevicePermission();
     publishDiscoveryIdentity(state.identity);
     emitLocation();
     return state;
@@ -267,6 +299,7 @@ export function restoreDiscoveryLocation(): DiscoveryLocationState {
     const savedDevice = (parsed as { confirmedDevice?: ConfirmedDeviceLocation | null }).confirmedDevice;
     confirmedDevice =
       savedDevice?.identity && savedDevice.fix ? savedDevice : null;
+    applyRememberedDevicePermission();
     const savedStamp = (parsed as { preferenceStamp?: LocalPreferenceStamp }).preferenceStamp;
     preferenceStamp = {
       classified: savedStamp?.classified ?? null,
@@ -363,6 +396,7 @@ export function setDiscoveryRadius(radiusMeters: number): DiscoveryLocationState
 
 export function notePermission(permission: LocationPermission): DiscoveryLocationState {
   state = { ...state, permission };
+  persistDevicePermission(permission);
   const inheritedPlaceholder = state.basis === "inherited" && state.identity.mode === "legacy";
   if (permission === "denied" && !inheritedPlaceholder) persistDiscoveryLocation(state);
   emitLocation();
@@ -371,28 +405,40 @@ export function notePermission(permission: LocationPermission): DiscoveryLocatio
 
 export type InitialDiscoveryStep = "restore" | "resolve" | "prompt" | "fallback";
 
-/** Confirmed storage wins. Granted permission resolves. Denial never prompts again. */
+/** Confirmed storage wins. Unknown permission asks the OS once. Denial never prompts again. */
 export function decideInitialDiscovery(input: {
   confirmed: boolean;
   permission: LocationPermission;
 }): InitialDiscoveryStep {
   if (input.confirmed) return "restore";
-  if (input.permission === "granted") return "resolve";
   if (input.permission === "denied") return "fallback";
-  return "prompt";
+  return "resolve";
 }
 
 /** Reads a permission that was already decided. It does not prompt. */
 export async function readDevicePermission(): Promise<LocationPermission> {
+  applyRememberedDevicePermission();
   if (state.permission === "denied") return "denied";
   const permissions = typeof navigator === "undefined" ? undefined : navigator.permissions;
-  if (!permissions?.query) return state.permission;
+  if (!permissions?.query) {
+    return state.permission === "granted" ? "granted" : state.permission;
+  }
   try {
     const status = await permissions.query({ name: "geolocation" });
-    if (status.state === "granted") return "granted";
-    if (status.state === "denied") return "denied";
+    if (status.state === "granted") {
+      notePermission("granted");
+      return "granted";
+    }
+    if (status.state === "denied") {
+      notePermission("denied");
+      return "denied";
+    }
+    // iOS WKWebView often reports "prompt" after the user already allowed
+    // location. Android keeps a real grant. Either way, do not ask again.
+    if (state.permission === "granted") return "granted";
     return "unknown";
   } catch {
+    applyRememberedDevicePermission();
     return state.permission;
   }
 }
@@ -710,15 +756,25 @@ export function setStartupLocationFixForTests(next: (() => Promise<StartupLocati
 
 function carrySavedPermission(saved: PeekedDiscovery | null): void {
   const permission = saved?.state.permission;
-  if (!permission || permission === "unknown" || permission === "prompt") return;
-  state = { ...state, permission };
+  if (permission === "granted" || permission === "denied") {
+    state = { ...state, permission };
+    persistDevicePermission(permission);
+    return;
+  }
+  applyRememberedDevicePermission();
+}
+
+/** Keep browsing available when location is denied or the first reading misses. */
+function keepBrowsingWithoutDeviceFix(): void {
+  if (state.source === "manual" && state.basis === "chosen") return;
+  useLegacyDiscovery();
 }
 
 /**
- * No confirmed city. A granted device resolves through the shared reader and
- * keeps bootstrap pending until that finishes. Unknown permission stays on
- * the empty-state invitation. Denial does not prompt. A temporary miss can
- * be retried from that invitation. Nothing here writes a public profile city.
+ * No confirmed city. First launch asks the OS/browser once, including for a
+ * guest. A grant resolves through the shared reader. Denial does not prompt
+ * again and does not block the feed. A temporary miss can be retried later.
+ * Nothing here writes a public profile city.
  */
 export async function settleUnresolvedDiscovery(epoch: number): Promise<void> {
   if (epoch !== classifyEpoch) return;
@@ -731,16 +787,10 @@ export async function settleUnresolvedDiscovery(epoch: number): Promise<void> {
   const step = decideInitialDiscovery({ confirmed: false, permission });
   if (step === "fallback") {
     notePermission("denied");
-    publishUnresolved();
+    keepBrowsingWithoutDeviceFix();
     finishDiscoveryBootstrap("ready");
     return;
   }
-  if (step !== "resolve") {
-    publishUnresolved();
-    finishDiscoveryBootstrap("ready");
-    return;
-  }
-  notePermission("granted");
   const preview = await startupLocationFix();
   if (epoch !== classifyEpoch || state.source === "manual") {
     if (epoch === classifyEpoch) finishDiscoveryBootstrap("ready");
@@ -754,7 +804,7 @@ export async function settleUnresolvedDiscovery(epoch: number): Promise<void> {
     } else {
       rememberForegroundDiscoveryFailure(preview.reason);
     }
-    publishUnresolved();
+    keepBrowsingWithoutDeviceFix();
     finishDiscoveryBootstrap("ready");
     return;
   }
@@ -764,7 +814,7 @@ export async function settleUnresolvedDiscovery(epoch: number): Promise<void> {
     preview.resolved,
     DISCOVERY_DEFAULT_RADIUS_METERS
   );
-  if (applied.decision !== "apply") publishUnresolved();
+  if (applied.decision !== "apply") keepBrowsingWithoutDeviceFix();
   finishDiscoveryBootstrap("ready");
 }
 
@@ -1138,7 +1188,10 @@ export function retryDiscoveryPreference(): void {
 
 export function resetDiscoveryLocationForTests(): void {
   const storage = browserStorage();
-  if (storage) storage.removeItem(storageKey());
+  if (storage) {
+    storage.removeItem(storageKey());
+    storage.removeItem(DEVICE_PERMISSION_KEY);
+  }
   accountId = null;
   accountBound = false;
   classifyEpoch = 0;

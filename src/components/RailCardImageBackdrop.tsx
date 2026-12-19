@@ -67,7 +67,7 @@ export default function RailCardImageBackdrop({
           src={src}
           alt=""
           className="absolute inset-0 h-full w-full min-h-full min-w-full object-cover object-center"
-          loading="lazy"
+          loading="eager"
           decoding="async"
           onError={() => onImageError?.()}
         />
@@ -78,7 +78,8 @@ export default function RailCardImageBackdrop({
         className="pointer-events-none absolute inset-0 z-[1] rounded-[inherit]"
         style={{ background: "var(--rail-card-image-scrim)" }}
       />
-      {/* Frosted layer — blurs image + scrim for glass look */}
+      {/* Frosted layer — blurs image + scrim for glass look.
+          Native iOS disables backdrop-filter inside tab scroll panes. */}
       <div
         aria-hidden
         className="pointer-events-none absolute inset-0 z-[2] rounded-[inherit] bg-[var(--glass-bg)] backdrop-blur-[var(--glass-blur)]"

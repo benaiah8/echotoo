@@ -249,11 +249,15 @@ export function settleProfileRefreshWithin<T>(work: Promise<T>, fallback: T, ms:
 
 function readPreference(value: unknown): ProfileLocationPreference {
   const row = (value ?? {}) as Record<string, unknown>;
-  const mode = row.mode === "automatic" ? "automatic" : "manual";
+  const placeId = row.place_id == null ? null : Number(row.place_id);
+  const showOnProfile = row.show_on_profile === true;
+  // No saved city yet: start on Automatic. Do not treat the empty default as a manual choice.
+  const unset = (placeId == null || !Number.isFinite(placeId) || placeId <= 0) && !showOnProfile;
+  const mode = row.mode === "manual" && !unset ? "manual" : "automatic";
   return {
-    showOnProfile: row.show_on_profile === true,
+    showOnProfile,
     mode,
-    placeId: row.place_id == null ? null : Number(row.place_id),
+    placeId: placeId != null && Number.isFinite(placeId) && placeId > 0 ? placeId : null,
     city: row.city == null ? null : String(row.city),
     countryCode: row.country_code == null ? null : String(row.country_code),
   };
@@ -278,7 +282,7 @@ async function fetchProfileLocation(): Promise<ProfileLocationPreference | null>
   if (data == null) {
     return {
       showOnProfile: false,
-      mode: "manual",
+      mode: "automatic",
       placeId: null,
       city: null,
       countryCode: null,

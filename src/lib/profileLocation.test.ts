@@ -34,6 +34,21 @@ describe("profile location choice", () => {
     expect(suggestShowOnProfile("international")).toBe(false);
   });
 
+  it("defaults an unset profile location to automatic and does not read the device on open", () => {
+    const profile = readFileSync("src/lib/profileLocation.ts", "utf8");
+    const field = readFileSync("src/components/profile/ProfilePublicCityField.tsx", "utf8");
+    expect(profile).toContain('mode: "automatic"');
+    expect(profile).toContain('row.mode === "manual" && !unset ? "manual" : "automatic"');
+    expect(field).toContain('recallOwnProfileLocationDraft(profileId)?.mode ?? "automatic"');
+    const mount = field.slice(
+      field.indexOf("useEffect(() => {"),
+      field.indexOf("useEffect(() => {", field.indexOf("useEffect(() => {") + 1)
+    );
+    expect(mount).toContain("readProfileLocation");
+    expect(mount).not.toContain("previewCurrentLocation");
+    expect(mount).not.toContain("updateFromDevice");
+  });
+
   it("does not ask for the device again after permission is denied", () => {
     expect(deviceReadAllowed("denied")).toBe(false);
     expect(deviceReadAllowed("granted")).toBe(true);
@@ -104,6 +119,11 @@ describe("profile location choice", () => {
     expect(field).not.toContain("rememberOwnProfileLocationDraft");
     expect(field).not.toContain("PrimaryToggle");
     expect(field).toContain('mode: "automatic"');
+    expect(field).not.toContain("useEffect(() => {\n    void updateFromDevice");
+    const mountEffect = field.slice(field.indexOf("useEffect(() => {"), field.indexOf("useEffect(() => {", field.indexOf("useEffect(() => {") + 1));
+    expect(mountEffect).toContain("readProfileLocation");
+    expect(mountEffect).not.toContain("previewCurrentLocation");
+    expect(mountEffect).not.toContain("updateFromDevice");
     const applied = field.indexOf("setCity(label.city)");
     const reverted = field.indexOf("setCity(previous.city)");
     expect(applied).toBeGreaterThan(-1);

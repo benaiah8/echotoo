@@ -343,8 +343,8 @@ describe("discovery location lifecycle", () => {
   it("restores a confirmed city before resolving, and resolves only a granted device", () => {
     expect(decideInitialDiscovery({ confirmed: true, permission: "granted" })).toBe("restore");
     expect(decideInitialDiscovery({ confirmed: false, permission: "granted" })).toBe("resolve");
-    expect(decideInitialDiscovery({ confirmed: false, permission: "unknown" })).toBe("prompt");
-    expect(decideInitialDiscovery({ confirmed: false, permission: "prompt" })).toBe("prompt");
+    expect(decideInitialDiscovery({ confirmed: false, permission: "unknown" })).toBe("resolve");
+    expect(decideInitialDiscovery({ confirmed: false, permission: "prompt" })).toBe("resolve");
     expect(decideInitialDiscovery({ confirmed: false, permission: "denied" })).toBe("fallback");
   });
 
@@ -377,15 +377,15 @@ describe("discovery location lifecycle", () => {
     });
     notePermission("granted");
     await settleUnresolvedDiscovery(0);
-    expect(getDiscoveryLocationState().identity.mode).toBe("unset");
-    expect(planDiscoveryRpc({ p_limit: 12 }).action).toBe("empty");
+    expect(getDiscoveryLocationState().identity.mode).toBe("legacy");
+    expect(planDiscoveryRpc({ p_limit: 12 }).action).not.toBe("empty");
 
     resetDiscoveryLocationForTests();
     notePermission("denied");
     await settleUnresolvedDiscovery(0);
     expect(reads).toBe(2);
     expect(getDiscoveryLocationState().permission).toBe("denied");
-    expect(getDiscoveryLocationState().identity.mode).toBe("unset");
+    expect(getDiscoveryLocationState().identity.mode).toBe("legacy");
   });
 
   it("does not replace a manual city or prompt again after the system denies location", async () => {
@@ -427,17 +427,94 @@ describe("discovery location lifecycle", () => {
       await settleUnresolvedDiscovery(0);
       expect(reads).toBe(0);
       expect(getDiscoveryLocationState().permission).toBe("denied");
-      expect(getDiscoveryLocationState().identity.mode).toBe("unset");
+      expect(getDiscoveryLocationState().identity.mode).toBe("legacy");
     } finally {
       Object.defineProperty(globalThis, "navigator", { configurable: true, value: previous });
     }
   });
 
-  it("keeps unresolved discovery empty instead of returning to Addis", () => {
-    markDiscoveryUnresolved();
+  it("asks the OS on first launch when permission is still unknown", async () => {
+    let reads = 0;
+    setStartupLocationFixForTests(async () => {
+      reads += 1;
+      return {
+        ok: true,
+        fix: unitedStates(36.17),
+        resolved: {
+          countryCode: "US",
+          confidence: "polygon",
+          timeZone: "America/Los_Angeles",
+          placeId: 5506956,
+          label: "Las Vegas",
+        },
+      };
+    });
+    await settleUnresolvedDiscovery(0);
+    expect(reads).toBe(1);
+    expect(getDiscoveryLocationState().identity.countryCode).toBe("US");
+  });
+
+  it("keeps a denied first reading from blocking the feed", async () => {
     notePermission("denied");
-    expect(getDiscoveryLocationState().identity.mode).toBe("unset");
-    expect(planDiscoveryRpc({ p_limit: 12 }).action).toBe("empty");
+    await settleUnresolvedDiscovery(0);
+    expect(getDiscoveryLocationState().permission).toBe("denied");
+    expect(getDiscoveryLocationState().identity.mode).toBe("legacy");
+    expect(planDiscoveryRpc({ p_limit: 12 }).action).toBe("call");
+  });
+
+  it("keeps a granted location permission after login and does not treat iOS prompt as a new ask", async () => {
+    const memory = new Map<string, string>();
+    setDiscoveryStorageForTests({
+      getItem: (key) => memory.get(key) ?? null,
+      setItem: (key, value) => {
+        memory.set(key, value);
+      },
+      removeItem: (key) => {
+        memory.delete(key);
+      },
+    });
+    const previous = globalThis.navigator;
+    try {
+      setDiscoveryAccount(null);
+      notePermission("granted");
+      expect(getDiscoveryLocationState().permission).toBe("granted");
+
+      setDiscoveryAccount("account-after-login");
+      expect(getDiscoveryLocationState().permission).toBe("granted");
+      expect(decideInitialDiscovery({
+        confirmed: false,
+        permission: getDiscoveryLocationState().permission,
+      })).toBe("resolve");
+
+      // iOS WKWebView: Permissions API missing or stuck on "prompt".
+      Object.defineProperty(globalThis, "navigator", {
+        configurable: true,
+        value: {
+          permissions: {
+            query: async () => ({ state: "prompt" }),
+          },
+        },
+      });
+      expect(await readDevicePermission()).toBe("granted");
+
+      // Android WebView: Permissions API reports the existing grant.
+      Object.defineProperty(globalThis, "navigator", {
+        configurable: true,
+        value: {
+          permissions: {
+            query: async () => ({ state: "granted" }),
+          },
+        },
+      });
+      expect(await readDevicePermission()).toBe("granted");
+      expect(getDiscoveryLocationState().permission).toBe("granted");
+    } finally {
+      Object.defineProperty(globalThis, "navigator", {
+        configurable: true,
+        value: previous,
+      });
+      setDiscoveryStorageForTests(null);
+    }
   });
 
   it("stores each account separately and restores the last confirmed place", () => {

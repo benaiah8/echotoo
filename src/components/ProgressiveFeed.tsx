@@ -3466,10 +3466,15 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
             } = normalizeLoadResult(loadResult);
             if (discoveryStale) {
               releaseLoadingLease(loadGeneration);
-              if (itemsRef.current.length === 0 && !hasMoreRef.current) {
-                initialLoadCompleteRef.current = true;
-                initialLoadGuardRef.current = false;
-                setEmptySurfaceAwaitingInitialResponse(false);
+              initialLoadGuardRef.current = false;
+              if (itemsRef.current.length === 0) {
+                initialLoadCompleteRef.current = false;
+                setEmptySurfaceAwaitingInitialResponse(true);
+                window.setTimeout(() => {
+                  if (!mountedRef.current || itemsRef.current.length > 0) return;
+                  if (initialLoadGuardRef.current || loadingRef.current) return;
+                  performInitialLoad();
+                }, 0);
               }
               return;
             }

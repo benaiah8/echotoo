@@ -897,6 +897,8 @@ export function PersistentTabContainer({
     minHeight: 0,
     overflowX: "hidden",
     overflowY: "auto",
+    overscrollBehavior: "contain",
+    WebkitOverflowScrolling: "touch",
     scrollbarWidth: "none",
     background: "var(--bg)",
     zIndex: gesture?.from === tab ? 2 : gesture?.to === tab ? 1 : 0,
