@@ -192,7 +192,7 @@ function NoticePill({ notice }: { notice: CreateFlowNotice }) {
           {notice.message}
         </span>
         {interactive ? (
-          <span className="text-[10px] font-semibold text-[var(--brand)] shrink-0 whitespace-nowrap">
+          <span className="text-[10px] font-semibold text-[var(--brand-readable)] shrink-0 whitespace-nowrap">
             {notice.actionLabel ?? "Show"}
           </span>
         ) : null}

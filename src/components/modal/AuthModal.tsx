@@ -1108,7 +1108,7 @@ const AuthModal = () => {
                   <button
                     type="button"
                     onClick={handleForgotPassword}
-                    className="text-[11px] text-[var(--muted)] hover:text-[var(--brand)] hover:underline"
+                    className="text-[11px] text-[var(--muted)] hover:text-[var(--brand-readable)] hover:underline"
                   >
                     Forgot password?
                   </button>

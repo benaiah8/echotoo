@@ -2713,7 +2713,7 @@ export default function FullScreenProfileCreation({
               <div className="mt-4 border-t border-[var(--border)]/40 pt-4">
                 <a
                   href={getSupportMailto()}
-                  className="text-sm text-[var(--brand)] hover:underline"
+                  className="text-sm text-[var(--brand-readable)] hover:underline"
                 >
                   Help & Support
                 </a>

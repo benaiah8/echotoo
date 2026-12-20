@@ -180,7 +180,7 @@ const quickActionClass =
   "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[13px] font-medium leading-none text-[var(--text)]/72 transition-colors hover:bg-[color-mix(in_oklab,var(--surface)_28%,transparent)] hover:text-[var(--text)]/88 active:scale-[0.99]";
 
 const quickActionActiveClass =
-  "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[13px] font-medium leading-none text-[var(--brand)] transition-colors active:scale-[0.99] app-dark:text-[var(--create-accent-icon-fg)]";
+  "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[13px] font-medium leading-none text-[var(--brand-readable)] transition-colors active:scale-[0.99] app-dark:text-[var(--create-accent-icon-fg)]";
 
 const quickActionDisabledClass =
   "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[13px] font-medium leading-none text-[var(--text)]/72 opacity-40";
@@ -202,7 +202,7 @@ const inputPlaceholderMutedClass =
   "placeholder:text-[var(--text)]/38 app-dark:placeholder:text-white/38";
 
 const inputPlaceholderBrandClass =
-  "placeholder:text-[var(--brand)] app-dark:placeholder:text-[var(--brand)]";
+  "placeholder:text-[var(--brand-readable)] app-dark:placeholder:text-[var(--brand)]";
 
 const PLACEHOLDER_PULSE_START_MS = 80;
 const PLACEHOLDER_PULSE_DURATION_MS = 900;

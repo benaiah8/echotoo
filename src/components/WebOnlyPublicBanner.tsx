@@ -45,7 +45,7 @@ export default function WebOnlyPublicBanner() {
       <Link
         to={Paths.privacy}
         style={{
-          color: "var(--brand)",
+          color: "var(--brand-readable)",
           textDecoration: "none",
           fontWeight: 500,
         }}
@@ -55,7 +55,7 @@ export default function WebOnlyPublicBanner() {
       <Link
         to={Paths.terms}
         style={{
-          color: "var(--brand)",
+          color: "var(--brand-readable)",
           textDecoration: "none",
           fontWeight: 500,
         }}

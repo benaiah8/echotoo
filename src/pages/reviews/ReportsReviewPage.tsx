@@ -125,7 +125,7 @@ export default function ReportsReviewPage() {
                   ? `/u/${r.target_profile_id}`
                   : null;
               const linkButtonClass =
-                "font-mono text-[10px] text-left text-[var(--brand)] underline decoration-[var(--brand)]/35 underline-offset-2 hover:opacity-90 active:opacity-80 break-all touch-manipulation";
+                "font-mono text-[10px] text-left text-[var(--brand-readable)] underline decoration-[var(--brand)]/35 underline-offset-2 hover:opacity-90 active:opacity-80 break-all touch-manipulation";
               return (
                 <li
                   key={r.id}

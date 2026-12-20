@@ -84,7 +84,7 @@ describe("Duo confirmation presentation", () => {
     expect(link?.textContent?.replace(/\s+/g, " ").trim()).toContain(
       "You and others are interested in this event, see who's interested",
     );
-    expect(link?.innerHTML).toContain("text-[var(--brand)]");
+    expect(link?.innerHTML).toContain("text-[var(--brand-readable)]");
     expect(link?.querySelector("svg")).not.toBeNull();
     expect(link?.getAttribute("aria-label")).toBe(
       "You and others are interested in this event, see who's interested",

@@ -8,7 +8,7 @@ import { getPostScheduleLabelTextClass } from "../../lib/postScheduleLabelStyles
  *
  * Accent text uses `--brand-readable` (EchoToo theme token):
  * - dark: bright `--brand` yellow
- * - light: deeper `--brand-dark` amber/gold for contrast on light glass
+ * - light: deeper gold `--brand-readable` for contrast on light glass
  * Do NOT use raw `--brand` for tour text on light surfaces.
  */
 export const TOUR_BRAND_TEXT_CLASS =

@@ -571,7 +571,7 @@ export default function SocialActionToast({
                 >
                   {title}
                   {", "}
-                  <span className="text-[var(--brand)]">
+                  <span className="text-[var(--brand-readable)]">
                     {primaryAction.label}
                   </span>
                   <PiArrowUpRight

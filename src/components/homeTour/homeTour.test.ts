@@ -72,7 +72,7 @@ describe("homeTour accent contrast", () => {
     // Token wiring in EchoToo theme
     expect(css).toContain("--brand-readable: var(--brand)");
     expect(css).toMatch(
-      /\.theme-light[\s\S]*?--brand-readable:\s*var\(--brand-dark\)/
+      /\.theme-light[\s\S]*?--brand-readable:\s*#9a4508/
     );
     expect(css).toContain("--brand: #f7d047");
     expect(css).toContain("--brand-dark: #b45309");

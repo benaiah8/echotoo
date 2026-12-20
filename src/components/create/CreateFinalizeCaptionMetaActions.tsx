@@ -73,7 +73,7 @@ const sectionTextClass =
   "inline-flex min-h-9 items-center justify-start px-0 py-1 text-left text-[13px] font-medium leading-snug text-[var(--text)]/48 transition hover:text-[var(--text)]/68 active:opacity-80";
 
 const sectionTextActiveClass =
-  "inline-flex min-h-9 items-center justify-start px-0 py-1 text-left text-[13px] font-medium leading-snug text-[var(--brand)] transition";
+  "inline-flex min-h-9 items-center justify-start px-0 py-1 text-left text-[13px] font-medium leading-snug text-[var(--brand-readable)] transition";
 
 const sectionTextDisabledClass =
   "inline-flex min-h-9 cursor-not-allowed items-center justify-start px-0 py-1 text-left text-[13px] font-medium leading-snug text-[var(--text)]/28";

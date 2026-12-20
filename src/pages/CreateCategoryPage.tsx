@@ -249,7 +249,7 @@ export default function CreateCategoryPage() {
             ].join(" ")}
           >
             <h3 className="text-sm font-medium text-[var(--text)]/85">
-              Caption <span className="text-[var(--brand)]">*</span>
+              Caption <span className="text-[var(--brand-readable)]">*</span>
             </h3>
 
             <textarea

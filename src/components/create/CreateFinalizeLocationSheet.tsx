@@ -262,7 +262,7 @@ export default function CreateFinalizeLocationSheet({
             className={[
               fieldClass,
               placeholderPulse && !workingName.trim()
-                ? "placeholder:text-[var(--brand)] app-dark:placeholder:text-[var(--brand)]"
+                ? "placeholder:text-[var(--brand-readable)] app-dark:placeholder:text-[var(--brand)]"
                 : "placeholder:text-[var(--text)]/40 app-dark:placeholder:text-white/40",
             ].join(" ")}
             style={{ fontSize: 16 }}

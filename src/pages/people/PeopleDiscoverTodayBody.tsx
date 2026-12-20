@@ -965,7 +965,7 @@ function SectionError({ onRetry }: { onRetry: () => void }) {
       <p className="text-[14px] text-[var(--text)]/70">{peopleUiCopy.todaySectionError}</p>
       <button
         type="button"
-        className="text-[13px] font-semibold text-[var(--brand)]"
+        className="text-[13px] font-semibold text-[var(--brand-readable)]"
         onClick={onRetry}
       >
         {peopleUiCopy.todaySectionRetry}

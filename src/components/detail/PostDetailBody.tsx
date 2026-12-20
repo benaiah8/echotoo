@@ -1256,13 +1256,13 @@ export default function PostDetailBody({
                     "placeholder:transition-colors placeholder:duration-700 placeholder:ease-out",
                     composeFinalizeCaption.requiredWarning &&
                     !composeFinalizeCaption.value.trim()
-                      ? "placeholder:text-[var(--brand)] app-dark:placeholder:text-[var(--brand)]"
+                      ? "placeholder:text-[var(--brand-readable)] app-dark:placeholder:text-[var(--brand)]"
                       : composeFinalizeCaption.captionFocused &&
                         !composeFinalizeCaption.value.trim()
                       ? "create-finalize-caption--focus-invite"
                       : composeFinalizeCaption.entryPulse &&
                         !composeFinalizeCaption.value.trim()
-                      ? "placeholder:text-[var(--brand)] app-dark:placeholder:text-[var(--brand)]"
+                      ? "placeholder:text-[var(--brand-readable)] app-dark:placeholder:text-[var(--brand)]"
                       : "placeholder:text-[var(--text)]/42 app-dark:placeholder:text-white/40",
                     composeFinalizeCaption.requiredWarningPulse &&
                     composeFinalizeCaption.requiredWarning &&

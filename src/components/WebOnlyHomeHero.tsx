@@ -53,7 +53,7 @@ export default function WebOnlyHomeHero() {
           to={Paths.privacy}
           className="font-medium"
           style={{
-            color: "var(--brand)",
+            color: "var(--brand-readable)",
             textDecoration: "none",
           }}
         >
@@ -63,7 +63,7 @@ export default function WebOnlyHomeHero() {
           to={Paths.terms}
           className="font-medium"
           style={{
-            color: "var(--brand)",
+            color: "var(--brand-readable)",
             textDecoration: "none",
           }}
         >

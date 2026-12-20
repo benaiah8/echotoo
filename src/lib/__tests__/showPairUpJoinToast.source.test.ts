@@ -24,7 +24,7 @@ describe("showPairUpJoinToast Duo confirmation panel", () => {
     );
     expect(copy).toContain('joinToastExplore: "see who\'s interested"');
     expect(toast).toContain("PiArrowUpRight");
-    expect(toast).toContain("text-[var(--brand)]");
+    expect(toast).toContain("text-[var(--brand-readable)]");
     expect(toast).toContain('DUO_SENTENCE =');
     expect(toast).toContain('", "');
     expect(toast).toContain("data-social-action-toast-duo-link");

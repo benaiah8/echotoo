@@ -353,11 +353,11 @@ export default function ProfilePhotoPromptOverlay({
           <div className="relative z-10 flex w-full max-w-[min(320px,90vw)] flex-col items-center pointer-events-none">
             <p
               id="profile-photo-prompt-title"
-              className="pointer-events-auto max-w-[18rem] text-center text-[14px] font-medium leading-snug text-[var(--text)]"
+              className="pointer-events-auto max-w-[18rem] text-center text-[14px] font-medium leading-snug text-[var(--text)] app-light:rounded-2xl app-light:px-3 app-light:py-1.5 app-light:bg-[color-mix(in_oklab,var(--bg)_96%,transparent)]"
             >
               {sentenceParts.accent ? (
                 <>
-                  <span className="text-[var(--brand)]">
+                  <span className="text-[var(--brand-readable)]">
                     {sentenceParts.accent}
                   </span>
                   {sentenceParts.rest}

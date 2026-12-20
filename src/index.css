@@ -38,7 +38,7 @@
   --ring: rgba(255, 255, 255, 0.28);
   --brand: #f7d047;
   --brand-dark: #d4a03e; /* Darker yellow for better text contrast */
-  /** Accent text/borders on surfaces — bright brand in dark mode. */
+  /** Accent foreground on surfaces — bright brand in dark mode. */
   --brand-readable: var(--brand);
   --green-bg: rgba(34, 197, 94, 0.15); /* Green background with transparency */
   --green-text: rgb(34, 197, 94); /* Dark green text */
@@ -341,8 +341,9 @@
   --border-contrast: rgba(0, 0, 0, 1); /* High contrast border for logos */
   --ring: rgba(0, 0, 0, 0.28);
   --brand: #f7d047;
-  --brand-dark: #b45309; /* Amber-gold — readable on white, still on-brand */
-  --brand-readable: var(--brand-dark);
+  --brand-dark: #b45309; /* Amber-gold for borders/washes; still on-brand */
+  /** Gold foreground text — AA on light canvas, surface, toast, and chips. */
+  --brand-readable: #9a4508;
   --green-bg: rgba(
     21,
     128,
@@ -789,7 +790,7 @@ html.theme-light .people-duo-portrait-shimmer {
 .ui-chip--active {
   border-color: var(--brand);
   background: color-mix(in oklab, var(--brand) 12%, transparent);
-  color: var(--brand);
+  color: var(--brand-readable);
 }
 
 /* Create flow: shared tab pills (Date/Visibility/RSVP + Location/Images/More) — uses --create-meta-pill-* */
@@ -1370,7 +1371,7 @@ html:not(.theme-light) .social-pill-active-glow {
     color: color-mix(in oklab, var(--text) 42%, transparent);
   }
   35% {
-    color: var(--brand);
+    color: var(--brand-readable);
   }
   100% {
     color: color-mix(in oklab, var(--text) 42%, transparent);
@@ -1396,11 +1397,11 @@ html:not(.theme-light) .social-pill-active-glow {
 @keyframes create-finalize-caption-required-pulse {
   0%,
   100% {
-    color: var(--brand);
+    color: var(--brand-readable);
     opacity: 1;
   }
   40% {
-    color: var(--brand);
+    color: var(--brand-readable);
     opacity: 0.55;
   }
 }
@@ -1977,6 +1978,7 @@ html.theme-light .owl-message-text-well {
   --ring: rgba(255, 255, 255, 0.28);
   --brand: #f7d047;
   --brand-dark: #d4a03e;
+  --brand-readable: var(--brand);
   --brand-ink: #0b0b0c;
 }
 

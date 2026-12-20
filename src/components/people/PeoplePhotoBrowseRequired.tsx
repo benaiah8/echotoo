@@ -43,6 +43,10 @@ export type PeoplePhotoBrowseRequiredProps = {
 export const PEOPLE_PHOTO_BROWSE_CONTINUE_DISCOVER_LABEL =
   "Continue to Discover";
 
+/** Light-mode frost cannot guarantee photo contrast; local wash keeps the overlay frosted. */
+const PHOTO_GATE_HEADING_CLASS =
+  "m-0 max-w-[18rem] text-center text-[15px] font-medium leading-snug text-[var(--text)] app-light:rounded-2xl app-light:px-3 app-light:py-1.5 app-light:bg-[color-mix(in_oklab,var(--bg)_96%,transparent)]";
+
 /**
  * Setup / required title. Required chrome uses Discover browse copy.
  * After the first save, "Add Another Image" lives inside the empty QuickSetup
@@ -59,12 +63,12 @@ function SetupTitle({
     return (
       <p
         id="people-photo-browse-required-title"
-        className="m-0 max-w-[18rem] text-center text-[15px] font-medium leading-snug text-[var(--text)]"
+        className={PHOTO_GATE_HEADING_CLASS}
         data-people-photo-browse-heading="required"
         data-people-photo-browse-message="true"
       >
         {DISCOVER_PHOTO_BROWSE_REQUIRED_PREFIX}
-        <span className="font-semibold text-[var(--brand)]">
+        <span className="font-semibold text-[var(--brand-readable)]">
           {DISCOVER_PHOTO_BROWSE_REQUIRED_ACCENT}
         </span>
         .
@@ -87,12 +91,12 @@ function SetupTitle({
   return (
     <p
       id="people-photo-browse-required-title"
-      className="m-0 max-w-[18rem] text-center text-[15px] font-medium leading-snug text-[var(--text)]"
+      className={PHOTO_GATE_HEADING_CLASS}
       data-people-photo-browse-heading={
         heading.encourageAnother ? "add-another" : "required"
       }
     >
-      <span className="text-[var(--brand)]">{heading.accent}</span>
+      <span className="text-[var(--brand-readable)]">{heading.accent}</span>
       {heading.rest}
     </p>
   );

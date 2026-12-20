@@ -57,7 +57,7 @@ const placeholderMutedClass =
   "placeholder:text-[var(--text)]/38 app-dark:placeholder:text-white/38";
 
 const placeholderBrandClass =
-  "placeholder:text-[var(--brand)] app-dark:placeholder:text-[var(--brand)]";
+  "placeholder:text-[var(--brand-readable)] app-dark:placeholder:text-[var(--brand)]";
 
 const PLACEHOLDER_PULSE_START_MS = 80;
 const PLACEHOLDER_PULSE_DURATION_MS = 900;

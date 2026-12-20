@@ -152,7 +152,7 @@ export default function WelcomeModal({ isOpen, onClose }: WelcomeModalProps) {
                       App Store
                     </span>
                   </span>
-                  <span className="shrink-0 text-xs font-semibold text-[var(--brand)]">
+                  <span className="shrink-0 text-xs font-semibold text-[var(--brand-readable)]">
                     Open
                   </span>
                 </button>
@@ -170,7 +170,7 @@ export default function WelcomeModal({ isOpen, onClose }: WelcomeModalProps) {
                       Google Play
                     </span>
                   </span>
-                  <span className="shrink-0 text-xs font-semibold text-[var(--brand)]">
+                  <span className="shrink-0 text-xs font-semibold text-[var(--brand-readable)]">
                     Open
                   </span>
                 </button>
@@ -250,7 +250,7 @@ export default function WelcomeModal({ isOpen, onClose }: WelcomeModalProps) {
                   key={path}
                   type="button"
                   onClick={() => handlePolicyClick(path)}
-                  className="block w-full px-4 py-3 text-left text-sm font-medium text-[var(--brand)] transition hover:bg-[var(--bg)]/40 active:bg-[var(--bg)]/60"
+                  className="block w-full px-4 py-3 text-left text-sm font-medium text-[var(--brand-readable)] transition hover:bg-[var(--bg)]/40 active:bg-[var(--bg)]/60"
                 >
                   {navLabel}
                 </button>
