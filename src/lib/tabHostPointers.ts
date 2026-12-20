@@ -20,7 +20,7 @@ import { noteTabSwipeOutcome } from "./tabTransitionDebug";
 import {
   TAB_SWIPE_EDGE_PX,
   tabSwipeBlockedByTarget,
-  tabSwipeScrollerTouchAction,
+  tabSwipeScrollerSample,
   tabSwipeShouldClaim,
   tabSwipeShouldComplete,
   tabSwipeShouldYieldToScroll,
@@ -37,7 +37,10 @@ type PointerTrack = {
   to: MajorTabId | null;
   captureAcquired: boolean;
   scrollerTouchAction: string;
+  scrollerRole: string;
   lock: "none" | "horizontal" | "vertical";
+  claimDx: number;
+  sign: 1 | -1 | 0;
 };
 
 type SwipeOutcome = {
@@ -54,12 +57,16 @@ type SwipeOutcome = {
   reason: string;
   captureAcquired: boolean;
   scrollerTouchAction: string;
+  scrollerRole: string;
   lock: "none" | "horizontal" | "vertical";
+  claimDx: number;
+  sign: 1 | -1 | 0;
 };
 
 function recordSwipeOutcome(outcome: SwipeOutcome): void {
   const detail = {
     gesture: outcome.id,
+    gestureId: outcome.id,
     from: outcome.from,
     to: outcome.to ?? "",
     claimed: outcome.claimed,
@@ -73,7 +80,10 @@ function recordSwipeOutcome(outcome: SwipeOutcome): void {
     input: "pointer",
     captureAcquired: outcome.captureAcquired,
     scrollerTouchAction: outcome.scrollerTouchAction,
+    scrollerRole: outcome.scrollerRole,
     lock: outcome.lock,
+    claimDx: Math.round(outcome.claimDx),
+    sign: outcome.sign,
   };
   noteStability("tab_swipe", detail);
   noteTabSwipeOutcome(detail);
@@ -193,7 +203,10 @@ export function createTabHostPointerSession(input: {
         reason: event.type === "lostpointercapture" ? "capture-lost" : "pointer-cancel",
         captureAcquired: tracked.captureAcquired,
         scrollerTouchAction: tracked.scrollerTouchAction,
+        scrollerRole: tracked.scrollerRole,
         lock: tracked.lock,
+        claimDx: tracked.claimDx,
+        sign: tracked.sign,
       });
       return;
     }
@@ -221,7 +234,10 @@ export function createTabHostPointerSession(input: {
       reason: eligible ? "commit" : toward ? "below-threshold" : "reversed",
       captureAcquired: tracked.captureAcquired,
       scrollerTouchAction: tracked.scrollerTouchAction,
+      scrollerRole: tracked.scrollerRole,
       lock: tracked.lock,
+      claimDx: tracked.claimDx,
+      sign: tracked.sign,
     });
   };
 
@@ -247,8 +263,11 @@ export function createTabHostPointerSession(input: {
       tab: activeTab,
       to: null,
       captureAcquired: false,
-      scrollerTouchAction: tabSwipeScrollerTouchAction(event.target),
+      scrollerTouchAction: "",
+      scrollerRole: "",
       lock: "none",
+      claimDx: 0,
+      sign: 0,
     };
   };
 
@@ -277,6 +296,11 @@ export function createTabHostPointerSession(input: {
       pointer.claimed = true;
       pointer.to = to;
       pointer.lock = "horizontal";
+      pointer.claimDx = dx;
+      pointer.sign = direction === "forward" ? 1 : -1;
+      const scroller = tabSwipeScrollerSample(event.target);
+      pointer.scrollerTouchAction = scroller.touchAction;
+      pointer.scrollerRole = scroller.role;
       width = input.measureWidth(pointer.tab) || window.innerWidth;
       beginTabGesture({
         from: pointer.tab,

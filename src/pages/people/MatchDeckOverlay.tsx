@@ -4910,6 +4910,7 @@ export default function MatchDeckOverlay({
                     className="min-h-0 w-full flex-1 overflow-y-auto"
                     style={{ paddingTop: discoverSegmentTopPad }}
                     data-people-feed-out-of-list-chrome="true"
+                    data-vertical-scroll="true"
                   >
                     <PeopleDiscoverFeedSkeleton variant="initial" />
                   </div>

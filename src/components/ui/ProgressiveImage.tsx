@@ -24,6 +24,11 @@ import {
   isProgressiveImageUrlReady,
   rememberProgressiveImageUrlReady,
 } from "../../lib/progressiveImageReadinessCache";
+import {
+  getAppliedIsolationMode,
+  isolationModeReady,
+  onIsolationModeReady,
+} from "../../lib/iosStabilityDiagnostics";
 
 export type ProgressiveImageLayout = "fill" | "natural";
 
@@ -210,8 +215,14 @@ function ProgressiveRemoteImage({
 
   const [lowQualityLoaded, setLowQualityLoaded] = useState(lowReadyInitial);
   const [highQualityLoaded, setHighQualityLoaded] = useState(highReadyInitial);
+  const imageIsolated = getAppliedIsolationMode() === "image";
+  const loadPriority = imageIsolated ? false : priority;
+  const loadMargin = imageIsolated ? "0px" : rootMargin;
+  const [modeReady, setModeReady] = useState(isolationModeReady);
   const [shouldLoad, setShouldLoad] = useState(
-    () => !!priority || lowReadyInitial || highReadyInitial,
+    () =>
+      isolationModeReady() &&
+      (!!loadPriority || lowReadyInitial || highReadyInitial),
   );
   const imgRef = useRef<HTMLImageElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -226,17 +237,19 @@ function ProgressiveRemoteImage({
     const lowReady = highReady || isProgressiveImageUrlReady(lowQualityUrl);
     setHighQualityLoaded(highReady);
     setLowQualityLoaded(lowReady);
-    if (priority || lowReady || highReady) {
+    if (modeReady && (loadPriority || lowReady || highReady)) {
       setShouldLoad(true);
     }
-  }, [optimizedUrl, lowQualityUrl, priority]);
+  }, [optimizedUrl, lowQualityUrl, loadPriority, modeReady]);
+
+  useEffect(() => onIsolationModeReady(() => setModeReady(true)), []);
 
   useEffect(() => {
-    if (priority && !shouldLoad) setShouldLoad(true);
-  }, [priority, shouldLoad]);
+    if (modeReady && loadPriority && !shouldLoad) setShouldLoad(true);
+  }, [loadPriority, shouldLoad, modeReady]);
 
   useEffect(() => {
-    if (!containerRef.current || shouldLoad) return;
+    if (!modeReady || !containerRef.current || shouldLoad) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -247,14 +260,14 @@ function ProgressiveRemoteImage({
       },
       {
         root: null,
-        rootMargin,
+        rootMargin: loadMargin,
         threshold: 0.01,
       },
     );
 
     observer.observe(containerRef.current);
     return () => observer.disconnect();
-  }, [rootMargin, shouldLoad]);
+  }, [loadMargin, shouldLoad, modeReady]);
 
   useEffect(() => {
     if (!shouldLoad || lowQualityLoaded) return;

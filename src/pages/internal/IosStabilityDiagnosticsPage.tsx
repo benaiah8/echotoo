@@ -4,6 +4,8 @@ import {
   clearStabilityHistory,
   formatStabilityReport,
   readStabilitySnapshot,
+  selectIsolationMode,
+  type IsolationMode,
 } from "../../lib/iosStabilityDiagnostics";
 import type { StabilitySnapshot } from "../../plugins/echoStabilityDiagnostics";
 
@@ -55,7 +57,30 @@ export default function IosStabilityDiagnosticsPage() {
       <h1 className="text-lg font-semibold">iOS Stability Diagnostics</h1>
       <p className="text-sm text-[var(--text)]/70">
         Temporary TestFlight report. It stays available after a WebView reload.
+        Resource modes reload this document once. They do not switch themselves
+        after a termination.
       </p>
+      <p className="text-sm">
+        Selected {snapshot?.selectedMode || "normal"}. Applied{" "}
+        {snapshot?.appliedMode || "normal"}.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {(["normal", "video", "image", "render"] as IsolationMode[]).map((mode) => (
+          <button
+            key={mode}
+            type="button"
+            className="rounded-full border border-[var(--border)] px-3 py-2 text-sm font-medium"
+            onClick={() => {
+              setStatus(`Applying ${mode}…`);
+              void selectIsolationMode(mode).catch(() =>
+                setStatus("Could not apply the diagnostic mode."),
+              );
+            }}
+          >
+            {mode === "normal" ? "Reset to Normal" : mode}
+          </button>
+        ))}
+      </div>
       <pre className="max-h-[50vh] overflow-auto whitespace-pre-wrap rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 text-[11px] leading-4">
         {report || "Loading diagnostic history…"}
       </pre>

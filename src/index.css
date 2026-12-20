@@ -587,6 +587,22 @@ html.native-ios [data-tab] :not([data-ios-frost])::after {
   backdrop-filter: none !important;
 }
 
+/*
+ * Vertical tab scrollers own pan-y. Horizontal rails keep their own pan-x.
+ * Nested People lists were the surfaces still reporting touch-action auto.
+ */
+[data-people-feed-list="true"],
+[data-people-duo-immersive="true"],
+[data-vertical-scroll="true"] {
+  touch-action: pan-y;
+}
+
+html.ios-render-isolation [data-tab] :not([data-ios-frost]) {
+  filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
 /* Basic utility classes */
 .app-container {
   max-width: 640px;

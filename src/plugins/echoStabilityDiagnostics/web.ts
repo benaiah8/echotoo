@@ -10,6 +10,12 @@ const MAX_EVENTS = 120;
 
 type Stored = StabilitySnapshot & { seq: number };
 
+const MODES = new Set(["normal", "video", "image", "render"]);
+
+function safeMode(mode: string | undefined): string {
+  return mode && MODES.has(mode) ? mode : "normal";
+}
+
 function emptyStore(): Stored {
   return {
     seq: 0,
@@ -20,6 +26,10 @@ function emptyStore(): Stored {
     memoryWarningCount: 0,
     lastTab: "",
     lastFeed: "",
+    selectedMode: "normal",
+    appliedMode: "normal",
+    modeActivatedAt: 0,
+    droppedEvents: 0,
     events: [],
   };
 }
@@ -60,11 +70,15 @@ export class EchoStabilityDiagnosticsWeb
       store.events.push({
         seq: store.seq,
         t: event.t || Date.now(),
+        persistedAt: Date.now(),
         kind: String(event.kind).slice(0, 48),
         detail: event.detail,
       });
     }
-    store.events = store.events.slice(-MAX_EVENTS);
+    if (store.events.length > MAX_EVENTS) {
+      store.droppedEvents = (store.droppedEvents ?? 0) + (store.events.length - MAX_EVENTS);
+      store.events = store.events.slice(-MAX_EVENTS);
+    }
     writeStore(store);
   }
 
@@ -78,13 +92,36 @@ export class EchoStabilityDiagnosticsWeb
       memoryWarningCount: store.memoryWarningCount,
       lastTab: store.lastTab,
       lastFeed: store.lastFeed,
+      selectedMode: safeMode(store.selectedMode),
+      appliedMode: safeMode(store.appliedMode),
+      modeActivatedAt: store.modeActivatedAt ?? 0,
+      droppedEvents: store.droppedEvents ?? 0,
       events: store.events,
     };
   }
 
+  async setIsolationMode(options: { mode: string }): Promise<void> {
+    const store = readStore();
+    store.selectedMode = safeMode(options.mode);
+    writeStore(store);
+  }
+
+  async confirmIsolationMode(options: { mode: string }): Promise<void> {
+    const store = readStore();
+    store.appliedMode = safeMode(options.mode);
+    store.modeActivatedAt = Date.now();
+    writeStore(store);
+  }
+
   async clear(): Promise<void> {
-    const launchCount = readStore().launchCount;
-    writeStore({ ...emptyStore(), launchCount });
+    const previous = readStore();
+    writeStore({
+      ...emptyStore(),
+      launchCount: previous.launchCount,
+      selectedMode: previous.selectedMode,
+      appliedMode: previous.appliedMode,
+      modeActivatedAt: previous.modeActivatedAt,
+    });
   }
 }
 

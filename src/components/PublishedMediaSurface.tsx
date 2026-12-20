@@ -53,6 +53,11 @@ import { logPublishedVideoState } from "../lib/publishedMedia/publishedVideoStat
 import ProgressiveImage from "./ui/ProgressiveImage";
 import PublishedMediaCarousel from "./detail/PublishedMediaCarousel";
 import PublishedVideoPlayer from "./detail/PublishedVideoPlayer";
+import {
+  getAppliedIsolationMode,
+  isolationModeReady,
+  onIsolationModeReady,
+} from "../lib/iosStabilityDiagnostics";
 
 export type PublishedMediaSurfaceMode = "detail" | "feed" | "profile";
 
@@ -247,6 +252,8 @@ function PublishedMediaListSurface({
   const [dwellOk, setDwellOk] = useState(false);
   const [ownsPlayback, setOwnsPlayback] = useState(false);
   const [ownsWarm, setOwnsWarm] = useState(false);
+  const [isolationEpoch, setIsolationEpoch] = useState(0);
+  useEffect(() => onIsolationModeReady(() => setIsolationEpoch((value) => value + 1)), []);
   const [visibilityEpoch, setVisibilityEpoch] = useState(() =>
     getPublishedListVisibilityEpoch(),
   );
@@ -558,6 +565,9 @@ function PublishedMediaListSurface({
   ]);
 
   useEffect(() => {
+    if (getAppliedIsolationMode() === "video" || !isolationModeReady()) {
+      return;
+    }
     if (!shouldOwnActive || !activeItem || activeItem.kind !== "video") {
       if (ownsPlaybackRef.current) {
         const reason = belowActiveExit
@@ -626,9 +636,13 @@ function PublishedMediaListSurface({
     activeVideoStatus,
     activeVideoId,
     listVideoHostId,
+    isolationEpoch,
   ]);
 
   useEffect(() => {
+    if (getAppliedIsolationMode() === "video" || !isolationModeReady()) {
+      return;
+    }
     if (
       !warmEligible ||
       !activeItem ||
@@ -669,6 +683,7 @@ function PublishedMediaListSurface({
     activeVideoStatus,
     activeVideoId,
     listVideoHostId,
+    isolationEpoch,
   ]);
 
   useEffect(() => {
@@ -963,6 +978,22 @@ function PublishedMediaListSurface({
                     className="h-full w-full max-h-full bg-black"
                     onClick={(e) => e.stopPropagation()}
                   >
+                    {getAppliedIsolationMode() === "video" ||
+                    !isolationModeReady() ? (
+                      item.posterUrl ? (
+                        <ProgressiveImage
+                          src={item.posterUrl}
+                          alt=""
+                          layout="fill"
+                          fit="cover"
+                          fillMinHeight={false}
+                          className="pointer-events-none h-full w-full"
+                          priority
+                        />
+                      ) : (
+                        <div className="h-full w-full bg-black" />
+                      )
+                    ) : (
                     <PublishedVideoPlayer
                       item={item}
                       isActive={ownsPlayback && i === index}
@@ -1062,6 +1093,7 @@ function PublishedMediaListSurface({
                         });
                       }}
                     />
+                    )}
                   </div>
                 )}
               </div>

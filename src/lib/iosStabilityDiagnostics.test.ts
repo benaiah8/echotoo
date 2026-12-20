@@ -79,10 +79,27 @@ describe("iOS stability diagnostics", () => {
     expect(report).toContain("native memory figures are the app process");
     expect(report).toContain("event t is the occurrence time");
     expect(report).toContain("does not report a public termination reason");
+    expect(report).toContain("selectedMode: normal");
+    expect(report).toContain("appliedMode: normal");
+    expect(report).toContain("Negative means the finger moved left");
     expect(report).not.toMatch(/token|password|caption|latitude/i);
     localStorage.setItem("echo.stability.diag.v1", "{not-json");
     const recovered = await new EchoStabilityDiagnosticsWeb().getSnapshot();
     expect(recovered.events).toEqual([]);
+  });
+
+  it("persists a selected isolation mode across a simulated document restart", async () => {
+    const store = new EchoStabilityDiagnosticsWeb();
+    await store.setIsolationMode({ mode: "video" });
+    await store.confirmIsolationMode({ mode: "video" });
+    const restarted = new EchoStabilityDiagnosticsWeb();
+    const snapshot = await restarted.getSnapshot();
+    expect(snapshot.selectedMode).toBe("video");
+    expect(snapshot.appliedMode).toBe("video");
+    await restarted.clear();
+    const afterClear = await restarted.getSnapshot();
+    expect(afterClear.selectedMode).toBe("video");
+    expect(afterClear.events).toEqual([]);
   });
 
   it("registers the native plugin and enables the diagnostic TestFlight flag", () => {
@@ -128,6 +145,19 @@ describe("iOS stability diagnostics", () => {
     ).toContain("persistedAt");
     expect(read("src/components/ProgressiveFeed.tsx")).toContain("settled: true");
     expect(read("src/components/ProgressiveFeed.tsx")).toContain("media.eager");
+    expect(read("src/components/ProgressiveFeed.tsx")).toContain('source: "initial_commit"');
+    expect(read("src/index.css")).toContain('[data-people-feed-list="true"]');
+    expect(read("src/index.css")).toContain("touch-action: pan-y");
+    expect(read("src/pages/CreateFinalizePage.tsx")).toContain('data-vertical-scroll="true"');
+    expect(read("src/pages/internal/IosStabilityDiagnosticsPage.tsx")).toContain(
+      "Reset to Normal",
+    );
+    expect(
+      read("ios/App/App/plugins/EchoStabilityDiagnostics/EchoStabilityStore.swift"),
+    ).toContain("selectedMode");
+    expect(read("src/components/PublishedMediaSurface.tsx")).toContain(
+      'getAppliedIsolationMode() === "video"',
+    );
     expect(read("src/router/AppRouter.tsx")).not.toMatch(
       /iosStabilityDiagnostics[\s\S]{0,180}RequireAuthRoute/,
     );

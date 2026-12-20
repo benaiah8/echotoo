@@ -381,9 +381,16 @@ export function tabSwipeTranslateX(
 const HORIZONTAL_OWNER =
   'input, textarea, select, [contenteditable="true"], [role="dialog"], [aria-modal="true"], [data-horizontal-gesture], [data-people-discover-photo-swipe], [data-people-deck-carousel-host], .swiper, .overflow-x-auto, .touch-pan-x';
 
-/** Touch-action of the nearest scroll container, sampled once at claim. */
-export function tabSwipeScrollerTouchAction(target: EventTarget | null): string {
-  if (!(target instanceof Element) || typeof window === "undefined") return "";
+export type TabSwipeScrollerSample = {
+  touchAction: string;
+  role: string;
+};
+
+/** Nearest scroll container at gesture start, not after the gesture ends. */
+export function tabSwipeScrollerSample(target: EventTarget | null): TabSwipeScrollerSample {
+  if (!(target instanceof Element) || typeof window === "undefined") {
+    return { touchAction: "", role: "" };
+  }
   let el: Element | null = target;
   while (el && el !== document.body) {
     const style = window.getComputedStyle(el);
@@ -395,11 +402,23 @@ export function tabSwipeScrollerTouchAction(target: EventTarget | null): string 
       overflowX === "auto" ||
       overflowX === "scroll"
     ) {
-      return style.touchAction || "auto";
+      const role = el.getAttribute("data-people-feed-list")
+        ? "people-feed-list"
+        : el.getAttribute("data-people-duo-immersive")
+          ? "people-duo"
+          : el.getAttribute("data-vertical-scroll")
+            ? "vertical-scroll"
+            : el.getAttribute("data-tab") || "scroll";
+      return { touchAction: style.touchAction || "auto", role };
     }
     el = el.parentElement;
   }
-  return "";
+  return { touchAction: "", role: "" };
+}
+
+/** Touch-action of the nearest scroll container, sampled once at claim. */
+export function tabSwipeScrollerTouchAction(target: EventTarget | null): string {
+  return tabSwipeScrollerSample(target).touchAction;
 }
 
 export function tabSwipeBlockedByTarget(target: EventTarget | null): boolean {

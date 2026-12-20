@@ -46,7 +46,10 @@ import {
 } from "../lib/collectionMembership";
 import { getSessionGeneration, sessionStillOwns } from "../lib/sessionOwnership";
 import {
+  IOS_STABILITY_DIAGNOSTICS_ENABLED,
+  isolationModeReady,
   noteFeedStability,
+  onIsolationModeReady,
   sampleMountedMedia,
 } from "../lib/iosStabilityDiagnostics";
 import { inferHasMoreAfterPage } from "../lib/homeFeedPagination";
@@ -1306,6 +1309,45 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
       cachedContentAvailable: true,
     });
   }, [isVisible, items.length, tabId]);
+
+  const initialResourceNotedRef = useRef(false);
+  const [isolationReady, setIsolationReady] = useState(isolationModeReady);
+  useEffect(() => onIsolationModeReady(() => setIsolationReady(true)), []);
+  useLayoutEffect(() => {
+    if (
+      !IOS_STABILITY_DIAGNOSTICS_ENABLED ||
+      !isolationReady ||
+      items.length === 0 ||
+      initialResourceNotedRef.current
+    ) {
+      return;
+    }
+    const frame = requestAnimationFrame(() => {
+      if (initialResourceNotedRef.current) return;
+      initialResourceNotedRef.current = true;
+      const root =
+        containerRef.current ??
+        (typeof document !== "undefined"
+          ? document.querySelector(`[data-tab="${tabId === "home" ? "home" : tabId}"]`)
+          : null);
+      const media = sampleMountedMedia(root);
+      noteFeedStability({
+        feed: tabId,
+        mounted: items.length,
+        settled: true,
+        source: "initial_commit",
+        images: media.images,
+        videos: media.videos,
+        players: media.players,
+        eager: media.eager,
+        deferred: media.deferred,
+        nativeIos: media.nativeIos,
+        maxNaturalWidth: media.maxNaturalWidth,
+        maxNaturalHeight: media.maxNaturalHeight,
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [items.length, tabId, isolationReady]);
 
   useEffect(() => {
     noteFeedStability({

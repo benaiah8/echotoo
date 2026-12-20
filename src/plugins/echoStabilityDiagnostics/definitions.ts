@@ -14,6 +14,10 @@ export type StabilitySnapshot = {
   memoryWarningCount: number;
   lastTab: string;
   lastFeed: string;
+  selectedMode?: string;
+  appliedMode?: string;
+  modeActivatedAt?: number;
+  droppedEvents?: number;
   nativeAppPhysFootprintBytes?: number;
   nativeAvailableMemoryBytes?: number;
   events: StabilityEvent[];
@@ -22,5 +26,7 @@ export type StabilitySnapshot = {
 export interface EchoStabilityDiagnosticsPlugin {
   recordEvents(options: { events: StabilityEvent[] }): Promise<void>;
   getSnapshot(): Promise<StabilitySnapshot>;
+  setIsolationMode(options: { mode: string }): Promise<void>;
+  confirmIsolationMode(options: { mode: string }): Promise<void>;
   clear(): Promise<void>;
 }

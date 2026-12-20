@@ -1042,8 +1042,10 @@ export function PersistentTabContainer({
             left: 0,
             overflowX: "hidden",
             overflowY: "auto",
+            touchAction: "pan-y",
             background: "var(--bg)",
           }}
+          data-vertical-scroll="true"
         >
           {accountSurfacesReady && tabVisible("notifications") ? (
             <RequireAuthRoute>
@@ -1064,8 +1066,10 @@ export function PersistentTabContainer({
             left: 0,
             overflowX: "hidden",
             overflowY: "auto",
+            touchAction: "pan-y",
             background: "var(--bg)",
           }}
+          data-vertical-scroll="true"
         >
           {/* 
           Key prop forces remount when username changes

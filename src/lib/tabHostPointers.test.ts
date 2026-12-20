@@ -331,6 +331,23 @@ describe("tab host pointer ownership", () => {
     pane.appendChild(card);
     document.body.appendChild(pane);
     expect(tabSwipeScrollerTouchAction(card)).toBe("pan-y");
+    pane.remove();
+  });
+
+  it("reads the nested People list as the gesture-start scroller", () => {
+    const pane = document.createElement("div");
+    const list = document.createElement("div");
+    const card = document.createElement("div");
+    pane.style.overflowY = "auto";
+    pane.style.touchAction = "pan-y";
+    list.style.overflowY = "auto";
+    list.style.touchAction = "pan-y";
+    list.setAttribute("data-people-feed-list", "true");
+    list.appendChild(card);
+    pane.appendChild(list);
+    document.body.appendChild(pane);
+    expect(tabSwipeScrollerTouchAction(card)).toBe("pan-y");
+    pane.remove();
   });
 
   it("does not claim a diagonal move that stays vertical", () => {

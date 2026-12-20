@@ -8,6 +8,8 @@ public class EchoStabilityDiagnosticsPlugin: CAPPlugin, CAPBridgedPlugin {
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "recordEvents", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getSnapshot", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setIsolationMode", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "confirmIsolationMode", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "clear", returnType: CAPPluginReturnPromise),
     ]
 
@@ -19,6 +21,18 @@ public class EchoStabilityDiagnosticsPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func getSnapshot(_ call: CAPPluginCall) {
         call.resolve(EchoStabilityStore.shared.snapshot())
+    }
+
+    @objc func setIsolationMode(_ call: CAPPluginCall) {
+        let mode = call.getString("mode") ?? "normal"
+        EchoStabilityStore.shared.selectMode(mode)
+        call.resolve()
+    }
+
+    @objc func confirmIsolationMode(_ call: CAPPluginCall) {
+        let mode = call.getString("mode") ?? "normal"
+        EchoStabilityStore.shared.confirmMode(mode)
+        call.resolve()
     }
 
     @objc func clear(_ call: CAPPluginCall) {

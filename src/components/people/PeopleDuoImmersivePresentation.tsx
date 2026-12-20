@@ -107,6 +107,7 @@ export default function PeopleDuoImmersivePresentation({
     <div
       className="relative box-border flex h-full w-full min-h-0 flex-col overflow-x-hidden overflow-y-auto overscroll-y-contain"
       data-people-duo-immersive="true"
+      data-vertical-scroll="true"
     >
       <div
         className="relative mx-auto w-full shrink-0 overflow-visible"

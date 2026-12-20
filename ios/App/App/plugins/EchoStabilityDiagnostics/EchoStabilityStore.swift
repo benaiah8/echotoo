@@ -20,6 +20,10 @@ final class EchoStabilityStore {
     private var memoryWarningCount = 0
     private var lastTab = ""
     private var lastFeed = ""
+    private var selectedMode = "normal"
+    private var appliedMode = "normal"
+    private var modeActivatedAt = 0
+    private var droppedEvents = 0
 
     private init() {
         load()
@@ -100,8 +104,36 @@ final class EchoStabilityStore {
                 "lastFeed": lastFeed,
                 "nativeAppPhysFootprintBytes": nativeFootprintBytes(),
                 "nativeAvailableMemoryBytes": nativeAvailableMemoryBytes(),
+                "selectedMode": selectedMode,
+                "appliedMode": appliedMode,
+                "modeActivatedAt": modeActivatedAt,
+                "droppedEvents": droppedEvents,
                 "events": events,
             ]
+        }
+    }
+
+    func selectMode(_ mode: String) {
+        queue.sync {
+            selectedMode = allowedMode(mode)
+            appendLocked(kind: "mode_selected", detail: [
+                "selectedMode": selectedMode,
+                "appliedMode": appliedMode,
+            ])
+            persistLocked()
+        }
+    }
+
+    func confirmMode(_ mode: String) {
+        queue.sync {
+            appliedMode = allowedMode(mode)
+            modeActivatedAt = Int(Date().timeIntervalSince1970 * 1000)
+            appendLocked(kind: "mode_applied", detail: [
+                "selectedMode": selectedMode,
+                "appliedMode": appliedMode,
+                "modeActivatedAt": modeActivatedAt,
+            ])
+            persistLocked()
         }
     }
 
@@ -114,7 +146,17 @@ final class EchoStabilityStore {
             memoryWarningCount = 0
             lastTab = ""
             lastFeed = ""
+            droppedEvents = 0
             persistLocked()
+        }
+    }
+
+    private func allowedMode(_ mode: String) -> String {
+        switch mode {
+        case "video", "image", "render":
+            return mode
+        default:
+            return "normal"
         }
     }
 
@@ -137,9 +179,11 @@ final class EchoStabilityStore {
         ])
         while events.count > maxEvents {
             events.removeFirst()
+            droppedEvents += 1
         }
         while encodedSizeLocked() > maxBytes, events.count > 1 {
             events.removeFirst()
+            droppedEvents += 1
         }
     }
 
@@ -153,6 +197,10 @@ final class EchoStabilityStore {
             "memoryWarningCount": memoryWarningCount,
             "lastTab": lastTab,
             "lastFeed": lastFeed,
+            "selectedMode": selectedMode,
+            "appliedMode": appliedMode,
+            "modeActivatedAt": modeActivatedAt,
+            "droppedEvents": droppedEvents,
             "events": events,
         ]
         if let data = try? JSONSerialization.data(withJSONObject: payload, options: []) {
@@ -171,6 +219,10 @@ final class EchoStabilityStore {
         memoryWarningCount = payload["memoryWarningCount"] as? Int ?? 0
         lastTab = payload["lastTab"] as? String ?? ""
         lastFeed = payload["lastFeed"] as? String ?? ""
+        selectedMode = payload["selectedMode"] as? String ?? "normal"
+        appliedMode = payload["appliedMode"] as? String ?? "normal"
+        modeActivatedAt = payload["modeActivatedAt"] as? Int ?? 0
+        droppedEvents = payload["droppedEvents"] as? Int ?? 0
         launchId = payload["launchId"] as? String ?? ""
         events = payload["events"] as? [[String: Any]] ?? []
     }

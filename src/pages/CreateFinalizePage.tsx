@@ -3403,6 +3403,7 @@ export default function CreateFinalizePage() {
           <div className="flex min-h-0 w-full flex-1 flex-col">
             <div
               data-create-finalize-editing-canvas
+              data-vertical-scroll="true"
               className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain scroll-hide [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
               style={{
                 paddingTop:

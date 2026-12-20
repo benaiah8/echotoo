@@ -23,6 +23,71 @@ let started = false;
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let queue: StabilityEvent[] = [];
 let lastFeedSummary = "";
+let isolationReady = !IOS_STABILITY_DIAGNOSTICS_ENABLED;
+let appliedIsolationMode: "normal" | "video" | "image" | "render" = "normal";
+const isolationWaiters: Array<() => void> = [];
+
+export type IsolationMode = "normal" | "video" | "image" | "render";
+
+function safeIsolationMode(mode: string | undefined): IsolationMode {
+  if (mode === "video" || mode === "image" || mode === "render") return mode;
+  return "normal";
+}
+
+export function getAppliedIsolationMode(): IsolationMode {
+  return IOS_STABILITY_DIAGNOSTICS_ENABLED ? appliedIsolationMode : "normal";
+}
+
+export function isolationModeReady(): boolean {
+  return isolationReady;
+}
+
+export function onIsolationModeReady(listener: () => void): () => void {
+  if (isolationReady) {
+    listener();
+    return () => {};
+  }
+  isolationWaiters.push(listener);
+  return () => {
+    const index = isolationWaiters.indexOf(listener);
+    if (index >= 0) isolationWaiters.splice(index, 1);
+  };
+}
+
+function markIsolationReady(mode: IsolationMode): void {
+  appliedIsolationMode = mode;
+  isolationReady = true;
+  if (typeof document !== "undefined") {
+    document.documentElement.classList.toggle("ios-render-isolation", mode === "render");
+  }
+  const waiters = isolationWaiters.splice(0);
+  for (const waiter of waiters) waiter();
+}
+
+async function restoreIsolationMode(): Promise<void> {
+  if (!enabled()) {
+    markIsolationReady("normal");
+    return;
+  }
+  try {
+    const snapshot = await EchoStabilityDiagnostics.getSnapshot();
+    const mode = safeIsolationMode(snapshot.selectedMode);
+    markIsolationReady(mode);
+    await EchoStabilityDiagnostics.confirmIsolationMode({ mode });
+  } catch {
+    markIsolationReady("normal");
+  }
+}
+
+export async function selectIsolationMode(mode: IsolationMode): Promise<void> {
+  if (!enabled()) return;
+  const next = safeIsolationMode(mode);
+  await flushStabilityEvents();
+  await EchoStabilityDiagnostics.setIsolationMode({ mode: next });
+  noteStability("diagnostic_reload", { selectedMode: next }, true);
+  await flushStabilityEvents();
+  if (typeof window !== "undefined") window.location.reload();
+}
 
 function enabled(): boolean {
   return IOS_STABILITY_DIAGNOSTICS_ENABLED;
@@ -49,7 +114,9 @@ function enqueue(kind: string, detail?: Record<string, unknown>, critical = fals
     kind: kind.slice(0, 48),
     detail: sanitizeDetail(detail),
   });
-  if (queue.length > MAX_QUEUE) queue = queue.slice(-MAX_QUEUE);
+  if (queue.length > MAX_QUEUE) {
+    queue = queue.slice(-MAX_QUEUE);
+  }
   if (critical) {
     void flushStabilityEvents();
     return;
@@ -87,6 +154,8 @@ export function sampleMountedMedia(root: Element | null): {
   eager: number;
   deferred: number;
   nativeIos: boolean;
+  maxNaturalWidth: number;
+  maxNaturalHeight: number;
 } {
   const empty = {
     images: 0,
@@ -95,14 +164,20 @@ export function sampleMountedMedia(root: Element | null): {
     eager: 0,
     deferred: 0,
     nativeIos: false,
+    maxNaturalWidth: 0,
+    maxNaturalHeight: 0,
   };
   if (!enabled() || !root) return empty;
   const images = root.querySelectorAll("img");
   let eager = 0;
   let deferred = 0;
+  let maxNaturalWidth = 0;
+  let maxNaturalHeight = 0;
   images.forEach((image) => {
     if (image.getAttribute("loading") === "lazy") deferred += 1;
     else eager += 1;
+    if (image.naturalWidth > maxNaturalWidth) maxNaturalWidth = image.naturalWidth;
+    if (image.naturalHeight > maxNaturalHeight) maxNaturalHeight = image.naturalHeight;
   });
   const videos = root.querySelectorAll("video").length;
   return {
@@ -114,6 +189,8 @@ export function sampleMountedMedia(root: Element | null): {
     nativeIos:
       typeof document !== "undefined" &&
       document.documentElement.classList.contains("native-ios"),
+    maxNaturalWidth,
+    maxNaturalHeight,
   };
 }
 
@@ -137,12 +214,17 @@ export function noteFeedStability(detail: {
   eager?: number;
   deferred?: number;
   nativeIos?: boolean;
+  source?: string;
+  maxNaturalWidth?: number;
+  maxNaturalHeight?: number;
 }): void {
   lastFeedSummary = `${detail.feed}:${detail.mounted ?? 0}`;
   noteStability(
     "feed_state",
     detail,
-    detail.prune === true || detail.recovery != null,
+    detail.prune === true ||
+      detail.recovery != null ||
+      detail.settled === true,
   );
 }
 
@@ -165,6 +247,12 @@ export function startIosStabilityDiagnostics(): void {
     true,
   );
   noteStability("react_app_mount", {}, true);
+  void restoreIsolationMode();
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      noteStability("app_foreground", { tab: getTabSlide()?.from ?? "" });
+    }
+  });
   window.addEventListener("error", (event) => {
     noteStability(
       "js_error",
@@ -208,6 +296,24 @@ export async function clearStabilityHistory(): Promise<void> {
   await EchoStabilityDiagnostics.clear();
 }
 
+function lastEventSummary(
+  events: StabilityEvent[],
+  kind: string,
+  source?: string,
+): string {
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index];
+    if (!event || event.kind !== kind) continue;
+    if (source && event.detail?.source !== source) continue;
+    return JSON.stringify({
+      t: event.t,
+      persistedAt: event.persistedAt ?? event.t,
+      detail: event.detail ?? {},
+    });
+  }
+  return "none";
+}
+
 export function formatStabilityReport(input: {
   snapshot: StabilitySnapshot;
   version: string;
@@ -232,7 +338,15 @@ export function formatStabilityReport(input: {
     `memoryWarningCount: ${input.snapshot.memoryWarningCount}`,
     `lastTab: ${input.snapshot.lastTab || "unknown"}`,
     `lastFeed: ${input.snapshot.lastFeed || lastFeedSummary || "unknown"}`,
+    `selectedMode: ${input.snapshot.selectedMode || "normal"}`,
+    `appliedMode: ${input.snapshot.appliedMode || "normal"}`,
+    `modeActivatedAt: ${input.snapshot.modeActivatedAt || "unknown"}`,
+    `droppedEvents: ${input.snapshot.droppedEvents ?? 0}`,
+    `lastForeground: ${lastEventSummary(input.snapshot.events, "app_foreground")}`,
+    `initialMedia: ${lastEventSummary(input.snapshot.events, "feed_state", "initial_commit")}`,
     `activeTabGesture: ${getTabSlide()?.phase ?? "none"}`,
+    "note: dx is finger displacement. Negative means the finger moved left.",
+    "note: People to Home is a back swipe, so a completing gesture has positive dx.",
     `nativeAppPhysFootprintBytes: ${input.snapshot.nativeAppPhysFootprintBytes ?? "unavailable"}`,
     `nativeAvailableMemoryBytes: ${input.snapshot.nativeAvailableMemoryBytes ?? "unavailable"}`,
     "note: native memory figures are the app process, not WKWebView WebContent memory.",
@@ -258,6 +372,9 @@ export function __resetIosStabilityDiagnosticsForTests(): void {
   started = false;
   queue = [];
   lastFeedSummary = "";
+  isolationReady = !IOS_STABILITY_DIAGNOSTICS_ENABLED;
+  appliedIsolationMode = "normal";
+  isolationWaiters.length = 0;
   if (flushTimer != null) {
     clearTimeout(flushTimer);
     flushTimer = null;
