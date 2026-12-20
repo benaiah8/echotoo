@@ -1,0 +1,213 @@
+import Foundation
+import UIKit
+
+/// Native ring buffer. Survives WKWebView reloads because it lives in the app process.
+final class EchoStabilityStore {
+    static let shared = EchoStabilityStore()
+
+    private let defaultsKey = "echo.stability.diag.v1"
+    private let launchKey = "echo.stability.launchCount"
+    private let maxEvents = 120
+    private let maxBytes = 48_000
+    private let queue = DispatchQueue(label: "echo.stability.store")
+
+    private var events: [[String: Any]] = []
+    private var seq = 0
+    private var launchCount = 0
+    private var launchId = ""
+    private var documentBootCount = 0
+    private var terminationCount = 0
+    private var memoryWarningCount = 0
+    private var lastTab = ""
+    private var lastFeed = ""
+
+    private init() {
+        load()
+    }
+
+    func noteNativeLaunch() {
+        queue.sync {
+            launchCount += 1
+            launchId = UUID().uuidString
+            UserDefaults.standard.set(launchCount, forKey: launchKey)
+            appendLocked(kind: "native_launch", detail: [
+                "launchCount": launchCount,
+                "launchId": launchId,
+                "nativeAppPhysFootprintBytes": nativeFootprintBytes(),
+                "nativeAvailableMemoryBytes": nativeAvailableMemoryBytes(),
+            ])
+            persistLocked()
+        }
+    }
+
+    func noteWebViewInitialized() {
+        record(kind: "webview_init", detail: [
+            "nativeAppPhysFootprintBytes": nativeFootprintBytes(),
+        ])
+    }
+
+    func noteWebContentTerminated() {
+        queue.sync {
+            terminationCount += 1
+            appendLocked(kind: "webcontent_terminated", detail: [
+                "terminationCount": terminationCount,
+                "nativeAppPhysFootprintBytes": nativeFootprintBytes(),
+                "nativeAvailableMemoryBytes": nativeAvailableMemoryBytes(),
+            ])
+            persistLocked()
+        }
+    }
+
+    func record(kind: String, detail: [String: Any]) {
+        queue.sync {
+            var recorded = detail
+            if kind == "memory_warning" {
+                memoryWarningCount += 1
+                recorded["nativeAppPhysFootprintBytes"] = nativeFootprintBytes()
+                recorded["nativeAvailableMemoryBytes"] = nativeAvailableMemoryBytes()
+            }
+            if kind == "document_boot" { documentBootCount += 1 }
+            if let tab = detail["tab"] as? String, !tab.isEmpty { lastTab = tab }
+            if let feed = detail["feed"] as? String, !feed.isEmpty { lastFeed = feed }
+            appendLocked(kind: kind, detail: sanitize(recorded))
+            persistLocked()
+        }
+    }
+
+    func appendJsEvents(_ raw: [[String: Any]]) {
+        queue.sync {
+            for item in raw.prefix(24) {
+                let kind = String(describing: item["kind"] ?? "js_event")
+                let detail = item["detail"] as? [String: Any] ?? [:]
+                if kind == "document_boot" { documentBootCount += 1 }
+                if let tab = detail["tab"] as? String, !tab.isEmpty { lastTab = tab }
+                if let feed = detail["feed"] as? String, !feed.isEmpty { lastFeed = feed }
+                appendLocked(kind: kind, detail: sanitize(detail))
+            }
+            persistLocked()
+        }
+    }
+
+    func snapshot() -> [String: Any] {
+        queue.sync {
+            [
+                "launchCount": launchCount,
+                "launchId": launchId,
+                "documentBootCount": documentBootCount,
+                "terminationCount": terminationCount,
+                "memoryWarningCount": memoryWarningCount,
+                "lastTab": lastTab,
+                "lastFeed": lastFeed,
+                "nativeAppPhysFootprintBytes": nativeFootprintBytes(),
+                "nativeAvailableMemoryBytes": nativeAvailableMemoryBytes(),
+                "events": events,
+            ]
+        }
+    }
+
+    func clear() {
+        queue.sync {
+            events = []
+            seq = 0
+            documentBootCount = 0
+            terminationCount = 0
+            memoryWarningCount = 0
+            lastTab = ""
+            lastFeed = ""
+            persistLocked()
+        }
+    }
+
+    private func appendLocked(kind: String, detail: [String: Any]) {
+        seq += 1
+        events.append([
+            "seq": seq,
+            "t": Int(Date().timeIntervalSince1970 * 1000),
+            "kind": String(kind.prefix(48)),
+            "detail": detail,
+        ])
+        while events.count > maxEvents {
+            events.removeFirst()
+        }
+        while encodedSizeLocked() > maxBytes, events.count > 1 {
+            events.removeFirst()
+        }
+    }
+
+    private func persistLocked() {
+        let payload: [String: Any] = [
+            "seq": seq,
+            "launchCount": launchCount,
+            "launchId": launchId,
+            "documentBootCount": documentBootCount,
+            "terminationCount": terminationCount,
+            "memoryWarningCount": memoryWarningCount,
+            "lastTab": lastTab,
+            "lastFeed": lastFeed,
+            "events": events,
+        ]
+        if let data = try? JSONSerialization.data(withJSONObject: payload, options: []) {
+            UserDefaults.standard.set(data, forKey: defaultsKey)
+        }
+    }
+
+    private func load() {
+        launchCount = UserDefaults.standard.integer(forKey: launchKey)
+        guard let data = UserDefaults.standard.data(forKey: defaultsKey),
+              let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return }
+        seq = payload["seq"] as? Int ?? 0
+        documentBootCount = payload["documentBootCount"] as? Int ?? 0
+        terminationCount = payload["terminationCount"] as? Int ?? 0
+        memoryWarningCount = payload["memoryWarningCount"] as? Int ?? 0
+        lastTab = payload["lastTab"] as? String ?? ""
+        lastFeed = payload["lastFeed"] as? String ?? ""
+        launchId = payload["launchId"] as? String ?? ""
+        events = payload["events"] as? [[String: Any]] ?? []
+    }
+
+    private func encodedSizeLocked() -> Int {
+        (try? JSONSerialization.data(withJSONObject: events, options: []).count) ?? 0
+    }
+
+    private func sanitize(_ detail: [String: Any]) -> [String: Any] {
+        var out: [String: Any] = [:]
+        for (key, value) in detail.prefix(24) {
+            let safeKey = String(key.prefix(32))
+            let lowered = safeKey.lowercased()
+            if lowered.contains("token") || lowered.contains("password") || lowered.contains("secret")
+                || lowered.contains("authorization") || lowered.contains("email") || lowered.contains("caption")
+                || lowered.contains("latitude") || lowered.contains("longitude") || lowered.contains("userid") {
+                continue
+            }
+            if let text = value as? String {
+                out[safeKey] = String(text.prefix(160))
+            } else if let flag = value as? Bool {
+                out[safeKey] = flag
+            } else if let number = value as? Int {
+                out[safeKey] = number
+            } else if let number = value as? Double {
+                out[safeKey] = number
+            } else if let number = value as? NSNumber {
+                out[safeKey] = number
+            }
+        }
+        return out
+    }
+
+    private func nativeFootprintBytes() -> Int {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        guard result == KERN_SUCCESS else { return -1 }
+        return Int(info.phys_footprint)
+    }
+
+    private func nativeAvailableMemoryBytes() -> Int {
+        Int(os_proc_available_memory())
+    }
+}

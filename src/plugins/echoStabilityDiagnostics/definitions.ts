@@ -1,0 +1,25 @@
+export type StabilityEvent = {
+  seq?: number;
+  t: number;
+  kind: string;
+  detail?: Record<string, string | number | boolean>;
+};
+
+export type StabilitySnapshot = {
+  launchCount: number;
+  launchId?: string;
+  documentBootCount: number;
+  terminationCount: number;
+  memoryWarningCount: number;
+  lastTab: string;
+  lastFeed: string;
+  nativeAppPhysFootprintBytes?: number;
+  nativeAvailableMemoryBytes?: number;
+  events: StabilityEvent[];
+};
+
+export interface EchoStabilityDiagnosticsPlugin {
+  recordEvents(options: { events: StabilityEvent[] }): Promise<void>;
+  getSnapshot(): Promise<StabilitySnapshot>;
+  clear(): Promise<void>;
+}

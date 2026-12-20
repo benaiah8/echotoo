@@ -21,6 +21,7 @@ import {
   userAuthAttemptActive,
 } from "./lib/authSessionRecovery";
 import { applyTheme, getInitialTheme } from "./lib/theme";
+import { noteReactAppUnmount } from "./lib/iosStabilityDiagnostics";
 import { initDmMessageTextSize } from "./lib/messages/dmMessageTextSize";
 import { BrowserRouter } from "react-router-dom";
 import { RetainedRouteSignals } from "./lib/retainedTabRoute";
@@ -101,6 +102,10 @@ function App() {
       stopErrorCorrelation();
     };
   }, [showSplash]);
+
+  useEffect(() => {
+    return () => noteReactAppUnmount();
+  }, []);
 
   useEffect(() => {
     applyTheme(getInitialTheme());

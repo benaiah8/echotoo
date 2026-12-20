@@ -6,6 +6,12 @@ declare const __ECHOTOO_IOS_BUILD__: boolean;
 /** False for Android and iOS release builds. Web keeps internal tools. */
 declare const __ECHOTOO_INTERNAL_TOOLS__: boolean;
 
+/** True only for the diagnostic iOS TestFlight candidate. */
+declare const __ECHOTOO_IOS_STABILITY_DIAGNOSTICS__: boolean;
+
+/** Source checkpoint stamped into diagnostic TestFlight reports. */
+declare const __ECHOTOO_SOURCE_CHECKPOINT__: string;
+
 interface ImportMetaEnv {
   readonly VITE_GOOGLE_WEB_CLIENT_ID?: string;
   readonly VITE_GOOGLE_IOS_CLIENT_ID?: string;

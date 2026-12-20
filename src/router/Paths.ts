@@ -47,6 +47,8 @@ export const Paths = {
   internalUsage: "/internal/usage",
   /** Admin Manager page. The feature gate decides whether it calls management RPCs. */
   internalAdministrators: "/internal/administrators",
+  /** Temporary iOS TestFlight stability report. Compiled in only for the diagnostic candidate. */
+  iosStabilityDiagnostics: "/ios-stability-diagnostics",
   hangoutDetail: "/hangout/:id",
 
   // Profile routes

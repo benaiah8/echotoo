@@ -28,6 +28,7 @@ import {
   useNavigationType,
 } from "react-router-dom";
 import { logTabActive } from "../lib/tabVisibilityDebug";
+import { noteStability } from "../lib/iosStabilityDiagnostics";
 import {
   EMPTY_RETAINED_MOUNTS,
   nextRetainedMountState,
@@ -387,6 +388,12 @@ export function PersistentTabContainer({
   }, [pathForTab]);
 
   const displayTab: TabId = activeTab;
+  useEffect(() => {
+    noteStability("tab_change", {
+      tab: activeTab,
+      gesture: getTabSlide()?.phase ?? "none",
+    });
+  }, [activeTab]);
   const lifecycleSuspended = false;
   const gesture = useSyncExternalStore(subscribeTabSlide, getTabSlide, getTabSlide);
   const { enterCreateAsDefaultPost } = useCreateChooser();

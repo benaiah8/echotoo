@@ -14,7 +14,7 @@ import PeopleCommentComposerOverlay from "./people/PeopleCommentComposerOverlay"
 import OrdinaryErrorToastBar, {
   ORDINARY_ERROR_TOAST_DURATION_MS,
 } from "./OrdinaryErrorToastBar";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useIsDesktopLayout } from "../lib/desktopLayoutDetection";
 import { Paths } from "../router/Paths";
 import { isWebLandingPath } from "../lib/webAppRouting";
@@ -37,6 +37,7 @@ import {
 export default function AppFloatingChrome() {
   const isDesktop = useIsDesktopLayout();
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   const linksPage =
     pathname === Paths.links || pathname === Paths.supportEchoToo;
   const landingPage = isWebLandingPath(pathname);
@@ -137,6 +138,16 @@ export default function AppFloatingChrome() {
 
       {!hideAppChrome ? <MobileWebInstallBanner /> : null}
       {!hideAppChrome ? <InstallAppButton /> : null}
+      {__ECHOTOO_IOS_STABILITY_DIAGNOSTICS__ &&
+      pathname !== Paths.iosStabilityDiagnostics ? (
+        <button
+          type="button"
+          className="fixed bottom-[calc(84px+env(safe-area-inset-bottom,0px))] left-3 z-[10060] rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[11px] font-medium text-[var(--text)]"
+          onClick={() => navigate(Paths.iosStabilityDiagnostics)}
+        >
+          Stability report
+        </button>
+      ) : null}
     </>
   );
 }

@@ -143,12 +143,22 @@ jobs:
       - name: Build web assets (iOS target)
         env:
           ECHOTOO_BUILD_TARGET: ios
+          ECHOTOO_IOS_STABILITY_DIAGNOSTICS: "1"
         run: npm run build
 
       - name: Sync Capacitor iOS
         env:
           ECHOTOO_BUILD_TARGET: ios
         run: npx cap sync ios
+
+      - name: Verify diagnostic TestFlight bundle includes stability report
+        run: |
+          set -eo pipefail
+          if ! grep -Rqs "iOS Stability Diagnostics" ios/App/App/public; then
+            echo "::error::Diagnostic TestFlight bundle is missing iOS Stability Diagnostics"
+            exit 1
+          fi
+          echo "Diagnostic stability report is present in iOS web assets."
 
       - name: Verify no Google Play references in iOS web assets
         run: |

@@ -27,7 +27,20 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
             FirebaseApp.configure()
         }
         UNUserNotificationCenter.current().delegate = self
+        EchoStabilityStore.shared.noteNativeLaunch()
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(noteStabilityMemoryWarning),
+            name: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil
+        )
         return true
+    }
+
+    @objc private func noteStabilityMemoryWarning() {
+        EchoStabilityStore.shared.record(kind: "memory_warning", detail: [
+            "source": "native_app",
+        ])
     }
 
     /// Foreground: no system banner/sound — Capacitor `pushNotificationReceived` drives in-app banner.
@@ -47,10 +60,12 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     func applicationDidEnterBackground(_ application: UIApplication) {
         // Use this method to release shared resources, save user data, invalidate timers, and store enough application state information to restore your application to its current state in case it is terminated later.
         // If your application supports background execution, this method is called instead of applicationWillTerminate: when the user quits.
+        EchoStabilityStore.shared.record(kind: "app_background", detail: [:])
     }
 
     func applicationWillEnterForeground(_ application: UIApplication) {
         // Called as part of the transition from the background to the active state; here you can undo many of the changes made on entering the background.
+        EchoStabilityStore.shared.record(kind: "app_foreground", detail: [:])
     }
 
     func applicationDidBecomeActive(_ application: UIApplication) {

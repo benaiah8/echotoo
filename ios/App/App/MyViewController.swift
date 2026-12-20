@@ -3,9 +3,20 @@ import Capacitor
 
 /// Registers local native Capacitor plugins (PASS IOS1 / IOS2).
 class MyViewController: CAPBridgeViewController {
+    private var stabilityNavigationProxy: EchoStabilityNavigationProxy?
+
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(EchoVideoPreparePlugin())
         bridge?.registerPluginInstance(EchoPhotoNormalizePlugin())
         bridge?.registerPluginInstance(EchoVideoUploadPlugin())
+        bridge?.registerPluginInstance(EchoStabilityDiagnosticsPlugin())
+        if stabilityNavigationProxy == nil {
+            EchoStabilityStore.shared.noteWebViewInitialized()
+            if let webView = bridge?.webView, let current = webView.navigationDelegate {
+                let proxy = EchoStabilityNavigationProxy(forwarding: current)
+                stabilityNavigationProxy = proxy
+                webView.navigationDelegate = proxy
+            }
+        }
     }
 }

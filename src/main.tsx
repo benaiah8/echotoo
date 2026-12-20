@@ -25,6 +25,7 @@ import "./lib/people/discoverLoadPresentationDebug";
 import { requestManager } from "./lib/requestManager";
 import { getFeedRpcInFlightDebugKeys } from "./api/queries/getPublicFeed";
 import { recordDocumentBoot } from "./lib/documentBootMarker";
+import { startIosStabilityDiagnostics } from "./lib/iosStabilityDiagnostics";
 
 function applyNativeIOSViewportLock() {
   if (!isNativeApp() || !isIOS()) return;
@@ -40,6 +41,7 @@ function applyNativeIOSViewportLock() {
 
 applyNativeIOSViewportLock();
 recordDocumentBoot();
+startIosStabilityDiagnostics();
 registerEchoPhotoNormalizeDiagnostic();
 
 if (import.meta.env.DEV) {

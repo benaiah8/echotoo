@@ -31,6 +31,9 @@
 		A10100011FE000010000000C /* EchoVideoUploadErrorCodes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10100011FE000020000000C /* EchoVideoUploadErrorCodes.swift */; };
 		E7P10A012DB2000100B20001 /* EchoPhotoNormalizePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7P10A022DB2000100B20001 /* EchoPhotoNormalizePlugin.swift */; };
 		E7P10A012DB2000100B20002 /* EchoPhotoNormalizeEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7P10A022DB2000100B20002 /* EchoPhotoNormalizeEngine.swift */; };
+		E7S10A012DB3000100C30001 /* EchoStabilityStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7S10A022DB3000100C30001 /* EchoStabilityStore.swift */; };
+		E7S10A012DB3000100C30002 /* EchoStabilityDiagnosticsPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7S10A022DB3000100C30002 /* EchoStabilityDiagnosticsPlugin.swift */; };
+		E7S10A012DB3000100C30003 /* EchoStabilityNavigationProxy.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7S10A022DB3000100C30003 /* EchoStabilityNavigationProxy.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -60,6 +63,9 @@
 		A10100011FE000020000000C /* EchoVideoUploadErrorCodes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EchoVideoUploadErrorCodes.swift; sourceTree = "<group>"; };
 		E7P10A022DB2000100B20001 /* EchoPhotoNormalizePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EchoPhotoNormalizePlugin.swift; sourceTree = "<group>"; };
 		E7P10A022DB2000100B20002 /* EchoPhotoNormalizeEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EchoPhotoNormalizeEngine.swift; sourceTree = "<group>"; };
+		E7S10A022DB3000100C30001 /* EchoStabilityStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EchoStabilityStore.swift; sourceTree = "<group>"; };
+		E7S10A022DB3000100C30002 /* EchoStabilityDiagnosticsPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EchoStabilityDiagnosticsPlugin.swift; sourceTree = "<group>"; };
+		E7S10A022DB3000100C30003 /* EchoStabilityNavigationProxy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EchoStabilityNavigationProxy.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -117,6 +123,7 @@
 				A10100011FE0000300000002 /* EchoVideoPrepare */,
 				A10100011FE0000300000003 /* EchoVideoUpload */,
 				E7P10A032DB2000100B20001 /* EchoPhotoNormalize */,
+				E7S10A032DB3000100C30001 /* EchoStabilityDiagnostics */,
 			);
 			path = plugins;
 			sourceTree = "<group>";
@@ -153,6 +160,16 @@
 				E7P10A022DB2000100B20002 /* EchoPhotoNormalizeEngine.swift */,
 			);
 			path = EchoPhotoNormalize;
+			sourceTree = "<group>";
+		};
+		E7S10A032DB3000100C30001 /* EchoStabilityDiagnostics */ = {
+			isa = PBXGroup;
+			children = (
+				E7S10A022DB3000100C30001 /* EchoStabilityStore.swift */,
+				E7S10A022DB3000100C30002 /* EchoStabilityDiagnosticsPlugin.swift */,
+				E7S10A022DB3000100C30003 /* EchoStabilityNavigationProxy.swift */,
+			);
+			path = EchoStabilityDiagnostics;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -259,6 +276,9 @@
 				A10100011FE000010000000C /* EchoVideoUploadErrorCodes.swift in Sources */,
 				E7P10A012DB2000100B20001 /* EchoPhotoNormalizePlugin.swift in Sources */,
 				E7P10A012DB2000100B20002 /* EchoPhotoNormalizeEngine.swift in Sources */,
+				E7S10A012DB3000100C30001 /* EchoStabilityStore.swift in Sources */,
+				E7S10A012DB3000100C30002 /* EchoStabilityDiagnosticsPlugin.swift in Sources */,
+				E7S10A012DB3000100C30003 /* EchoStabilityNavigationProxy.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

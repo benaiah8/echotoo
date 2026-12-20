@@ -68,6 +68,9 @@ const AdministratorsPage =
   __ECHOTOO_INTERNAL_TOOLS__ && ADMIN_MANAGEMENT_ENABLED
     ? lazy(() => import("../pages/internal/AdministratorsPage"))
     : null;
+const IosStabilityDiagnosticsPage = __ECHOTOO_IOS_STABILITY_DIAGNOSTICS__
+  ? lazy(() => import("../pages/internal/IosStabilityDiagnosticsPage"))
+  : null;
 
 function AdminManagementDisabledRoute() {
   return (
@@ -406,6 +409,17 @@ export default function AppRouter({
               element={<AdminManagementDisabledRoute />}
             />
           )
+        ) : null}
+
+        {IosStabilityDiagnosticsPage ? (
+          <Route
+            path={Paths.iosStabilityDiagnostics}
+            element={
+              <Suspense fallback={null}>
+                <IosStabilityDiagnosticsPage />
+              </Suspense>
+            }
+          />
         ) : null}
 
         {/* Policy & legal pages */}

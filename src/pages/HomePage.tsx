@@ -28,6 +28,7 @@ import { supabase } from "../lib/supabaseClient";
 import { getViewerId } from "../api/services/follows";
 import { getSessionSnapshot } from "../lib/sessionOwnership";
 import { readBoundViewerProfileId } from "../lib/viewerIdentity";
+import { noteStability } from "../lib/iosStabilityDiagnostics";
 import { Paths } from "../router/Paths";
 import {
   useTabActive,
@@ -189,6 +190,10 @@ const onIdle = (cb: () => void, timeout = 600) => {
 };
 
 function HomePage() {
+  useEffect(() => {
+    noteStability("home_mount", { tab: "home", feed: "home" });
+    return () => noteStability("home_unmount", { tab: "home", feed: "home" });
+  }, []);
   tabTransitionNoteRetainedRender("home");
   const postDetailSignal = usePostDetailRouteOpen();
   const postDetailRouteOpen =
@@ -1249,6 +1254,10 @@ function HomePage() {
         );
       }
       /** Do not purge in-memory caches here — remount uses initialItems/getCachedItems; ProgressiveFeed/setCachedItems + RPC cache overwrite after success */
+      noteStability("feed_refresh", {
+        feed: "home",
+        reason: detail?.source === "home-tab" ? "home_tab" : "refresh",
+      });
       setHomeRefreshEpoch((n) => n + 1);
       if (rotateUnseen) {
         void runUnseenHomeReplacement();
@@ -1271,6 +1280,12 @@ function HomePage() {
         return { filteredSoftRefresh: false };
       }
       if (publish.emptyErrorRetry || publish.resumePagination) {
+        noteStability("feed_recovery", {
+          feed: "home",
+          reason: publish.emptyErrorRetry
+            ? "empty_error_retry"
+            : "resume_pagination",
+        });
         setHomeRecoveryEpoch(publish.epoch);
       }
       return {
@@ -1380,6 +1395,12 @@ function HomePage() {
     recoveryRef.current = step.state;
     if (!step.publish) return;
     if (step.publish.emptyErrorRetry || step.publish.resumePagination) {
+      noteStability("feed_recovery", {
+        feed: "home",
+        reason: step.publish.emptyErrorRetry
+          ? "empty_error_retry"
+          : "resume_pagination",
+      });
       setHomeRecoveryEpoch(step.publish.epoch);
     }
     if (

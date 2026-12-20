@@ -23,6 +23,11 @@ const INCLUDE_INTERNAL_TOOLS =
   process.env.ECHOTOO_INTERNAL_TOOLS === "0"
     ? false
     : !IS_IOS_BUILD && !IS_ANDROID_BUILD;
+/** Diagnostic TestFlight candidate only. Ordinary iOS, Android, and web builds omit it. */
+const INCLUDE_IOS_STABILITY_DIAGNOSTICS =
+  IS_IOS_BUILD && process.env.ECHOTOO_IOS_STABILITY_DIAGNOSTICS === "1";
+const SOURCE_CHECKPOINT =
+  process.env.GITHUB_SHA || process.env.ECHOTOO_SOURCE_CHECKPOINT || "local";
 
 /** Android-only WebView fallback page mentions Google Play; drop it from iOS web assets. */
 function stripAndroidOnlyPublicFilesForIos(): Plugin {
@@ -73,6 +78,8 @@ function generateMarketingLandingHtmlPlugin(): Plugin {
         define: {
           __ECHOTOO_IOS_BUILD__: "false",
           __ECHOTOO_INTERNAL_TOOLS__: "false",
+          __ECHOTOO_IOS_STABILITY_DIAGNOSTICS__: "false",
+          __ECHOTOO_SOURCE_CHECKPOINT__: JSON.stringify("prerender"),
           "import.meta.env": JSON.stringify({
             DEV: false,
             PROD: true,
@@ -222,6 +229,10 @@ export default defineConfig({
   define: {
     __ECHOTOO_IOS_BUILD__: JSON.stringify(IS_IOS_BUILD),
     __ECHOTOO_INTERNAL_TOOLS__: JSON.stringify(INCLUDE_INTERNAL_TOOLS),
+    __ECHOTOO_IOS_STABILITY_DIAGNOSTICS__: JSON.stringify(
+      INCLUDE_IOS_STABILITY_DIAGNOSTICS,
+    ),
+    __ECHOTOO_SOURCE_CHECKPOINT__: JSON.stringify(SOURCE_CHECKPOINT),
   },
   server: {
     // Auth redirects use this origin. A second server must not move to 5174.

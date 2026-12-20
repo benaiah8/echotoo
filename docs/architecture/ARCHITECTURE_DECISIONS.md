@@ -365,6 +365,18 @@ A document boot marker records boot count, navigation type, platform, and time. 
 
 Required physical acceptance: rapid Home and People scrolling, continuation pages, tab swipes both ways, diagonal drags that stay vertical, the photo-gate frost, Event rail captions, a tap immediately after a swipe, and background then foreground. Android keeps the same swipe, tap, continuation, and photo-gate checks. A web build is not that acceptance.
 
+## iOS build 64 stability diagnostics
+
+TestFlight build 63 was GitHub Actions run 63 from `f3b591d`. The owner still saw a rapid-scroll glitch followed by an apparent reload. That build already contained the gesture, frost, and document-boot corrections, so those changes did not by themselves establish the restart cause. WebContent termination remains unproven.
+
+The next diagnostic candidate records a native ring buffer that survives a WebView reload. A navigation proxy records `webViewWebContentProcessDidTerminate` and then forwards to Capacitor, which still reloads the WebView. The report is available from Profile Settings, from a temporary Stability report button, and from `/ios-stability-diagnostics` without login when `ECHOTOO_IOS_STABILITY_DIAGNOSTICS=1` is set on the iOS TestFlight build. Native memory figures are the app process, not WebContent memory. No additional feed, gesture, or media correction was made in this pass.
+
+## App Store compliance backlog
+
+Age rating notices for Shared Location and Dating and Relationships must be completed before the next public app update. Review actual geographic and social discovery behavior, and keep user-generated content and messaging declarations truthful. China mainland distribution stays deferred unless explicitly authorized: do not submit the Security Assessment or AIGC declarations without verification. This pass does not change geographic release gates or app availability.
+
+Encryption export: the app uses Apple platform networking. Apple Sign-In hashes the nonce with Web Crypto `SHA-256`. No `ITSAppUsesNonExemptEncryption` declaration is present. Application source does not implement custom encryption or end-to-end encrypted messaging. Firebase, Google Sign-In, and other linked SDK cryptography was not byte-audited, so the exempt declaration is not added yet.
+
 ## Android DEX optimization backlog
 
 Google Play production release 2.4 (26) reported DEX code optimization below threshold, obfuscation at 1%, and a warning for optimization below 25%, with a displayed fix-by deadline of February 2027. Later work should review Android R8 and minification, obfuscation, Capacitor and native plugin keep rules, mapping-file handling, and a physical release regression pass. This iOS correction does not change Gradle, R8, or ProGuard.

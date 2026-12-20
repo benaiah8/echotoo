@@ -674,6 +674,22 @@ export default function ProfileTopBar({
                 )}
               </div>
 
+              {__ECHOTOO_IOS_STABILITY_DIAGNOSTICS__ ? (
+                <button
+                  type="button"
+                  className={ownSheetRowClass}
+                  onClick={() => {
+                    navigate(Paths.iosStabilityDiagnostics);
+                    closeProfileMenu();
+                  }}
+                >
+                  <span className="text-left">iOS Stability Diagnostics</span>
+                  <span className={ownSheetIconWrapClass}>
+                    <PiInfo size={14} aria-hidden />
+                  </span>
+                </button>
+              ) : null}
+
               <p className={ownSheetSectionLabelClass}>Safety &amp; Legal</p>
               <div className="flex flex-col gap-1.5">
                 <button

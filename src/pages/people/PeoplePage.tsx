@@ -49,6 +49,7 @@ import {
   PEOPLE_DISCOVER_EVENTS_SCROLL_KEY,
   PEOPLE_OPEN_PLANS_SCROLL_KEY,
 } from "../../lib/people/peopleFeedScrollMemory";
+import { noteStability } from "../../lib/iosStabilityDiagnostics";
 
 /**
  * Persistent People tab — vertical feed + global BottomTab.
@@ -57,6 +58,11 @@ import {
 function PeoplePage() {
   tabTransitionNoteRetainedRender("people");
   peopleDebugBumpRender("peoplePage");
+  useEffect(() => {
+    noteStability("people_mount", { tab: "people", feed: "people" });
+    return () =>
+      noteStability("people_unmount", { tab: "people", feed: "people" });
+  }, []);
 
   const isPeopleVisible = useTabActive("people");
   const { closePeople } = useClosePeople();

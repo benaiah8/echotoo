@@ -45,6 +45,10 @@ import {
   type CollectionMembership,
 } from "../lib/collectionMembership";
 import { getSessionGeneration, sessionStillOwns } from "../lib/sessionOwnership";
+import {
+  noteFeedStability,
+  sampleMountedMedia,
+} from "../lib/iosStabilityDiagnostics";
 import { inferHasMoreAfterPage } from "../lib/homeFeedPagination";
 import {
   getHomeFeedItemPresentationKey,
@@ -1144,7 +1148,12 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
       );
     }
     settlement.onSettled(items);
-  }, [items, presentationEpoch, logId]);
+    noteFeedStability({
+      feed: tabId,
+      mounted: items.length,
+      settled: true,
+    });
+  }, [items, presentationEpoch, logId, tabId]);
 
   // Phase 3A (DEV): page append commit + paint opportunity after batch setItems.
   useLayoutEffect(() => {
@@ -1291,6 +1300,18 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
     });
   }, [isVisible, items.length, tabId]);
 
+  useEffect(() => {
+    noteFeedStability({
+      feed: tabId,
+      mounted: itemsRef.current.length,
+    });
+    return () =>
+      noteFeedStability({
+        feed: tabId,
+        mounted: 0,
+      });
+  }, [tabId]);
+
   // Front prune: stay with the pre-append boundary, including a reader who
   // was inside the loading footer. One write. Appended height is not added.
   useLayoutEffect(() => {
@@ -1314,7 +1335,18 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
     if (next == null) return;
     if (scroller) scroller.scrollTop = next;
     else window.scrollTo({ top: next, behavior: "auto" });
-  }, [items]);
+    const media = sampleMountedMedia(containerRef.current);
+    noteFeedStability({
+      feed: tabId,
+      mounted: items.length,
+      prune: true,
+      scrollTopBefore: pending.scrollY,
+      scrollTopAfter: next,
+      paneHeight: pending.clientHeight,
+      images: media.images,
+      videos: media.videos,
+    });
+  }, [items, tabId]);
 
   // [POST EVENTS] Subscribe to post:changed and patch feed items (like/save/comment/follow).
   // When Home is hidden, coalesce engagement-only patches and skip setItems until visible.
@@ -2398,6 +2430,15 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
     didMarkInFlight = true;
     beginLoadingLease(loadGeneration);
     noteLease("acquired", { loadGeneration });
+    if (currentOffset > 0) {
+      noteFeedStability({
+        feed: tabId,
+        mounted: itemsRef.current.length,
+        offset: currentOffset,
+        continuation: "start",
+        generation: loadGeneration,
+      });
+    }
 
     // [PWA FIX] Detect PWA context for longer timeout
     const isPWAValue = (() => {
@@ -2871,6 +2912,17 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
         },
         logId
       );
+      const media = sampleMountedMedia(containerRef.current);
+      noteFeedStability({
+        feed: tabId,
+        mounted: itemsRef.current.length,
+        offset: nextOffset,
+        continuation: "complete",
+        emptyDelivery: fetchedLen === 0,
+        generation: loadGeneration,
+        images: media.images,
+        videos: media.videos,
+      });
       if (import.meta.env.DEV && fetchedLen > 0) {
         echoDebugNotePageAppendPending(logId, {
           delivered: fetchedLen,
@@ -3258,6 +3310,11 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
     if (!isVisible) return;
     consumedRecoveryEpochRef.current = homeRecoveryEpoch;
     if (items.length === 0 && error) {
+      noteFeedStability({
+        feed: tabId,
+        mounted: 0,
+        recovery: "empty_error_retry",
+      });
       setError(null);
       void loadMoreRef.current?.({ userDemanded: true });
       return;
@@ -3943,6 +4000,11 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
       { loadGeneration: loadGenerationRef.current + 1 },
       logId
     );
+    noteFeedStability({
+      feed: tabId,
+      mounted: itemsRef.current.length,
+      refresh: "soft_refresh_start",
+    });
     // S2R-C Issue A: abandon any in-flight loadMore lease before bumping generation.
     cancelStagedPresentation("soft_refresh");
     clearFeedLoadingLease(loadingLeaseRef.current);
@@ -4189,6 +4251,11 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
           { returnedCount: fetchedLen, hasMore: hasMoreRef.current },
           logId
         );
+        noteFeedStability({
+          feed: tabId,
+          mounted: itemsRef.current.length,
+          refresh: "soft_refresh_done",
+        });
 
         chainCountRef.current = 0;
         const tryChainSoft = () => {
