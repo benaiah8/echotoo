@@ -1148,10 +1148,17 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
       );
     }
     settlement.onSettled(items);
+    const media = sampleMountedMedia(containerRef.current);
     noteFeedStability({
       feed: tabId,
       mounted: items.length,
       settled: true,
+      images: media.images,
+      videos: media.videos,
+      players: media.players,
+      eager: media.eager,
+      deferred: media.deferred,
+      nativeIos: media.nativeIos,
     });
   }, [items, presentationEpoch, logId, tabId]);
 
@@ -1345,6 +1352,10 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
       paneHeight: pending.clientHeight,
       images: media.images,
       videos: media.videos,
+      players: media.players,
+      eager: media.eager,
+      deferred: media.deferred,
+      nativeIos: media.nativeIos,
     });
   }, [items, tabId]);
 
@@ -2922,6 +2933,10 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
         generation: loadGeneration,
         images: media.images,
         videos: media.videos,
+        players: media.players,
+        eager: media.eager,
+        deferred: media.deferred,
+        nativeIos: media.nativeIos,
       });
       if (import.meta.env.DEV && fetchedLen > 0) {
         echoDebugNotePageAppendPending(logId, {

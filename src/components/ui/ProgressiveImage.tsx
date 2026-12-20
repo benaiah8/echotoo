@@ -443,19 +443,16 @@ function ProgressiveRemoteImage({
       data-progressive-fit={fit}
       data-progressive-ready={highQualityLoaded ? "high" : lowQualityLoaded ? "low" : "none"}
     >
-      {lowQualityLoaded && (
+      {lowQualityLoaded && !highQualityLoaded && (
         <img
           ref={imgRef}
           src={lowQualityUrl}
           alt={alt}
-          className={`absolute inset-0 h-full w-full ${fitClass} ${
-            highQualityLoaded ? "opacity-0" : "opacity-100"
-          } transition-opacity duration-300 blur-sm`}
+          className={`absolute inset-0 h-full w-full ${fitClass} opacity-100 transition-opacity duration-300 blur-sm`}
           style={{
-            filter: highQualityLoaded ? "none" : "blur(10px)",
+            filter: "blur(10px)",
             transform: "scale(1.1)",
           }}
-          aria-hidden={highQualityLoaded}
           onLoad={() => {
             rememberProgressiveImageUrlReady(lowQualityUrl);
           }}

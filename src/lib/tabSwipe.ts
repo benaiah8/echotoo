@@ -381,6 +381,27 @@ export function tabSwipeTranslateX(
 const HORIZONTAL_OWNER =
   'input, textarea, select, [contenteditable="true"], [role="dialog"], [aria-modal="true"], [data-horizontal-gesture], [data-people-discover-photo-swipe], [data-people-deck-carousel-host], .swiper, .overflow-x-auto, .touch-pan-x';
 
+/** Touch-action of the nearest scroll container, sampled once at claim. */
+export function tabSwipeScrollerTouchAction(target: EventTarget | null): string {
+  if (!(target instanceof Element) || typeof window === "undefined") return "";
+  let el: Element | null = target;
+  while (el && el !== document.body) {
+    const style = window.getComputedStyle(el);
+    const overflowY = style.overflowY;
+    const overflowX = style.overflowX;
+    if (
+      overflowY === "auto" ||
+      overflowY === "scroll" ||
+      overflowX === "auto" ||
+      overflowX === "scroll"
+    ) {
+      return style.touchAction || "auto";
+    }
+    el = el.parentElement;
+  }
+  return "";
+}
+
 export function tabSwipeBlockedByTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return true;
   if (target.closest(HORIZONTAL_OWNER)) return true;

@@ -1,6 +1,7 @@
 export type StabilityEvent = {
   seq?: number;
   t: number;
+  persistedAt?: number;
   kind: string;
   detail?: Record<string, string | number | boolean>;
 };

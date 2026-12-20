@@ -24,6 +24,7 @@ describe("iOS Home scroll and Event rail card paint", () => {
     expect(tabs).toContain('overflowY: "auto"');
     expect(tabs).toContain('overscrollBehavior: "contain"');
     expect(tabs).toContain('WebkitOverflowScrolling: "touch"');
+    expect(tabs).toContain('touchAction: "pan-y"');
   });
 
   it("keeps Event rail cover cards readable when iOS drops backdrop-filter", () => {

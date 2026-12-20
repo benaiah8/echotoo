@@ -40,6 +40,10 @@ describe("ProgressiveImage natural loading placeholder", () => {
     expect(src).toMatch(/fit = "cover"/);
     expect(src).toMatch(/fillMinHeight = "200px"/);
   });
+
+  it("E: fill layout drops the low-quality layer after the high-quality image is ready", () => {
+    expect(src).toContain("lowQualityLoaded && !highQualityLoaded");
+  });
 });
 
 describe("Post legacy image shell + media invariants", () => {

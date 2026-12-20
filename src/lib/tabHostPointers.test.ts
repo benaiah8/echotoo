@@ -4,6 +4,7 @@ import {
   attachTabHostPointerListeners,
   createTabHostPointerSession,
 } from "./tabHostPointers";
+import { tabSwipeScrollerTouchAction } from "./tabSwipe";
 import {
   __resetTabSlideSessionForTests,
   cancelTabGesture,
@@ -317,6 +318,56 @@ describe("tab host pointer ownership", () => {
     rail.dispatchEvent(pointer("pointerdown", 200));
     rail.dispatchEvent(pointer("pointermove", 40));
     rail.dispatchEvent(pointer("pointerup", 40));
+    expect(getTabSlide()).toBeNull();
+    expect(releases).toEqual([]);
+    stop();
+  });
+
+  it("reads pan-y from the nearest scrolling pane", () => {
+    const pane = document.createElement("div");
+    const card = document.createElement("div");
+    pane.style.overflowY = "auto";
+    pane.style.touchAction = "pan-y";
+    pane.appendChild(card);
+    document.body.appendChild(pane);
+    expect(tabSwipeScrollerTouchAction(card)).toBe("pan-y");
+  });
+
+  it("does not claim a diagonal move that stays vertical", () => {
+    const { surface, releases, stop } = mountSession();
+    surface.dispatchEvent(pointer("pointerdown", 200, 40));
+    surface.dispatchEvent(pointer("pointermove", 214, 70));
+    surface.dispatchEvent(pointer("pointerup", 214, 90));
+    expect(getTabSlide()).toBeNull();
+    expect(releases).toEqual([]);
+    stop();
+  });
+
+  it("ignores a non-primary pointer", () => {
+    const { surface, releases, stop } = mountSession();
+    surface.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        cancelable: true,
+        clientX: 200,
+        clientY: 40,
+        pointerId: 2,
+        button: 0,
+        isPrimary: false,
+      }),
+    );
+    surface.dispatchEvent(pointer("pointermove", 40, 40, 2));
+    surface.dispatchEvent(pointer("pointerup", 40, 40, 2));
+    expect(getTabSlide()).toBeNull();
+    expect(releases).toEqual([]);
+    stop();
+  });
+
+  it("ignores a swipe that starts on the system edge", () => {
+    const { surface, releases, stop } = mountSession();
+    surface.dispatchEvent(pointer("pointerdown", 12));
+    surface.dispatchEvent(pointer("pointermove", 80));
+    surface.dispatchEvent(pointer("pointerup", 80));
     expect(getTabSlide()).toBeNull();
     expect(releases).toEqual([]);
     stop();

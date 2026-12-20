@@ -20,6 +20,7 @@ import { noteTabSwipeOutcome } from "./tabTransitionDebug";
 import {
   TAB_SWIPE_EDGE_PX,
   tabSwipeBlockedByTarget,
+  tabSwipeScrollerTouchAction,
   tabSwipeShouldClaim,
   tabSwipeShouldComplete,
   tabSwipeShouldYieldToScroll,
@@ -34,6 +35,9 @@ type PointerTrack = {
   claimed: boolean;
   tab: MajorTabId;
   to: MajorTabId | null;
+  captureAcquired: boolean;
+  scrollerTouchAction: string;
+  lock: "none" | "horizontal" | "vertical";
 };
 
 type SwipeOutcome = {
@@ -48,6 +52,9 @@ type SwipeOutcome = {
   captured: boolean;
   complete: boolean;
   reason: string;
+  captureAcquired: boolean;
+  scrollerTouchAction: string;
+  lock: "none" | "horizontal" | "vertical";
 };
 
 function recordSwipeOutcome(outcome: SwipeOutcome): void {
@@ -63,6 +70,10 @@ function recordSwipeOutcome(outcome: SwipeOutcome): void {
     captured: outcome.captured,
     complete: outcome.complete,
     reason: outcome.reason,
+    input: "pointer",
+    captureAcquired: outcome.captureAcquired,
+    scrollerTouchAction: outcome.scrollerTouchAction,
+    lock: outcome.lock,
   };
   noteStability("tab_swipe", detail);
   noteTabSwipeOutcome(detail);
@@ -180,6 +191,9 @@ export function createTabHostPointerSession(input: {
         captured,
         complete: false,
         reason: event.type === "lostpointercapture" ? "capture-lost" : "pointer-cancel",
+        captureAcquired: tracked.captureAcquired,
+        scrollerTouchAction: tracked.scrollerTouchAction,
+        lock: tracked.lock,
       });
       return;
     }
@@ -205,6 +219,9 @@ export function createTabHostPointerSession(input: {
       captured,
       complete: eligible,
       reason: eligible ? "commit" : toward ? "below-threshold" : "reversed",
+      captureAcquired: tracked.captureAcquired,
+      scrollerTouchAction: tracked.scrollerTouchAction,
+      lock: tracked.lock,
     });
   };
 
@@ -229,6 +246,9 @@ export function createTabHostPointerSession(input: {
       claimed: false,
       tab: activeTab,
       to: null,
+      captureAcquired: false,
+      scrollerTouchAction: tabSwipeScrollerTouchAction(event.target),
+      lock: "none",
     };
   };
 
@@ -239,6 +259,7 @@ export function createTabHostPointerSession(input: {
     pointer.dx = dx;
     if (!pointer.claimed) {
       if (tabSwipeShouldYieldToScroll(dx, dy)) {
+        pointer.lock = "vertical";
         pointer = null;
         return;
       }
@@ -255,6 +276,7 @@ export function createTabHostPointerSession(input: {
       }
       pointer.claimed = true;
       pointer.to = to;
+      pointer.lock = "horizontal";
       width = input.measureWidth(pointer.tab) || window.innerWidth;
       beginTabGesture({
         from: pointer.tab,
@@ -268,8 +290,10 @@ export function createTabHostPointerSession(input: {
         try {
           host.setPointerCapture?.(event.pointerId);
           capturedId = event.pointerId;
+          pointer.captureAcquired = host.hasPointerCapture?.(event.pointerId) === true;
         } catch {
           // A cancelled or synthetic pointer cannot be captured. Painting still runs.
+          pointer.captureAcquired = false;
         }
       }
     }

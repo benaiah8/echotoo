@@ -910,6 +910,9 @@ export function PersistentTabContainer({
     overflowY: "auto",
     overscrollBehavior: "contain",
     WebkitOverflowScrolling: "touch",
+    // The pane is the nearest scroll container. Host pan-y does not decide
+    // panning for touches that start inside this scroller.
+    touchAction: "pan-y",
     scrollbarWidth: "none",
     background: "var(--bg)",
     zIndex: gesture?.from === tab ? 2 : gesture?.to === tab ? 1 : 0,

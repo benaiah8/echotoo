@@ -33,7 +33,7 @@ function sanitizeDetail(
 ): Record<string, string | number | boolean> | undefined {
   if (!detail) return undefined;
   const out: Record<string, string | number | boolean> = {};
-  for (const [key, value] of Object.entries(detail).slice(0, 16)) {
+  for (const [key, value] of Object.entries(detail).slice(0, 20)) {
     if (SENSITIVE_KEY.test(key)) continue;
     if (typeof value === "string") out[key] = sanitizeCrashText(value).slice(0, 160);
     else if (typeof value === "number" && Number.isFinite(value)) out[key] = value;
@@ -83,11 +83,37 @@ export function noteStability(
 export function sampleMountedMedia(root: Element | null): {
   images: number;
   videos: number;
+  players: number;
+  eager: number;
+  deferred: number;
+  nativeIos: boolean;
 } {
-  if (!enabled() || !root) return { images: 0, videos: 0 };
+  const empty = {
+    images: 0,
+    videos: 0,
+    players: 0,
+    eager: 0,
+    deferred: 0,
+    nativeIos: false,
+  };
+  if (!enabled() || !root) return empty;
+  const images = root.querySelectorAll("img");
+  let eager = 0;
+  let deferred = 0;
+  images.forEach((image) => {
+    if (image.getAttribute("loading") === "lazy") deferred += 1;
+    else eager += 1;
+  });
+  const videos = root.querySelectorAll("video").length;
   return {
-    images: root.querySelectorAll("img").length,
-    videos: root.querySelectorAll("video").length,
+    images: images.length,
+    videos,
+    players: videos,
+    eager,
+    deferred,
+    nativeIos:
+      typeof document !== "undefined" &&
+      document.documentElement.classList.contains("native-ios"),
   };
 }
 
@@ -107,6 +133,10 @@ export function noteFeedStability(detail: {
   paneHeight?: number;
   images?: number;
   videos?: number;
+  players?: number;
+  eager?: number;
+  deferred?: number;
+  nativeIos?: boolean;
 }): void {
   lastFeedSummary = `${detail.feed}:${detail.mounted ?? 0}`;
   noteStability(
@@ -207,13 +237,19 @@ export function formatStabilityReport(input: {
     `nativeAvailableMemoryBytes: ${input.snapshot.nativeAvailableMemoryBytes ?? "unavailable"}`,
     "note: native memory figures are the app process, not WKWebView WebContent memory.",
     "note: a document boot does not by itself prove WebContent termination.",
+    "note: event t is the occurrence time. persistedAt is when the native store wrote the event.",
+    "note: webViewWebContentProcessDidTerminate does not report a public termination reason.",
     "events:",
   ];
   for (const event of input.snapshot.events) {
     const detail = event.detail
       ? ` ${JSON.stringify(event.detail)}`
       : "";
-    lines.push(`${event.seq ?? "-"} ${event.t} ${event.kind}${detail}`);
+    const persisted =
+      event.persistedAt != null && event.persistedAt !== event.t
+        ? ` persistedAt=${event.persistedAt}`
+        : "";
+    lines.push(`${event.seq ?? "-"} ${event.t} ${event.kind}${persisted}${detail}`);
   }
   return lines.join("\n");
 }

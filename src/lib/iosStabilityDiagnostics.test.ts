@@ -77,6 +77,8 @@ describe("iOS stability diagnostics", () => {
     expect(report).toContain("EchoToo iOS Stability Diagnostic Report");
     expect(report).toContain("document_boot");
     expect(report).toContain("native memory figures are the app process");
+    expect(report).toContain("event t is the occurrence time");
+    expect(report).toContain("does not report a public termination reason");
     expect(report).not.toMatch(/token|password|caption|latitude/i);
     localStorage.setItem("echo.stability.diag.v1", "{not-json");
     const recovered = await new EchoStabilityDiagnosticsWeb().getSnapshot();
@@ -117,6 +119,15 @@ describe("iOS stability diagnostics", () => {
       "__ECHOTOO_IOS_STABILITY_DIAGNOSTICS__",
     );
     expect(read("src/lib/tabHostPointers.ts")).toContain('noteStability("tab_swipe"');
+    expect(read("src/lib/tabHostPointers.ts")).toContain("captureAcquired");
+    expect(
+      read("ios/App/App/plugins/EchoStabilityDiagnostics/EchoStabilityStore.swift"),
+    ).toContain("occurredAt(item[\"t\"])");
+    expect(
+      read("ios/App/App/plugins/EchoStabilityDiagnostics/EchoStabilityStore.swift"),
+    ).toContain("persistedAt");
+    expect(read("src/components/ProgressiveFeed.tsx")).toContain("settled: true");
+    expect(read("src/components/ProgressiveFeed.tsx")).toContain("media.eager");
     expect(read("src/router/AppRouter.tsx")).not.toMatch(
       /iosStabilityDiagnostics[\s\S]{0,180}RequireAuthRoute/,
     );

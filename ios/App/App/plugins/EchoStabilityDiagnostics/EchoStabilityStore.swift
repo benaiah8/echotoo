@@ -82,7 +82,7 @@ final class EchoStabilityStore {
                 if kind == "document_boot" { documentBootCount += 1 }
                 if let tab = detail["tab"] as? String, !tab.isEmpty { lastTab = tab }
                 if let feed = detail["feed"] as? String, !feed.isEmpty { lastFeed = feed }
-                appendLocked(kind: kind, detail: sanitize(detail))
+                appendLocked(kind: kind, detail: sanitize(detail), occurredAt: occurredAt(item["t"]))
             }
             persistLocked()
         }
@@ -118,11 +118,20 @@ final class EchoStabilityStore {
         }
     }
 
-    private func appendLocked(kind: String, detail: [String: Any]) {
+    private func occurredAt(_ raw: Any?) -> Int? {
+        if let value = raw as? Int { return value }
+        if let value = raw as? Double { return Int(value) }
+        if let value = raw as? NSNumber { return value.intValue }
+        return nil
+    }
+
+    private func appendLocked(kind: String, detail: [String: Any], occurredAt: Int? = nil) {
         seq += 1
+        let persistedAt = Int(Date().timeIntervalSince1970 * 1000)
         events.append([
             "seq": seq,
-            "t": Int(Date().timeIntervalSince1970 * 1000),
+            "t": occurredAt ?? persistedAt,
+            "persistedAt": persistedAt,
             "kind": String(kind.prefix(48)),
             "detail": detail,
         ])

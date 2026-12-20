@@ -377,6 +377,16 @@ Build 63 and `f3b591d` kept a claimed swipe from committing after `pointercancel
 
 The host now ignores a bubbled child `lostpointercapture` and any loss while the host still holds capture. A host capture loss before `pointerup` still snaps back. `pointercancel` still never completes. `pointerup` still evaluates the existing distance and flick rules. One `tab_swipe` summary is recorded per claimed outcome when the diagnostic candidate is compiled in. Android development can print the same summary with `DBG_TAB_TRANSITION=1`. The persistent crash recorder, frost opt-in, prune, and auth recovery stay as they are. Physical signed-in swipes on Android and iOS remain the acceptance check.
 
+## iOS build 65 termination and swipe cancel
+
+TestFlight build 65 was checkpoint `42099b1`. The owner accepted Android swiping after `70c38db`. On iOS, 8 of 10 claimed swipes ended in `pointercancel` with `captured` false. Two `pointerup` swipes committed. Native launch count stayed 1. Document boots were 4. `webViewWebContentProcessDidTerminate` recorded 3 terminations. Native memory warnings were 0. Native app footprint around termination was about 14–20 MB, and available memory was about 3.52 GB. Those native figures are not WebContent memory. The first termination followed the initial 15-post Home state by about 536 ms. No prune event was in that report.
+
+Panning is decided by `touch-action` from the hit element to the nearest scroll container. The tab pane is that scroller and previously left `touch-action` at `auto`. Host `pan-y` did not own pane panning. The pane now uses `touch-action: pan-y`. Horizontal rails keep their own scroll containers. The Android pointer path, thresholds, and `70c38db` capture-transfer rule stay. A native iOS touch adapter was not added.
+
+Fill-layout `ProgressiveImage` kept the blurred low-quality image after the high-quality image loaded. That extra layer is now removed once the high-quality image is ready. Single-image Home cards already used the natural layout, which dropped the low-quality layer. Feed caps, ranking, frost, and rail captions stay. The first termination is still unexplained. Public `webViewWebContentProcessDidTerminate` does not report a jetsam or crash reason.
+
+The diagnostic store now keeps the JavaScript occurrence time and records `persistedAt` separately. Initial Home settle records mounted image and video counts. Claimed swipe summaries include capture acquisition, scroller `touch-action`, and direction lock. Physical TestFlight acceptance is still required. Build 66 is the next diagnostic candidate if workflow numbering continues.
+
 ## App Store compliance backlog
 
 Age rating notices for Shared Location and Dating and Relationships must be completed before the next public app update. Review actual geographic and social discovery behavior, and keep user-generated content and messaging declarations truthful. China mainland distribution stays deferred unless explicitly authorized: do not submit the Security Assessment or AIGC declarations without verification. This pass does not change geographic release gates or app availability.
