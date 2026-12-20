@@ -518,6 +518,26 @@ export type TabSwipeSettleHint = {
  * final-paint, destination-active, before-cleanup, after-cleanup, and
  * resting-frame. Remove the key to stop.
  */
+export type TabSwipeOutcomeDetail = {
+  gesture: number;
+  from: string;
+  to: string;
+  claimed: boolean;
+  dx: number;
+  durationMs: number;
+  eligible: boolean;
+  terminal: string;
+  captured: boolean;
+  complete: boolean;
+  reason: string;
+};
+
+/** One line per claimed swipe. DEV + DBG_TAB_TRANSITION=1. No move samples. */
+export function noteTabSwipeOutcome(detail: TabSwipeOutcomeDetail): void {
+  if (!ON()) return;
+  logLine(`swipe ${JSON.stringify(detail)}`);
+}
+
 export function noteTabSwipeSettlement(
   stage: string,
   hint: TabSwipeSettleHint | null,

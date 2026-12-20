@@ -15,6 +15,8 @@ import {
   getTabSlide,
   paintTabGesture,
 } from "./tabSlideSession";
+import { noteStability } from "./iosStabilityDiagnostics";
+import { noteTabSwipeOutcome } from "./tabTransitionDebug";
 import {
   TAB_SWIPE_EDGE_PX,
   tabSwipeBlockedByTarget,
@@ -28,9 +30,43 @@ type PointerTrack = {
   x: number;
   y: number;
   t: number;
+  dx: number;
   claimed: boolean;
   tab: MajorTabId;
+  to: MajorTabId | null;
 };
+
+type SwipeOutcome = {
+  id: number;
+  from: MajorTabId;
+  to: MajorTabId | null;
+  claimed: boolean;
+  dx: number;
+  durationMs: number;
+  eligible: boolean;
+  terminal: string;
+  captured: boolean;
+  complete: boolean;
+  reason: string;
+};
+
+function recordSwipeOutcome(outcome: SwipeOutcome): void {
+  const detail = {
+    gesture: outcome.id,
+    from: outcome.from,
+    to: outcome.to ?? "",
+    claimed: outcome.claimed,
+    dx: Math.round(outcome.dx),
+    durationMs: Math.round(outcome.durationMs),
+    eligible: outcome.eligible,
+    terminal: outcome.terminal,
+    captured: outcome.captured,
+    complete: outcome.complete,
+    reason: outcome.reason,
+  };
+  noteStability("tab_swipe", detail);
+  noteTabSwipeOutcome(detail);
+}
 
 export type TabHostPointerHandlers = {
   down: (event: PointerEvent) => void;
@@ -119,10 +155,12 @@ export function createTabHostPointerSession(input: {
     if (!pointer || pointer.id !== event.pointerId) return;
     if (settledPointerId === event.pointerId) return;
     const tracked = pointer;
+    const captured = hostEl?.hasPointerCapture?.(tracked.id) === true;
     pointer = null;
     settledPointerId = event.pointerId;
     releaseCapture(tracked.id);
     const current = getTabSlide();
+    const durationMs = Math.max(1, performance.now() - tracked.t);
     if (!tracked.claimed || !current) {
       clearClickSuppression();
       return;
@@ -130,18 +168,44 @@ export function createTabHostPointerSession(input: {
     if (mode === "cancel") {
       clearClickSuppression();
       abandonClaimedGesture();
+      recordSwipeOutcome({
+        id: current.id,
+        from: tracked.tab,
+        to: tracked.to,
+        claimed: true,
+        dx: event.clientX - tracked.x,
+        durationMs,
+        eligible: false,
+        terminal: event.type,
+        captured,
+        complete: false,
+        reason: event.type === "lostpointercapture" ? "capture-lost" : "pointer-cancel",
+      });
       return;
     }
     const dx = event.clientX - tracked.x;
-    const dt = Math.max(1, performance.now() - tracked.t);
     const toward =
       (current.sign === 1 && dx < 0) || (current.sign === -1 && dx > 0);
     const progress = toward
       ? Math.min(1, Math.abs(dx) / (width || window.innerWidth))
       : 0;
-    const velocity = toward ? Math.abs(dx) / dt : 0;
+    const velocity = toward ? Math.abs(dx) / durationMs : 0;
+    const eligible = tabSwipeShouldComplete(progress, velocity);
     armClickSuppression();
-    input.onRelease(current.id, tabSwipeShouldComplete(progress, velocity));
+    input.onRelease(current.id, eligible);
+    recordSwipeOutcome({
+      id: current.id,
+      from: tracked.tab,
+      to: tracked.to,
+      claimed: true,
+      dx,
+      durationMs,
+      eligible,
+      terminal: event.type,
+      captured,
+      complete: eligible,
+      reason: eligible ? "commit" : toward ? "below-threshold" : "reversed",
+    });
   };
 
   const down = (event: PointerEvent) => {
@@ -161,8 +225,10 @@ export function createTabHostPointerSession(input: {
       x: event.clientX,
       y: event.clientY,
       t: performance.now(),
+      dx: 0,
       claimed: false,
       tab: activeTab,
+      to: null,
     };
   };
 
@@ -170,6 +236,7 @@ export function createTabHostPointerSession(input: {
     if (!pointer || pointer.id !== event.pointerId) return;
     const dx = event.clientX - pointer.x;
     const dy = event.clientY - pointer.y;
+    pointer.dx = dx;
     if (!pointer.claimed) {
       if (tabSwipeShouldYieldToScroll(dx, dy)) {
         pointer = null;
@@ -187,6 +254,7 @@ export function createTabHostPointerSession(input: {
         return;
       }
       pointer.claimed = true;
+      pointer.to = to;
       width = input.measureWidth(pointer.tab) || window.innerWidth;
       beginTabGesture({
         from: pointer.tab,
@@ -222,6 +290,11 @@ export function createTabHostPointerSession(input: {
 
   const lostCapture = (event: PointerEvent) => {
     if (capturedId !== event.pointerId) return;
+    // Touch starts with implicit capture on the pane. Claiming transfers
+    // capture to the host, and the pane's lostpointercapture bubbles here
+    // while the host still owns the pointer. That transfer is not a cancel.
+    if (event.target !== event.currentTarget) return;
+    if (hostEl?.hasPointerCapture?.(event.pointerId)) return;
     finishPointer(event, "cancel");
   };
 

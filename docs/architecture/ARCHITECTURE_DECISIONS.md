@@ -371,6 +371,12 @@ TestFlight build 63 was GitHub Actions run 63 from `f3b591d`. The owner still sa
 
 The next diagnostic candidate records a native ring buffer that survives a WebView reload. A navigation proxy records `webViewWebContentProcessDidTerminate` and then forwards to Capacitor, which still reloads the WebView. The report is available from Profile Settings, from a temporary Stability report button, and from `/ios-stability-diagnostics` without login when `ECHOTOO_IOS_STABILITY_DIAGNOSTICS=1` is set on the iOS TestFlight build. Native memory figures are the app process, not WebContent memory. No additional feed, gesture, or media correction was made in this pass.
 
+## Shared tab swipe snap-back
+
+Build 63 and `f3b591d` kept a claimed swipe from committing after `pointercancel`. They also treated every matching `lostpointercapture` as that cancel. Touch starts with implicit capture on the pane. After the host claims the swipe and calls `setPointerCapture`, Chrome fires `lostpointercapture` on the pane while the host already owns the pointer. That event bubbles to the host. The host then cancelled the claimed swipe, so an intentional horizontal swipe painted, then snapped back on Android and iOS. `a6547e4` did not change the pointer session. Mouse has no implicit pane capture, so a mouse drag could still commit.
+
+The host now ignores a bubbled child `lostpointercapture` and any loss while the host still holds capture. A host capture loss before `pointerup` still snaps back. `pointercancel` still never completes. `pointerup` still evaluates the existing distance and flick rules. One `tab_swipe` summary is recorded per claimed outcome when the diagnostic candidate is compiled in. Android development can print the same summary with `DBG_TAB_TRANSITION=1`. The persistent crash recorder, frost opt-in, prune, and auth recovery stay as they are. Physical signed-in swipes on Android and iOS remain the acceptance check.
+
 ## App Store compliance backlog
 
 Age rating notices for Shared Location and Dating and Relationships must be completed before the next public app update. Review actual geographic and social discovery behavior, and keep user-generated content and messaging declarations truthful. China mainland distribution stays deferred unless explicitly authorized: do not submit the Security Assessment or AIGC declarations without verification. This pass does not change geographic release gates or app availability.

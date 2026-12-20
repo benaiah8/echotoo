@@ -116,6 +116,7 @@ describe("iOS stability diagnostics", () => {
     expect(read("src/router/AppRouter.tsx")).toContain(
       "__ECHOTOO_IOS_STABILITY_DIAGNOSTICS__",
     );
+    expect(read("src/lib/tabHostPointers.ts")).toContain('noteStability("tab_swipe"');
     expect(read("src/router/AppRouter.tsx")).not.toMatch(
       /iosStabilityDiagnostics[\s\S]{0,180}RequireAuthRoute/,
     );

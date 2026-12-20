@@ -62,6 +62,20 @@ function mountSession(options?: {
   return { host, surface, rail, session, releases, paints, stop };
 }
 
+function installCapture(host: HTMLElement) {
+  let captured: number | null = null;
+  host.setPointerCapture = (pointerId: number) => {
+    captured = pointerId;
+    host.dispatchEvent(pointer("gotpointercapture", 80, 40, pointerId));
+  };
+  host.releasePointerCapture = (pointerId: number) => {
+    if (captured !== pointerId) return;
+    captured = null;
+    host.dispatchEvent(pointer("lostpointercapture", 40, 40, pointerId));
+  };
+  host.hasPointerCapture = (pointerId: number) => captured === pointerId;
+}
+
 describe("tab host pointer ownership", () => {
   it("does not commit a claimed swipe after pointercancel", () => {
     const { surface, releases, stop } = mountSession();
@@ -100,10 +114,11 @@ describe("tab host pointer ownership", () => {
   });
 
   it("abandons a claimed swipe when pointer capture is lost", () => {
-    const { surface, releases, stop } = mountSession();
+    const { host, surface, releases, stop } = mountSession();
+    installCapture(host);
     surface.dispatchEvent(pointer("pointerdown", 200));
     surface.dispatchEvent(pointer("pointermove", 80));
-    surface.dispatchEvent(pointer("lostpointercapture", 80));
+    host.releasePointerCapture(1);
     expect(releases).toEqual([false]);
     expect(getTabSlide()).toBeNull();
     stop();
@@ -136,6 +151,101 @@ describe("tab host pointer ownership", () => {
     surface.dispatchEvent(pointer("pointerup", 40));
     expect(releases).toEqual([true]);
     expect(getTabSlide()?.phase).toBe("drag");
+    stop();
+  });
+
+  it("commits after pointerup even when capture release follows", () => {
+    const { host, surface, releases, stop } = mountSession();
+    installCapture(host);
+    surface.dispatchEvent(pointer("pointerdown", 200));
+    surface.dispatchEvent(pointer("pointermove", 40));
+    surface.dispatchEvent(pointer("pointerup", 40));
+    surface.dispatchEvent(pointer("lostpointercapture", 40));
+    expect(releases).toEqual([true]);
+    stop();
+  });
+
+  it("keeps a claimed swipe alive when capture moves from the pane to the host", () => {
+    const { host, surface, releases, stop } = mountSession();
+    installCapture(host);
+    let paneCaptured: number | null = 1;
+    surface.hasPointerCapture = (pointerId: number) => paneCaptured === pointerId;
+    surface.releasePointerCapture = (pointerId: number) => {
+      if (paneCaptured !== pointerId) return;
+      paneCaptured = null;
+      surface.dispatchEvent(pointer("lostpointercapture", 80, 40, pointerId));
+    };
+    const originalSet = host.setPointerCapture.bind(host);
+    host.setPointerCapture = (pointerId: number) => {
+      surface.releasePointerCapture(pointerId);
+      originalSet(pointerId);
+    };
+    surface.dispatchEvent(pointer("pointerdown", 200));
+    surface.dispatchEvent(pointer("pointermove", 80));
+    expect(getTabSlide()?.phase).toBe("drag");
+    surface.dispatchEvent(pointer("pointermove", 40));
+    surface.dispatchEvent(pointer("pointerup", 40));
+    expect(releases).toEqual([true]);
+    stop();
+  });
+
+  it("does not snap back when pane capture transfers to the host", () => {
+    const { host, surface, releases, stop } = mountSession();
+    installCapture(host);
+    let paneCaptured: number | null = 1;
+    surface.hasPointerCapture = (pointerId: number) => paneCaptured === pointerId;
+    surface.dispatchEvent(pointer("pointerdown", 200));
+    surface.dispatchEvent(pointer("pointermove", 80));
+    paneCaptured = null;
+    surface.dispatchEvent(pointer("lostpointercapture", 80));
+    expect(getTabSlide()?.phase).toBe("drag");
+    surface.dispatchEvent(pointer("pointermove", 40));
+    surface.dispatchEvent(pointer("pointerup", 40));
+    expect(releases).toEqual([true]);
+    stop();
+  });
+
+  it("cancels an unfinished swipe when the host loses capture before pointerup", () => {
+    const { host, surface, releases, stop } = mountSession();
+    installCapture(host);
+    surface.dispatchEvent(pointer("pointerdown", 200));
+    surface.dispatchEvent(pointer("pointermove", 40));
+    host.releasePointerCapture(1);
+    surface.dispatchEvent(pointer("pointerup", 40));
+    expect(releases).toEqual([false]);
+    expect(getTabSlide()).toBeNull();
+    stop();
+  });
+
+  it("does not emit a second outcome when pointerup is followed by capture loss", () => {
+    const { host, surface, releases, stop } = mountSession();
+    installCapture(host);
+    surface.dispatchEvent(pointer("pointerdown", 200));
+    surface.dispatchEvent(pointer("pointermove", 40));
+    surface.dispatchEvent(pointer("pointerup", 40));
+    host.dispatchEvent(pointer("lostpointercapture", 40));
+    surface.dispatchEvent(pointer("pointerup", 40));
+    expect(releases).toEqual([true]);
+    stop();
+  });
+
+  it("commits a fast flick that stays above the flick floor", () => {
+    const { surface, releases, stop } = mountSession();
+    surface.dispatchEvent(pointer("pointerdown", 200));
+    surface.dispatchEvent(pointer("pointermove", 160));
+    surface.dispatchEvent(pointer("pointerup", 160));
+    expect(releases).toEqual([true]);
+    stop();
+  });
+
+  it("snaps back when the finger reverses to the origin", () => {
+    const { surface, releases, stop } = mountSession();
+    surface.dispatchEvent(pointer("pointerdown", 200));
+    surface.dispatchEvent(pointer("pointermove", 40));
+    surface.dispatchEvent(pointer("pointermove", 200));
+    surface.dispatchEvent(pointer("pointerup", 200));
+    expect(releases).toEqual([false]);
+    expect(getTabSlide()).toBeNull();
     stop();
   });
 
