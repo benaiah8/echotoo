@@ -25,10 +25,10 @@ import {
   rememberProgressiveImageUrlReady,
 } from "../../lib/progressiveImageReadinessCache";
 import {
-  getAppliedIsolationMode,
   isolationModeReady,
   onIsolationModeReady,
 } from "../../lib/iosStabilityDiagnostics";
+import { useHomeMinimalPresentation } from "../../lib/homeMinimalPresentation";
 
 export type ProgressiveImageLayout = "fill" | "natural";
 
@@ -215,14 +215,14 @@ function ProgressiveRemoteImage({
 
   const [lowQualityLoaded, setLowQualityLoaded] = useState(lowReadyInitial);
   const [highQualityLoaded, setHighQualityLoaded] = useState(highReadyInitial);
-  const imageIsolated = getAppliedIsolationMode() === "image";
-  const loadPriority = imageIsolated ? false : priority;
-  const loadMargin = imageIsolated ? "0px" : rootMargin;
+  const homeMinimal = useHomeMinimalPresentation();
+  const suppressHomeMedia = homeMinimal.suppress;
   const [modeReady, setModeReady] = useState(isolationModeReady);
   const [shouldLoad, setShouldLoad] = useState(
     () =>
       isolationModeReady() &&
-      (!!loadPriority || lowReadyInitial || highReadyInitial),
+      !suppressHomeMedia &&
+      (!!priority || lowReadyInitial || highReadyInitial),
   );
   const imgRef = useRef<HTMLImageElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -237,19 +237,26 @@ function ProgressiveRemoteImage({
     const lowReady = highReady || isProgressiveImageUrlReady(lowQualityUrl);
     setHighQualityLoaded(highReady);
     setLowQualityLoaded(lowReady);
-    if (modeReady && (loadPriority || lowReady || highReady)) {
+    if (suppressHomeMedia) {
+      setShouldLoad(false);
+      setHighQualityLoaded(false);
+      setLowQualityLoaded(false);
+      return;
+    }
+    if (modeReady && (priority || lowReady || highReady)) {
       setShouldLoad(true);
     }
-  }, [optimizedUrl, lowQualityUrl, loadPriority, modeReady]);
+  }, [optimizedUrl, lowQualityUrl, priority, modeReady, suppressHomeMedia]);
 
   useEffect(() => onIsolationModeReady(() => setModeReady(true)), []);
 
   useEffect(() => {
-    if (modeReady && loadPriority && !shouldLoad) setShouldLoad(true);
-  }, [loadPriority, shouldLoad, modeReady]);
+    if (suppressHomeMedia) return;
+    if (modeReady && priority && !shouldLoad) setShouldLoad(true);
+  }, [priority, shouldLoad, modeReady, suppressHomeMedia]);
 
   useEffect(() => {
-    if (!modeReady || !containerRef.current || shouldLoad) return;
+    if (suppressHomeMedia || !modeReady || !containerRef.current || shouldLoad) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -260,17 +267,17 @@ function ProgressiveRemoteImage({
       },
       {
         root: null,
-        rootMargin: loadMargin,
+        rootMargin,
         threshold: 0.01,
       },
     );
 
     observer.observe(containerRef.current);
     return () => observer.disconnect();
-  }, [loadMargin, shouldLoad, modeReady]);
+  }, [rootMargin, shouldLoad, modeReady, suppressHomeMedia]);
 
   useEffect(() => {
-    if (!shouldLoad || lowQualityLoaded) return;
+    if (suppressHomeMedia || !shouldLoad || lowQualityLoaded) return;
     if (!lowQualityUrl) return;
 
     let cancelled = false;
@@ -295,10 +302,10 @@ function ProgressiveRemoteImage({
       img.onload = null;
       img.onerror = null;
     };
-  }, [shouldLoad, lowQualityUrl, lowQualityLoaded]);
+  }, [shouldLoad, lowQualityUrl, lowQualityLoaded, suppressHomeMedia]);
 
   useEffect(() => {
-    if (!lowQualityLoaded || highQualityLoaded) return;
+    if (suppressHomeMedia || !lowQualityLoaded || highQualityLoaded) return;
     if (!optimizedUrl) return;
 
     if (
@@ -339,6 +346,7 @@ function ProgressiveRemoteImage({
     lowQualityLoaded,
     optimizedUrl,
     highQualityLoaded,
+    suppressHomeMedia,
   ]);
 
   if (!publicUrl) {
@@ -379,6 +387,27 @@ function ProgressiveRemoteImage({
     setLowQualityLoaded(isProgressiveImageUrlReady(lowQualityUrl));
     onErrorRef.current?.();
   };
+
+  if (suppressHomeMedia) {
+    return (
+      <div
+        ref={containerRef}
+        className={`relative overflow-hidden bg-[var(--surface-2)] ${className}`}
+        data-progressive-layout={natural ? "natural" : "fill"}
+        data-home-minimal-media="true"
+        data-home-minimal-geometry={knownNaturalRatio != null ? "known-ratio" : "approx"}
+        style={
+          natural
+            ? knownNaturalRatio != null
+              ? { width: "100%", aspectRatio: `${knownNaturalRatio}` }
+              : { width: "100%", aspectRatio: "1 / 1" }
+            : fillMinHeight === false
+              ? { width: "100%", height: "100%" }
+              : { minHeight: fillMinHeight }
+        }
+      />
+    );
+  }
 
   if (natural) {
     const flowSrc = highQualityLoaded

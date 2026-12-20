@@ -597,12 +597,6 @@ html.native-ios [data-tab] :not([data-ios-frost])::after {
   touch-action: pan-y;
 }
 
-html.ios-render-isolation [data-tab] :not([data-ios-frost]) {
-  filter: none !important;
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
-}
-
 /* Basic utility classes */
 .app-container {
   max-width: 640px;

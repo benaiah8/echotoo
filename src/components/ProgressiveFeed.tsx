@@ -47,6 +47,7 @@ import {
 import { getSessionGeneration, sessionStillOwns } from "../lib/sessionOwnership";
 import {
   IOS_STABILITY_DIAGNOSTICS_ENABLED,
+  getAppliedIsolationMode,
   isolationModeReady,
   noteFeedStability,
   onIsolationModeReady,
@@ -1326,10 +1327,12 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
       if (initialResourceNotedRef.current) return;
       initialResourceNotedRef.current = true;
       const root =
-        containerRef.current ??
-        (typeof document !== "undefined"
-          ? document.querySelector(`[data-tab="${tabId === "home" ? "home" : tabId}"]`)
-          : null);
+        tabId === "home" && typeof document !== "undefined"
+          ? document.querySelector('[data-tab="home"]')
+          : (containerRef.current ??
+            (typeof document !== "undefined"
+              ? document.querySelector(`[data-tab="${tabId}"]`)
+              : null));
       const media = sampleMountedMedia(root);
       noteFeedStability({
         feed: tabId,
@@ -1344,9 +1347,71 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
         nativeIos: media.nativeIos,
         maxNaturalWidth: media.maxNaturalWidth,
         maxNaturalHeight: media.maxNaturalHeight,
+        loaded: media.loaded,
+        railImages: media.railImages,
+        decodedPixels: media.decodedPixels,
+        decodedBytesEstimate: media.decodedPixels * 4,
+        appliedMode: getAppliedIsolationMode(),
+        geometryApprox: media.geometryApprox,
       });
     });
     return () => cancelAnimationFrame(frame);
+  }, [items.length, tabId, isolationReady]);
+
+  const decodedResourceNotedRef = useRef(false);
+  useEffect(() => {
+    if (
+      !IOS_STABILITY_DIAGNOSTICS_ENABLED ||
+      tabId !== "home" ||
+      !isolationReady ||
+      items.length === 0 ||
+      decodedResourceNotedRef.current
+    ) {
+      return;
+    }
+    let attempts = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const capture = () => {
+      if (decodedResourceNotedRef.current) return;
+      const root =
+        typeof document !== "undefined"
+          ? document.querySelector('[data-tab="home"]')
+          : containerRef.current;
+      const media = sampleMountedMedia(root);
+      attempts += 1;
+      if (
+        media.loaded === 0 &&
+        getAppliedIsolationMode() !== "minimal" &&
+        attempts < 8
+      ) {
+        timer = setTimeout(capture, 250);
+        return;
+      }
+      decodedResourceNotedRef.current = true;
+      noteFeedStability({
+        feed: tabId,
+        mounted: items.length,
+        settled: true,
+        source: "decoded_ready",
+        images: media.images,
+        loaded: media.loaded,
+        videos: media.videos,
+        players: media.players,
+        railImages: media.railImages,
+        eager: media.eager,
+        deferred: media.deferred,
+        maxNaturalWidth: media.maxNaturalWidth,
+        maxNaturalHeight: media.maxNaturalHeight,
+        decodedPixels: media.decodedPixels,
+        decodedBytesEstimate: media.decodedPixels * 4,
+        appliedMode: getAppliedIsolationMode(),
+        geometryApprox: media.geometryApprox,
+      });
+    };
+    timer = setTimeout(capture, 250);
+    return () => {
+      if (timer != null) clearTimeout(timer);
+    };
   }, [items.length, tabId, isolationReady]);
 
   useEffect(() => {

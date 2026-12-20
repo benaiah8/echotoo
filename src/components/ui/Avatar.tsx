@@ -23,6 +23,7 @@ import {
 } from "../../lib/avatarImageLoadIdentity";
 import { isGoogleOAuthProviderPhotoUrl } from "../../lib/people/discoverProfilePhotoSelection";
 import { shouldPersistAvatarUrlToUserCache } from "../../lib/viewerAvatarPresentation";
+import { useHomeMinimalPresentation } from "../../lib/homeMinimalPresentation";
 
 const trimToken = trimAvatarFaceToken;
 const imgSrcMatchesExpected = avatarImgSrcMatchesExpected;
@@ -71,6 +72,7 @@ export default function Avatar({
   echoPreset?: string | null;
   persistUrlToCache?: boolean;
 }) {
+  const homeMinimal = useHomeMinimalPresentation();
   const letter =
     variant === "anon" && anonymousAvatar
       ? anonymousAvatar.trim()
@@ -136,6 +138,7 @@ export default function Avatar({
   }, [variant, userId, url, echoPreset, failEpoch]);
 
   useEffect(() => {
+    if (homeMinimal.suppress) return;
     if (!userId || variant === "anon") return;
     if (
       !shouldPersistAvatarUrlToUserCache({
@@ -158,7 +161,7 @@ export default function Avatar({
     }
     setCachedAvatar(userId, next);
     preloadAvatar(next);
-  }, [userId, variant, url, persistUrlToCache]);
+  }, [userId, variant, url, persistUrlToCache, homeMinimal.suppress]);
 
   const resolvedAvatarSrc = avatarDisplayUrl(displayUrl);
 
@@ -255,7 +258,14 @@ export default function Avatar({
                   : undefined,
               })}
         >
-          {resolvedAvatarSrc ? (
+          {homeMinimal.suppress ? (
+            <span
+              className="flex h-full w-full items-center justify-center bg-[var(--surface-2)] text-[10px] text-[var(--text)]/70"
+              data-home-minimal-avatar="true"
+            >
+              {letter}
+            </span>
+          ) : resolvedAvatarSrc ? (
             <img
               src={resolvedAvatarSrc}
               alt=""

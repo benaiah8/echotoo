@@ -28,7 +28,13 @@ import { supabase } from "../lib/supabaseClient";
 import { getViewerId } from "../api/services/follows";
 import { getSessionSnapshot } from "../lib/sessionOwnership";
 import { readBoundViewerProfileId } from "../lib/viewerIdentity";
-import { noteStability } from "../lib/iosStabilityDiagnostics";
+import {
+  noteHomeReturnResources,
+  noteHomeScrollSample,
+  noteStability,
+  readLastFeedSummary,
+} from "../lib/iosStabilityDiagnostics";
+import { HomeMinimalPresentationProvider } from "../lib/homeMinimalPresentation";
 import { Paths } from "../router/Paths";
 import {
   useTabActive,
@@ -535,6 +541,18 @@ function HomePage() {
     }
   });
   const viewerProfileIdRef = useRef<string | null>(null);
+  const homeReturnSeenRef = useRef(false);
+  useEffect(() => {
+    if (!isHomeVisible) return;
+    if (!homeReturnSeenRef.current) {
+      homeReturnSeenRef.current = true;
+      return;
+    }
+    const pane = retainedPaneElement("home");
+    const mounted = Number(readLastFeedSummary().split(":")[1] || 0);
+    noteHomeReturnResources(pane, Number.isFinite(mounted) ? mounted : 0);
+  }, [isHomeVisible]);
+
   useEffect(() => {
     if (!isHomeVisible) return;
     let cancelled = false;
@@ -1780,6 +1798,7 @@ function HomePage() {
         return;
       }
       latestScrollRef.current = retainedPaneScrollTop("home");
+      noteHomeScrollSample(latestScrollRef.current);
     };
     const pane = retainedPaneElement("home");
     const target: HTMLElement | Window = pane ?? window;
@@ -2598,6 +2617,7 @@ function HomePage() {
         >
           {showHomeDiscoveryRails ? (
           <div className="w-full max-w-[640px] mx-auto px-0">
+            <HomeMinimalPresentationProvider>
             <HomeHangoutSection
               key={`rail-top-${viewerProfileId ?? "guest"}-e${homeRefreshEpoch}${discoveryScope}`}
               items={[]}
@@ -2612,6 +2632,7 @@ function HomePage() {
               getCachedItems={topRailGetCachedItems}
               setCachedItems={topRailSetCachedItems}
             />
+            </HomeMinimalPresentationProvider>
           </div>
           ) : null}
 

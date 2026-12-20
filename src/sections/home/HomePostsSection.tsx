@@ -46,6 +46,7 @@ import {
   useReleasePublishedListVideoOnHostHide,
 } from "../../lib/publishedMedia";
 import { HomeFeedHostVisibleProvider } from "../../lib/homeFeedHostVisible";
+import { HomeMinimalPresentationProvider } from "../../lib/homeMinimalPresentation";
 // createOffsetAwareLoader removed - no longer needed with server-side filtering
 
 /** TEMP â€” paste target post UUID; remove after RSVP feed diagnosis */
@@ -608,6 +609,7 @@ export default function HomePostsSection({
   // [OPTIMIZATION: Phase 2 - Progressive] Use ProgressiveFeed if enabled
   if (useProgressiveFeed && loadItems) {
     return (
+      <HomeMinimalPresentationProvider>
       <div
         ref={containerRef}
         className="flex flex-col w-full px-1.5 gap-4 mt-3"
@@ -738,6 +740,7 @@ export default function HomePostsSection({
           </>
         )}
       </div>
+      </HomeMinimalPresentationProvider>
     );
   }
 
@@ -758,6 +761,7 @@ export default function HomePostsSection({
   }
 
   return (
+    <HomeMinimalPresentationProvider>
     <div ref={containerRef} className="flex flex-col w-full px-1.5 gap-4 mt-3">
       {/* Show skeleton only when no posts are available yet */}
       {loading &&
@@ -878,5 +882,6 @@ export default function HomePostsSection({
         </>
       )}
     </div>
+    </HomeMinimalPresentationProvider>
   );
 }

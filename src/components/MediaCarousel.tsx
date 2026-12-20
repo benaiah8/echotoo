@@ -22,6 +22,7 @@ import {
   type PublishedMultiMediaFramePolicy,
 } from "../lib/publishedMedia";
 import ProgressiveImage from "./ui/ProgressiveImage";
+import { useHomeMinimalPresentation } from "../lib/homeMinimalPresentation";
 import MediaGalleryLightbox from "./MediaGalleryLightbox";
 
 type Props = {
@@ -93,6 +94,7 @@ export default function MediaCarousel({
   framePolicy = "default",
   expectedMediaCount,
 }: Props) {
+  const homeMinimal = useHomeMinimalPresentation();
   const swiperRef = useRef<SwiperType | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [index, setIndex] = useState(0);
@@ -433,6 +435,13 @@ export default function MediaCarousel({
                           cursor: enableLightbox ? "zoom-in" : "default",
                         }}
                       >
+                        {homeMinimal.suppress ? (
+                          <div
+                            className={`${imgClass} bg-[var(--surface-2)]`}
+                            data-home-minimal-media="true"
+                            data-home-minimal-geometry="approx"
+                          />
+                        ) : (
                         <img
                           src={src}
                           alt=""
@@ -442,6 +451,7 @@ export default function MediaCarousel({
                           decoding="async"
                           onError={() => handleImageError(originalIndex)}
                         />
+                        )}
                       </div>
                     </div>
                   </SwiperSlide>

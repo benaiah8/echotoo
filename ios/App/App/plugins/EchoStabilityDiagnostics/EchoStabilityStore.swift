@@ -55,6 +55,8 @@ final class EchoStabilityStore {
             terminationCount += 1
             appendLocked(kind: "webcontent_terminated", detail: [
                 "terminationCount": terminationCount,
+                "appliedMode": appliedMode,
+                "selectedMode": selectedMode,
                 "nativeAppPhysFootprintBytes": nativeFootprintBytes(),
                 "nativeAvailableMemoryBytes": nativeAvailableMemoryBytes(),
             ])
@@ -153,7 +155,7 @@ final class EchoStabilityStore {
 
     private func allowedMode(_ mode: String) -> String {
         switch mode {
-        case "video", "image", "render":
+        case "minimal":
             return mode
         default:
             return "normal"
@@ -219,8 +221,8 @@ final class EchoStabilityStore {
         memoryWarningCount = payload["memoryWarningCount"] as? Int ?? 0
         lastTab = payload["lastTab"] as? String ?? ""
         lastFeed = payload["lastFeed"] as? String ?? ""
-        selectedMode = payload["selectedMode"] as? String ?? "normal"
-        appliedMode = payload["appliedMode"] as? String ?? "normal"
+        selectedMode = allowedMode(payload["selectedMode"] as? String ?? "normal")
+        appliedMode = allowedMode(payload["appliedMode"] as? String ?? "normal")
         modeActivatedAt = payload["modeActivatedAt"] as? Int ?? 0
         droppedEvents = payload["droppedEvents"] as? Int ?? 0
         launchId = payload["launchId"] as? String ?? ""
@@ -243,14 +245,14 @@ final class EchoStabilityStore {
             }
             if let text = value as? String {
                 out[safeKey] = String(text.prefix(160))
-            } else if let flag = value as? Bool {
-                out[safeKey] = flag
-            } else if let number = value as? Int {
-                out[safeKey] = number
-            } else if let number = value as? Double {
-                out[safeKey] = number
             } else if let number = value as? NSNumber {
-                out[safeKey] = number
+                if CFGetTypeID(number) == CFBooleanGetTypeID() {
+                    out[safeKey] = number.boolValue
+                } else if CFNumberIsFloatType(number) {
+                    out[safeKey] = number.doubleValue
+                } else {
+                    out[safeKey] = number.intValue
+                }
             }
         }
         return out

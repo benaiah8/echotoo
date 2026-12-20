@@ -65,7 +65,7 @@ export default function IosStabilityDiagnosticsPage() {
         {snapshot?.appliedMode || "normal"}.
       </p>
       <div className="flex flex-wrap gap-2">
-        {(["normal", "video", "image", "render"] as IsolationMode[]).map((mode) => (
+        {(["normal", "minimal"] as IsolationMode[]).map((mode) => (
           <button
             key={mode}
             type="button"
@@ -77,7 +77,7 @@ export default function IosStabilityDiagnosticsPage() {
               );
             }}
           >
-            {mode === "normal" ? "Reset to Normal" : mode}
+            {mode === "normal" ? "Reset to Normal" : "Minimal"}
           </button>
         ))}
       </div>

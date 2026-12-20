@@ -1,4 +1,5 @@
 import { contentGeographicFromRow } from "../../lib/contentGeographic";
+import { getAppliedIsolationMode } from "../../lib/iosStabilityDiagnostics";
 import { authoritativeUpdatedAt } from "../../lib/contentFreshness";
 import { supabase } from "../../lib/supabaseClient";
 import { sortFeedItems, type FeedItemWithDates } from "../../lib/feedSorting";
@@ -1362,6 +1363,8 @@ export async function getPublicFeedOptimizedWithCount(
               try {
                 import("../../lib/avatarCache")
                   .then(({ setCachedAvatar, preloadAvatar }) => {
+                    const suppressHomeMedia =
+                      getAppliedIsolationMode() === "minimal";
                     dataToPreload.forEach((item) => {
                       if (
                         item.author &&
@@ -1370,13 +1373,17 @@ export async function getPublicFeedOptimizedWithCount(
                         !item.is_anonymous
                       ) {
                         setCachedAvatar(item.author.id, item.author.avatar_url);
-                        preloadAvatar(item.author.avatar_url);
+                        if (!suppressHomeMedia) {
+                          preloadAvatar(item.author.avatar_url);
+                        }
                       }
                       if (item.rsvp_data?.users) {
                         item.rsvp_data.users.forEach((user) => {
                           if (user.id && user.avatar_url) {
                             setCachedAvatar(user.id, user.avatar_url);
-                            preloadAvatar(user.avatar_url);
+                            if (!suppressHomeMedia) {
+                              preloadAvatar(user.avatar_url);
+                            }
                           }
                         });
                       }

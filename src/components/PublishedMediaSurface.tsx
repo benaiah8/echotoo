@@ -53,11 +53,7 @@ import { logPublishedVideoState } from "../lib/publishedMedia/publishedVideoStat
 import ProgressiveImage from "./ui/ProgressiveImage";
 import PublishedMediaCarousel from "./detail/PublishedMediaCarousel";
 import PublishedVideoPlayer from "./detail/PublishedVideoPlayer";
-import {
-  getAppliedIsolationMode,
-  isolationModeReady,
-  onIsolationModeReady,
-} from "../lib/iosStabilityDiagnostics";
+import { useHomeMinimalPresentation } from "../lib/homeMinimalPresentation";
 
 export type PublishedMediaSurfaceMode = "detail" | "feed" | "profile";
 
@@ -252,8 +248,7 @@ function PublishedMediaListSurface({
   const [dwellOk, setDwellOk] = useState(false);
   const [ownsPlayback, setOwnsPlayback] = useState(false);
   const [ownsWarm, setOwnsWarm] = useState(false);
-  const [isolationEpoch, setIsolationEpoch] = useState(0);
-  useEffect(() => onIsolationModeReady(() => setIsolationEpoch((value) => value + 1)), []);
+  const homeMinimal = useHomeMinimalPresentation();
   const [visibilityEpoch, setVisibilityEpoch] = useState(() =>
     getPublishedListVisibilityEpoch(),
   );
@@ -565,9 +560,7 @@ function PublishedMediaListSurface({
   ]);
 
   useEffect(() => {
-    if (getAppliedIsolationMode() === "video" || !isolationModeReady()) {
-      return;
-    }
+    if (homeMinimal.suppress) return;
     if (!shouldOwnActive || !activeItem || activeItem.kind !== "video") {
       if (ownsPlaybackRef.current) {
         const reason = belowActiveExit
@@ -636,13 +629,11 @@ function PublishedMediaListSurface({
     activeVideoStatus,
     activeVideoId,
     listVideoHostId,
-    isolationEpoch,
+    homeMinimal.suppress,
   ]);
 
   useEffect(() => {
-    if (getAppliedIsolationMode() === "video" || !isolationModeReady()) {
-      return;
-    }
+    if (homeMinimal.suppress) return;
     if (
       !warmEligible ||
       !activeItem ||
@@ -683,7 +674,7 @@ function PublishedMediaListSurface({
     activeVideoStatus,
     activeVideoId,
     listVideoHostId,
-    isolationEpoch,
+    homeMinimal.suppress,
   ]);
 
   useEffect(() => {
@@ -978,21 +969,12 @@ function PublishedMediaListSurface({
                     className="h-full w-full max-h-full bg-black"
                     onClick={(e) => e.stopPropagation()}
                   >
-                    {getAppliedIsolationMode() === "video" ||
-                    !isolationModeReady() ? (
-                      item.posterUrl ? (
-                        <ProgressiveImage
-                          src={item.posterUrl}
-                          alt=""
-                          layout="fill"
-                          fit="cover"
-                          fillMinHeight={false}
-                          className="pointer-events-none h-full w-full"
-                          priority
-                        />
-                      ) : (
-                        <div className="h-full w-full bg-black" />
-                      )
+                    {homeMinimal.suppress ? (
+                      <div
+                        className="h-full w-full bg-black"
+                        data-home-minimal-video="true"
+                        data-home-minimal-geometry="approx"
+                      />
                     ) : (
                     <PublishedVideoPlayer
                       item={item}

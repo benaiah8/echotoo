@@ -24,14 +24,17 @@ let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let queue: StabilityEvent[] = [];
 let lastFeedSummary = "";
 let isolationReady = !IOS_STABILITY_DIAGNOSTICS_ENABLED;
-let appliedIsolationMode: "normal" | "video" | "image" | "render" = "normal";
+let appliedIsolationMode: "normal" | "minimal" = "normal";
 const isolationWaiters: Array<() => void> = [];
+let lastMountedPopulation = 0;
+let lastContinuation = false;
+let lastPrune = false;
+let lastScrollSummary: Record<string, string | number | boolean> | null = null;
 
-export type IsolationMode = "normal" | "video" | "image" | "render";
+export type IsolationMode = "normal" | "minimal";
 
 function safeIsolationMode(mode: string | undefined): IsolationMode {
-  if (mode === "video" || mode === "image" || mode === "render") return mode;
-  return "normal";
+  return mode === "minimal" ? "minimal" : "normal";
 }
 
 export function getAppliedIsolationMode(): IsolationMode {
@@ -57,9 +60,6 @@ export function onIsolationModeReady(listener: () => void): () => void {
 function markIsolationReady(mode: IsolationMode): void {
   appliedIsolationMode = mode;
   isolationReady = true;
-  if (typeof document !== "undefined") {
-    document.documentElement.classList.toggle("ios-render-isolation", mode === "render");
-  }
   const waiters = isolationWaiters.splice(0);
   for (const waiter of waiters) waiter();
 }
@@ -98,7 +98,7 @@ function sanitizeDetail(
 ): Record<string, string | number | boolean> | undefined {
   if (!detail) return undefined;
   const out: Record<string, string | number | boolean> = {};
-  for (const [key, value] of Object.entries(detail).slice(0, 20)) {
+  for (const [key, value] of Object.entries(detail).slice(0, 24)) {
     if (SENSITIVE_KEY.test(key)) continue;
     if (typeof value === "string") out[key] = sanitizeCrashText(value).slice(0, 160);
     else if (typeof value === "number" && Number.isFinite(value)) out[key] = value;
@@ -156,6 +156,10 @@ export function sampleMountedMedia(root: Element | null): {
   nativeIos: boolean;
   maxNaturalWidth: number;
   maxNaturalHeight: number;
+  loaded: number;
+  railImages: number;
+  decodedPixels: number;
+  geometryApprox: number;
 } {
   const empty = {
     images: 0,
@@ -166,16 +170,26 @@ export function sampleMountedMedia(root: Element | null): {
     nativeIos: false,
     maxNaturalWidth: 0,
     maxNaturalHeight: 0,
+    loaded: 0,
+    railImages: 0,
+    decodedPixels: 0,
+    geometryApprox: 0,
   };
   if (!enabled() || !root) return empty;
   const images = root.querySelectorAll("img");
   let eager = 0;
   let deferred = 0;
+  let loaded = 0;
   let maxNaturalWidth = 0;
   let maxNaturalHeight = 0;
+  let decodedPixels = 0;
   images.forEach((image) => {
     if (image.getAttribute("loading") === "lazy") deferred += 1;
     else eager += 1;
+    if (image.naturalWidth > 0 && image.naturalHeight > 0) {
+      loaded += 1;
+      decodedPixels += image.naturalWidth * image.naturalHeight;
+    }
     if (image.naturalWidth > maxNaturalWidth) maxNaturalWidth = image.naturalWidth;
     if (image.naturalHeight > maxNaturalHeight) maxNaturalHeight = image.naturalHeight;
   });
@@ -191,6 +205,11 @@ export function sampleMountedMedia(root: Element | null): {
       document.documentElement.classList.contains("native-ios"),
     maxNaturalWidth,
     maxNaturalHeight,
+    loaded,
+    railImages: root.querySelectorAll("[data-hangout-rail-card-shell] img").length,
+    decodedPixels,
+    geometryApprox: root.querySelectorAll('[data-home-minimal-geometry="approx"]')
+      .length,
   };
 }
 
@@ -217,8 +236,17 @@ export function noteFeedStability(detail: {
   source?: string;
   maxNaturalWidth?: number;
   maxNaturalHeight?: number;
+  loaded?: number;
+  railImages?: number;
+  decodedPixels?: number;
+  decodedBytesEstimate?: number;
+  appliedMode?: string;
+  geometryApprox?: number;
 }): void {
   lastFeedSummary = `${detail.feed}:${detail.mounted ?? 0}`;
+  if (typeof detail.mounted === "number") lastMountedPopulation = detail.mounted;
+  if (detail.continuation) lastContinuation = true;
+  if (detail.prune === true) lastPrune = true;
   noteStability(
     "feed_state",
     detail,
@@ -230,6 +258,126 @@ export function noteFeedStability(detail: {
 
 export function readLastFeedSummary(): string {
   return lastFeedSummary;
+}
+
+type ScrollSession = {
+  feed: string;
+  pane: string;
+  startedAt: number;
+  lastAt: number;
+  lastTop: number;
+  lastPersistAt: number;
+  direction: "up" | "down" | "none";
+  peakVelocity: number;
+  distance: number;
+  directionChanges: number;
+};
+
+let scrollSession: ScrollSession | null = null;
+let scrollIdleTimer: ReturnType<typeof setTimeout> | null = null;
+const SCROLL_SAMPLE_MIN_MS = 48;
+const SCROLL_PERSIST_MS = 800;
+const SCROLL_IDLE_MS = 180;
+
+function persistScrollSession(reason: string, critical: boolean): void {
+  if (!scrollSession) return;
+  const durationMs = Math.max(0, Math.round(scrollSession.lastAt - scrollSession.startedAt));
+  const detail = {
+    feed: scrollSession.feed,
+    pane: scrollSession.pane,
+    direction: scrollSession.direction,
+    peakVelocity: Math.round(scrollSession.peakVelocity),
+    distance: Math.round(scrollSession.distance),
+    directionChanges: scrollSession.directionChanges,
+    durationMs,
+    mounted: lastMountedPopulation,
+    continuation: lastContinuation,
+    prune: lastPrune,
+    selectedMode: appliedIsolationMode,
+    appliedMode: appliedIsolationMode,
+    reason,
+    velocityEstimate: true,
+  };
+  lastScrollSummary = detail;
+  noteStability("scroll_session", detail, critical);
+}
+
+export function noteHomeScrollSample(scrollTop: number): void {
+  if (!enabled()) return;
+  const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+  if (!scrollSession) {
+    scrollSession = {
+      feed: "home",
+      pane: "home",
+      startedAt: now,
+      lastAt: now,
+      lastTop: scrollTop,
+      lastPersistAt: now,
+      direction: "none",
+      peakVelocity: 0,
+      distance: 0,
+      directionChanges: 0,
+    };
+  } else {
+    const dt = now - scrollSession.lastAt;
+    if (dt >= SCROLL_SAMPLE_MIN_MS) {
+      const delta = scrollTop - scrollSession.lastTop;
+      const direction = delta > 1 ? "down" : delta < -1 ? "up" : scrollSession.direction;
+      if (
+        scrollSession.direction !== "none" &&
+        direction !== "none" &&
+        direction !== scrollSession.direction
+      ) {
+        scrollSession.directionChanges += 1;
+      }
+      const velocity = dt > 0 ? Math.abs(delta) / (dt / 1000) : 0;
+      if (velocity > scrollSession.peakVelocity) scrollSession.peakVelocity = velocity;
+      scrollSession.distance += Math.abs(delta);
+      scrollSession.direction = direction;
+      scrollSession.lastTop = scrollTop;
+      scrollSession.lastAt = now;
+    }
+  }
+  if (now - scrollSession.lastPersistAt >= SCROLL_PERSIST_MS) {
+    scrollSession.lastPersistAt = now;
+    persistScrollSession("interval", true);
+  }
+  if (scrollIdleTimer != null) clearTimeout(scrollIdleTimer);
+  scrollIdleTimer = setTimeout(() => {
+    scrollIdleTimer = null;
+    persistScrollSession("idle", true);
+    scrollSession = null;
+    lastContinuation = false;
+    lastPrune = false;
+  }, SCROLL_IDLE_MS);
+}
+
+export function noteHomeReturnResources(root: Element | null, mounted: number): void {
+  if (!enabled()) return;
+  const media = sampleMountedMedia(root);
+  noteFeedStability({
+    feed: "home",
+    mounted,
+    settled: true,
+    source: "home_return",
+    images: media.images,
+    loaded: media.loaded,
+    videos: media.videos,
+    players: media.players,
+    railImages: media.railImages,
+    eager: media.eager,
+    deferred: media.deferred,
+    maxNaturalWidth: media.maxNaturalWidth,
+    maxNaturalHeight: media.maxNaturalHeight,
+    decodedPixels: media.decodedPixels,
+    decodedBytesEstimate: media.decodedPixels * 4,
+    appliedMode: appliedIsolationMode,
+    geometryApprox: media.geometryApprox,
+  });
+}
+
+export function readLastScrollSummary(): Record<string, string | number | boolean> | null {
+  return lastScrollSummary;
 }
 
 export function startIosStabilityDiagnostics(): void {
@@ -344,6 +492,12 @@ export function formatStabilityReport(input: {
     `droppedEvents: ${input.snapshot.droppedEvents ?? 0}`,
     `lastForeground: ${lastEventSummary(input.snapshot.events, "app_foreground")}`,
     `initialMedia: ${lastEventSummary(input.snapshot.events, "feed_state", "initial_commit")}`,
+    `decodedMedia: ${lastEventSummary(input.snapshot.events, "feed_state", "decoded_ready")}`,
+    `homeReturnMedia: ${lastEventSummary(input.snapshot.events, "feed_state", "home_return")}`,
+    `lastScroll: ${lastEventSummary(input.snapshot.events, "scroll_session")}`,
+    "note: sampled scroll velocity is an estimate from scrollTop and time, not native compositor velocity.",
+    "note: DOM image counts and decoded-pixel estimates are not WebContent process memory.",
+    "note: Minimal mode approximates card geometry from existing layout metadata and does not load images to measure them.",
     `activeTabGesture: ${getTabSlide()?.phase ?? "none"}`,
     "note: dx is finger displacement. Negative means the finger moved left.",
     "note: People to Home is a back swipe, so a completing gesture has positive dx.",
@@ -375,6 +529,15 @@ export function __resetIosStabilityDiagnosticsForTests(): void {
   isolationReady = !IOS_STABILITY_DIAGNOSTICS_ENABLED;
   appliedIsolationMode = "normal";
   isolationWaiters.length = 0;
+  lastMountedPopulation = 0;
+  lastContinuation = false;
+  lastPrune = false;
+  lastScrollSummary = null;
+  scrollSession = null;
+  if (scrollIdleTimer != null) {
+    clearTimeout(scrollIdleTimer);
+    scrollIdleTimer = null;
+  }
   if (flushTimer != null) {
     clearTimeout(flushTimer);
     flushTimer = null;

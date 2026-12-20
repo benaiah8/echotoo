@@ -1,5 +1,6 @@
 import React, { useEffect } from "react";
 import { getBestImageUrl } from "../lib/imageOptimization";
+import { useHomeMinimalPresentation } from "../lib/homeMinimalPresentation";
 
 type Props = {
   coverUrl: string;
@@ -20,10 +21,22 @@ export default function RailCardImageBackdrop({
   className,
 }: Props) {
   const src = getBestImageUrl(coverUrl, compact ? 160 : 240);
+  const homeMinimal = useHomeMinimalPresentation();
 
   useEffect(() => {
+    if (homeMinimal.suppress) return;
     if (!src) onImageError?.();
-  }, [src, onImageError]);
+  }, [src, onImageError, homeMinimal.suppress]);
+
+  if (homeMinimal.suppress) {
+    return (
+      <div
+        aria-hidden
+        className={`pointer-events-none absolute inset-0 z-0 rounded-[inherit] bg-[var(--surface-2)] ${className ?? ""}`.trim()}
+        data-home-minimal-rail="true"
+      />
+    );
+  }
 
   if (!src) return null;
 

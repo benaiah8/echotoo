@@ -18,6 +18,7 @@ import InviteDrawer from "./ui/InviteDrawer";
 import ConfirmDialog from "./ui/ConfirmDialog";
 import SocialActionCluster from "./social/SocialActionCluster";
 import { SocialShelfSurfaceProvider } from "../lib/social/socialShelfSurfaceContext";
+import { useHomeMinimalPresentation } from "../lib/homeMinimalPresentation";
 import { socialUiCopy } from "../lib/social/socialUiCopy";
 import { getOwlLogoPath } from "../lib/assets";
 import type { GroupUpSourceScheduleContext } from "../lib/groupUpActiveOverlayStore";
@@ -137,6 +138,7 @@ export default function Hangout({
   isFiltered = false, // [ENHANCEMENT: Visual Distinction] Visual styling for filtered items
   post, // Full FeedItem for initialPost when opening modal
 }: Props) {
+  const homeMinimal = useHomeMinimalPresentation();
   const navigate = useNavigate();
   const location = useLocation();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -511,7 +513,7 @@ export default function Hangout({
         } ${isDraft ? "opacity-60" : ""}`}
         style={{
           height: HOME_EVENT_RAIL_CARD_BORDER_BOX_PX,
-          transform: "translateZ(0)",
+          transform: homeMinimal.suppress ? undefined : "translateZ(0)",
         }}
         data-hangout-rail-card-shell
       >
@@ -685,7 +687,9 @@ export default function Hangout({
         <div
           className="relative z-10 flex flex-col"
           data-hangout-rail-card-body
-          style={{ transform: "translateZ(0)" }}
+          style={
+            homeMinimal.suppress ? undefined : { transform: "translateZ(0)" }
+          }
         >
           {/* Date / priority strip — fixed row height for pill vs plain posted-age */}
           <div className={RAIL_LABEL_ROW_CLASS}>

@@ -30,6 +30,7 @@ import toast from "react-hot-toast";
 import { imgUrlPublic } from "../lib/img";
 import { prefetchProfile } from "../lib/prefetch";
 import { preloadImages } from "../lib/imageOptimization";
+import { useHomeMinimalPresentation } from "../lib/homeMinimalPresentation";
 import { buildCarouselImages } from "../lib/carouselImages";
 import { extractV4KeyInfoValues } from "../lib/createFlowV4KeyInfo";
 import { getPublishedCarrierSlot0Location } from "../lib/createFlowMeaningfulActivity";
@@ -297,6 +298,7 @@ function Post({
   listVideoHostId = null,
 }: PostProps) {
   const navigate = useNavigate();
+  const homeMinimal = useHomeMinimalPresentation();
 
   if (
     DEBUG_RSVP_POST_ID &&
@@ -811,7 +813,7 @@ function Post({
         setImagesLoading(true);
         setImagesWithReason(result.images, "STEP1 post.activities");
         setShowImageSkeleton(false);
-        preloadImages(result.images).catch(() => {});
+        if (!homeMinimal.suppress) preloadImages(result.images).catch(() => {});
       } else {
         setImagesWithReason([], "NO_IMAGES");
         setShowImageSkeleton(false);
@@ -825,7 +827,7 @@ function Post({
       setShowImageSkeleton(true);
       setImagesLoading(true);
     }
-  }, [post?.activities, hasImages]); // Only run when activities or hasImages change
+  }, [post?.activities, hasImages, homeMinimal.suppress]); // Only run when activities or hasImages change
 
   // When ProgressiveFeed's batch completes after this card already read an empty/partial cache,
   // upgrade carousel images without a second IntersectionObserver pass.
@@ -838,9 +840,9 @@ function Post({
       const curLen = imagesRef.current?.length ?? 0;
       if (result.images.length <= curLen) return;
       setImagesWithReason(result.images, "CACHE activities batch (late)");
-      preloadImages(result.images).catch(() => {});
+      if (!homeMinimal.suppress) preloadImages(result.images).catch(() => {});
     });
-  }, [postId]);
+  }, [postId, homeMinimal.suppress]);
 
   // Step 3: Fallback - Query activities only if not in post prop (backward compatibility)
   // This handles: old cached data, legacy code paths, or posts loaded without PostgreSQL function
@@ -894,7 +896,7 @@ function Post({
                       "CACHE activities batch",
                     );
                     setShowImageSkeleton(false);
-                    preloadImages(result.images).catch(() => {});
+                    if (!homeMinimal.suppress) preloadImages(result.images).catch(() => {});
                   } else {
                     setImagesWithReason([], "NO_IMAGES");
                     setShowImageSkeleton(false);
@@ -925,7 +927,7 @@ function Post({
                           "CACHE activities batch",
                         );
                         setShowImageSkeleton(false);
-                        preloadImages(result.images).catch(() => {});
+                        if (!homeMinimal.suppress) preloadImages(result.images).catch(() => {});
                       } else {
                         setImagesWithReason([], "NO_IMAGES");
                         setShowImageSkeleton(false);
@@ -948,7 +950,7 @@ function Post({
                     400,
                   );
                   setImagesWithReason(result.images, "FEED first_image_url");
-                  preloadImages(result.images).catch(() => {});
+                  if (!homeMinimal.suppress) preloadImages(result.images).catch(() => {});
                 } else {
                   setImagesWithReason([], "NO_IMAGES");
                 }
@@ -1007,7 +1009,7 @@ function Post({
                 if (!showImageSkeleton) setImagesLoading(true);
                 setImagesWithReason(result.images, "FALLBACK activities query");
                 setShowImageSkeleton(false);
-                preloadImages(result.images).catch(() => {});
+                if (!homeMinimal.suppress) preloadImages(result.images).catch(() => {});
               } else {
                 setImagesWithReason([], "NO_IMAGES");
                 setShowImageSkeleton(false);
@@ -1025,7 +1027,7 @@ function Post({
     );
     obs.observe(node);
     return () => obs.disconnect();
-  }, [post?.activities, postId, tried, showImageSkeleton, hasImages]); // Added hasImages to dependencies since we use it in the effect
+  }, [post?.activities, postId, tried, showImageSkeleton, hasImages, homeMinimal.suppress]); // Added hasImages to dependencies since we use it in the effect
 
   const isDraftPost = status === "draft" || isDraft;
   /** Synthetic id from profile Created tab — compose draft lives in localStorage only, not the server. */

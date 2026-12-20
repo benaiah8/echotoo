@@ -10,10 +10,8 @@ const MAX_EVENTS = 120;
 
 type Stored = StabilitySnapshot & { seq: number };
 
-const MODES = new Set(["normal", "video", "image", "render"]);
-
 function safeMode(mode: string | undefined): string {
-  return mode && MODES.has(mode) ? mode : "normal";
+  return mode === "minimal" ? "minimal" : "normal";
 }
 
 function emptyStore(): Stored {
@@ -118,8 +116,8 @@ export class EchoStabilityDiagnosticsWeb
     writeStore({
       ...emptyStore(),
       launchCount: previous.launchCount,
-      selectedMode: previous.selectedMode,
-      appliedMode: previous.appliedMode,
+      selectedMode: safeMode(previous.selectedMode),
+      appliedMode: safeMode(previous.appliedMode),
       modeActivatedAt: previous.modeActivatedAt,
     });
   }
