@@ -128,6 +128,7 @@ export default function HomeSearchDock({
       }}
     >
       <div
+        data-ios-frost=""
         className={[
           "pointer-events-auto flex w-fit max-w-[640px] items-center gap-1.5",
           "rounded-full p-[5px] isolate",

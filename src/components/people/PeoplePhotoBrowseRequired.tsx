@@ -234,6 +234,7 @@ export default function PeoplePhotoBrowseRequired({
       data-people-photo-browse-required="true"
       data-people-photo-browse-setup={setupOpen ? "true" : "false"}
       data-people-photo-browse-eligible={eligible ? "true" : "false"}
+      data-ios-frost=""
       onClick={handleBackdropClick}
       style={{
         backgroundColor: "color-mix(in oklab, var(--bg) 18%, transparent)",

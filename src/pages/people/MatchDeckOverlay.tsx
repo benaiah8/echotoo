@@ -5448,6 +5448,7 @@ export default function MatchDeckOverlay({
                 aria-live="polite"
                 aria-label={duoMatchToastBody(duoMatchConfirm.displayName)}
                 data-duo-match-toast-compact="true"
+                data-ios-frost=""
               >
                 <span
                   className="inline-flex h-8 w-7 shrink-0 items-center justify-center text-[var(--brand)]"

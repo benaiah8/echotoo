@@ -579,6 +579,7 @@ export default function HomeTopBar({
           }}
         >
           <div
+            data-ios-frost=""
             className={[
               searchChrome
                 ? "bg-[var(--app-canvas)]"
@@ -728,6 +729,7 @@ export default function HomeTopBar({
         >
           <div
             data-tour-target="home-filters"
+            data-ios-frost=""
             className={[
               "relative inline-flex w-fit max-w-full flex-nowrap items-center",
               "overflow-hidden rounded-full",

@@ -8,13 +8,15 @@ function read(rel: string): string {
 }
 
 describe("iOS Home scroll and Event rail card paint", () => {
-  it("marks native iOS and disables backdrop-filter inside tab scroll panes", () => {
+  it("marks native iOS and disables unmarked backdrop-filter inside tab scroll panes", () => {
     const main = read("src/main.tsx");
     const css = read("src/index.css");
     expect(main).toContain('classList.add("native-ios")');
-    expect(css).toContain("html.native-ios [data-tab]");
+    expect(css).toContain("html.native-ios [data-tab]:not([data-ios-frost])");
+    expect(css).toContain("html.native-ios [data-tab] :not([data-ios-frost])");
     expect(css).toContain("backdrop-filter: none !important");
     expect(css).toContain("-webkit-backdrop-filter: none !important");
+    expect(css).not.toContain("html.native-ios [data-tab] *");
   });
 
   it("keeps tab panes as contained overflow scrollers", () => {
@@ -33,7 +35,7 @@ describe("iOS Home scroll and Event rail card paint", () => {
     expect(hangout).toContain("data-hangout-rail-card-body");
     expect(hangout).toContain("isolate");
     expect(hangout).toContain('transform: "translateZ(0)"');
-    expect(css).toContain("html.native-ios [data-tab] *");
+    expect(css).toContain("html.native-ios [data-tab] :not([data-ios-frost])");
     expect(getPostScheduleLabelClasses("next_weekday", "railCover")).toContain(
       "bg-[var(--glass-bg)]",
     );

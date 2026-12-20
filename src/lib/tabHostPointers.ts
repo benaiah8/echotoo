@@ -32,23 +32,29 @@ type PointerTrack = {
   tab: MajorTabId;
 };
 
+export type TabHostPointerHandlers = {
+  down: (event: PointerEvent) => void;
+  move: (event: PointerEvent) => void;
+  end: (event: PointerEvent) => void;
+  cancelPointer: (event: PointerEvent) => void;
+  lostCapture: (event: PointerEvent) => void;
+};
+
 export function attachTabHostPointerListeners(
   host: HTMLElement,
-  handlers: {
-    down: (event: PointerEvent) => void;
-    move: (event: PointerEvent) => void;
-    end: (event: PointerEvent) => void;
-  },
+  handlers: TabHostPointerHandlers,
 ): () => void {
   host.addEventListener("pointerdown", handlers.down);
   host.addEventListener("pointermove", handlers.move);
   host.addEventListener("pointerup", handlers.end);
-  host.addEventListener("pointercancel", handlers.end);
+  host.addEventListener("pointercancel", handlers.cancelPointer);
+  host.addEventListener("lostpointercapture", handlers.lostCapture);
   return () => {
     host.removeEventListener("pointerdown", handlers.down);
     host.removeEventListener("pointermove", handlers.move);
     host.removeEventListener("pointerup", handlers.end);
-    host.removeEventListener("pointercancel", handlers.end);
+    host.removeEventListener("pointercancel", handlers.cancelPointer);
+    host.removeEventListener("lostpointercapture", handlers.lostCapture);
   };
 }
 
@@ -59,22 +65,97 @@ export function createTabHostPointerSession(input: {
   measureWidth: (tab: MajorTabId) => number;
   pathFor: (tab: MajorTabId) => string;
   onRelease: (id: number, complete: boolean) => void;
-}): {
-  down: (event: PointerEvent) => void;
-  move: (event: PointerEvent) => void;
-  end: (event: PointerEvent) => void;
+}): TabHostPointerHandlers & {
   cancel: () => void;
+  dispose: () => void;
 } {
   let pointer: PointerTrack | null = null;
   let width = 0;
+  let hostEl: HTMLElement | null = null;
+  let capturedId: number | null = null;
+  let suppressClick: ((click: Event) => void) | null = null;
+  let settledPointerId: number | null = null;
+
+  const clearClickSuppression = () => {
+    if (!suppressClick) return;
+    document.removeEventListener("click", suppressClick, true);
+    suppressClick = null;
+  };
+
+  const armClickSuppression = () => {
+    clearClickSuppression();
+    const stopClick = (click: Event) => {
+      click.preventDefault();
+      click.stopPropagation();
+      clearClickSuppression();
+    };
+    suppressClick = stopClick;
+    document.addEventListener("click", stopClick, true);
+  };
+
+  const releaseCapture = (pointerId: number) => {
+    if (capturedId !== pointerId || !hostEl) {
+      capturedId = null;
+      return;
+    }
+    try {
+      hostEl.releasePointerCapture?.(pointerId);
+    } catch {
+      // Capture may already be gone after cancel or lostpointercapture.
+    }
+    capturedId = null;
+  };
+
+  const abandonClaimedGesture = () => {
+    const current = getTabSlide();
+    if (!current || current.phase === "commit") return;
+    input.onRelease(current.id, false);
+  };
+
+  const finishPointer = (
+    event: PointerEvent,
+    mode: "release" | "cancel",
+  ) => {
+    if (!pointer || pointer.id !== event.pointerId) return;
+    if (settledPointerId === event.pointerId) return;
+    const tracked = pointer;
+    pointer = null;
+    settledPointerId = event.pointerId;
+    releaseCapture(tracked.id);
+    const current = getTabSlide();
+    if (!tracked.claimed || !current) {
+      clearClickSuppression();
+      return;
+    }
+    if (mode === "cancel") {
+      clearClickSuppression();
+      abandonClaimedGesture();
+      return;
+    }
+    const dx = event.clientX - tracked.x;
+    const dt = Math.max(1, performance.now() - tracked.t);
+    const toward =
+      (current.sign === 1 && dx < 0) || (current.sign === -1 && dx > 0);
+    const progress = toward
+      ? Math.min(1, Math.abs(dx) / (width || window.innerWidth))
+      : 0;
+    const velocity = toward ? Math.abs(dx) / dt : 0;
+    armClickSuppression();
+    input.onRelease(current.id, tabSwipeShouldComplete(progress, velocity));
+  };
 
   const down = (event: PointerEvent) => {
+    clearClickSuppression();
+    settledPointerId = null;
     if (!event.isPrimary || event.button !== 0) return;
     const activeTab = input.getActiveTab();
     if ((input.isCovered() && activeTab !== "create") || getTabSlide()) return;
     if (!isMajorTab(activeTab)) return;
     if (event.clientX <= TAB_SWIPE_EDGE_PX) return;
     if (tabSwipeBlockedByTarget(event.target)) return;
+    if (event.currentTarget instanceof HTMLElement) {
+      hostEl = event.currentTarget;
+    }
     pointer = {
       id: event.pointerId,
       x: event.clientX,
@@ -114,9 +195,11 @@ export function createTabHostPointerSession(input: {
         sign: direction === "forward" ? 1 : -1,
       });
       const host = event.currentTarget;
-      if (host instanceof Element) {
+      if (host instanceof HTMLElement) {
+        hostEl = host;
         try {
           host.setPointerCapture?.(event.pointerId);
+          capturedId = event.pointerId;
         } catch {
           // A cancelled or synthetic pointer cannot be captured. Painting still runs.
         }
@@ -130,38 +213,37 @@ export function createTabHostPointerSession(input: {
   };
 
   const end = (event: PointerEvent) => {
-    if (!pointer || pointer.id !== event.pointerId) return;
+    finishPointer(event, "release");
+  };
+
+  const cancelPointer = (event: PointerEvent) => {
+    finishPointer(event, "cancel");
+  };
+
+  const lostCapture = (event: PointerEvent) => {
+    if (capturedId !== event.pointerId) return;
+    finishPointer(event, "cancel");
+  };
+
+  const cancel = () => {
     const tracked = pointer;
     pointer = null;
-    const current = getTabSlide();
-    if (!tracked.claimed || !current) return;
-    const dx = event.clientX - tracked.x;
-    const dt = Math.max(1, performance.now() - tracked.t);
-    const toward =
-      (current.sign === 1 && dx < 0) || (current.sign === -1 && dx > 0);
-    const progress = toward
-      ? Math.min(1, Math.abs(dx) / (width || window.innerWidth))
-      : 0;
-    const velocity = toward ? Math.abs(dx) / dt : 0;
-    const stopClick = (click: Event) => {
-      click.preventDefault();
-      click.stopPropagation();
-      document.removeEventListener("click", stopClick, true);
-    };
-    document.addEventListener("click", stopClick, true);
-    window.setTimeout(
-      () => document.removeEventListener("click", stopClick, true),
-      400,
-    );
-    input.onRelease(current.id, tabSwipeShouldComplete(progress, velocity));
+    settledPointerId = tracked?.id ?? settledPointerId;
+    if (tracked) releaseCapture(tracked.id);
+    clearClickSuppression();
+    if (tracked?.claimed) abandonClaimedGesture();
   };
 
   return {
     down,
     move,
     end,
-    cancel: () => {
-      pointer = null;
+    cancelPointer,
+    lostCapture,
+    cancel,
+    dispose: () => {
+      cancel();
+      hostEl = null;
     },
   };
 }

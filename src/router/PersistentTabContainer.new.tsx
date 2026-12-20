@@ -762,7 +762,11 @@ export function PersistentTabContainer({
     const host = hostRef.current;
     const session = pointerSessionRef.current;
     if (!host || !session) return;
-    return attachTabHostPointerListeners(host, session);
+    const stop = attachTabHostPointerListeners(host, session);
+    return () => {
+      stop();
+      session.dispose();
+    };
   }, []);
 
   // Origin for immersive People Close/Back. Ref-only: does not drive candidate data.

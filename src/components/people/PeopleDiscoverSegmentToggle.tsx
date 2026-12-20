@@ -119,6 +119,7 @@ export default function PeopleDiscoverSegmentToggle({
         role="tablist"
         aria-label={peopleUiCopy.discoverSegmentAria}
         className={`pointer-events-auto ${SHELL_CLASS}`}
+        data-ios-frost=""
       >
         <button
           type="button"

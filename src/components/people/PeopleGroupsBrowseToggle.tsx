@@ -112,6 +112,7 @@ export default function PeopleGroupsBrowseToggle({
         aria-label={peopleUiCopy.shellGroups}
         className={`pointer-events-auto ${SHELL_CLASS}`}
         data-people-groups-browse-toggle-shell="true"
+        data-ios-frost=""
       >
         <button
           type="button"

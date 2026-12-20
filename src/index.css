@@ -573,17 +573,15 @@ body,
 }
 
 /*
- * iOS WKWebView compositor bug: backdrop-filter on descendants of an
- * overflow:auto tab pane can blank card contents or kill the WebContent
- * process when the user scrolls. Capacitor then reloads the WebView, which
- * looks like the app restarting. Keep the glass fill; drop live blur on
- * native iOS tab panes. Bottom tabs and portaled overlays sit outside
- * [data-tab] and keep their blur.
+ * Native iOS tab panes keep live backdrop-filter only on surfaces marked
+ * data-ios-frost. The marker applies to that element, not its descendants.
+ * Repeated feed-card frost stays off. Portaled overlays sit outside
+ * [data-tab] and keep their own blur. Android and web are unchanged.
  */
-html.native-ios [data-tab],
-html.native-ios [data-tab] *,
-html.native-ios [data-tab] *::before,
-html.native-ios [data-tab] *::after {
+html.native-ios [data-tab]:not([data-ios-frost]),
+html.native-ios [data-tab] :not([data-ios-frost]),
+html.native-ios [data-tab] :not([data-ios-frost])::before,
+html.native-ios [data-tab] :not([data-ios-frost])::after {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }

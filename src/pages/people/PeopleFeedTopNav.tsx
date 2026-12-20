@@ -165,6 +165,7 @@ export default function PeopleFeedTopNav({
           data-people-feed-top-nav-pill="true"
           data-people-feed-top-nav-compact="true"
           data-people-unified-header="true"
+          data-ios-frost=""
         >
         {searchOpen ? (
           <form

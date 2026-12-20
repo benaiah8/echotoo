@@ -40,6 +40,8 @@ describe("peoplePhotoBrowseGate source wiring", () => {
     const ui = read("src/components/people/PeoplePhotoBrowseRequired.tsx");
     expect(ui).toContain('z-[35]');
     expect(ui).toContain("REQUIRED_PHOTO_PROMPT_PRIMARY_LABEL");
+    expect(ui).toContain('data-ios-frost=""');
+    expect(ui).toContain('backdropFilter: "blur(10px)"');
   });
 
   it("Add Photo opens ProfilePhotoQuickSetup, not acquisition first", () => {

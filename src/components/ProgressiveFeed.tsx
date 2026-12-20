@@ -4522,10 +4522,10 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
   const feedItemShellClass = useCallback(
     (id: string) =>
       [
-        "feed-item overflow-visible transition-[opacity,transform] ease-out will-change-[opacity,transform]",
+        "feed-item overflow-visible transition-[opacity,transform] ease-out",
         "duration-[280ms]",
         exitingPostIds.has(id)
-          ? "opacity-0 -translate-y-1 pointer-events-none"
+          ? "opacity-0 -translate-y-1 pointer-events-none will-change-[opacity,transform]"
           : "opacity-100 translate-y-0",
       ].join(" "),
     [exitingPostIds]
