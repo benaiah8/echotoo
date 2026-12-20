@@ -60,7 +60,8 @@ final class EchoStabilityNavigationProxy: NSObject, WKNavigationDelegate {
         type: WKMediaCaptureType,
         decisionHandler: @escaping (WKPermissionDecision) -> Void
     ) {
-        if forwarding.webView?(
+        // These permission callbacks belong to WKUIDelegate; Capacitor's handler implements both delegates.
+        if (forwarding as? WKUIDelegate)?.webView?(
             webView,
             requestMediaCapturePermissionFor: origin,
             initiatedByFrame: frame,
@@ -78,7 +79,7 @@ final class EchoStabilityNavigationProxy: NSObject, WKNavigationDelegate {
         initiatedByFrame frame: WKFrameInfo,
         decisionHandler: @escaping (WKPermissionDecision) -> Void
     ) {
-        if forwarding.webView?(
+        if (forwarding as? WKUIDelegate)?.webView?(
             webView,
             requestDeviceOrientationAndMotionPermissionFor: origin,
             initiatedByFrame: frame,
