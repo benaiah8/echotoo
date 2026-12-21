@@ -32,6 +32,10 @@ export function structuralControlLabel(mode: IsolationMode): string {
   if (mode === "home-route-inert") return "Home Route — Inert Feed";
   if (mode === "progressive-inert") return "ProgressiveFeed — Inert Items";
   if (mode === "all-off-inner-scroll") return "All Off — Inner Scroll";
+  if (mode === "inert-cards") return "Inert Cards";
+  if (mode === "flat-posts") return "Flat Posts";
+  if (mode === "no-swiper") return "No Swiper";
+  if (mode === "no-key-details-scroller") return "No Key Details Scroller";
   return "Normal Home";
 }
 

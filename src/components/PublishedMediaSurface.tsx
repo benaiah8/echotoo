@@ -54,6 +54,7 @@ import ProgressiveImage from "./ui/ProgressiveImage";
 import PublishedMediaCarousel from "./detail/PublishedMediaCarousel";
 import PublishedVideoPlayer from "./detail/PublishedVideoPlayer";
 import { useHomeMinimalPresentation } from "../lib/homeMinimalPresentation";
+import DiagnosticStaticMediaFrame from "./DiagnosticStaticMediaFrame";
 
 export type PublishedMediaSurfaceMode = "detail" | "feed" | "profile";
 
@@ -805,6 +806,12 @@ function PublishedMediaListSurface({
   const slideCount = mediaItems.length;
 
   if (slideCount === 0) return null;
+
+  if (!homeMinimal.swiperEnabled) {
+    return (
+      <DiagnosticStaticMediaFrame maxHeight={maxHeight} className={className} />
+    );
+  }
 
   const videoOnly = isPublishedVideoOnly(mediaItems);
   const singleImage = isPublishedSingleImage(mediaItems);

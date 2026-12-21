@@ -99,6 +99,10 @@ import { tabTransitionNoteRetainedRender } from "../lib/tabTransitionDebug";
 import { nextProfileHeaderHiddenFromScroll } from "../lib/profileHeaderScrollChrome";
 import { retainedPaneElement, retainedPaneScrollTop } from "../lib/tabSwipe";
 import {
+  noteHomeSubsystemAdmission,
+  noteScrollSample,
+} from "../lib/iosStabilityDiagnostics";
+import {
   applyOwnProfileScrollRestore,
   clearOwnProfileTabScrollPosition,
   getOwnProfileTabScrollPosition,
@@ -910,10 +914,14 @@ function OwnProfilePage() {
         return;
       }
       latestProfileScrollRef.current = retainedPaneScrollTop("profile");
+      noteScrollSample(latestProfileScrollRef.current, "profile", "profile");
     };
     const pane = retainedPaneElement("profile");
     const target: HTMLElement | Window = pane ?? window;
     target.addEventListener("scroll", onScroll, { passive: true });
+    if (__ECHOTOO_IOS_STABILITY_DIAGNOSTICS__ && pane) {
+      noteHomeSubsystemAdmission(pane, "profile_init");
+    }
     return () => {
       target.removeEventListener("scroll", onScroll);
       if (

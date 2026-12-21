@@ -1831,7 +1831,9 @@ function HomePage() {
         control: mode,
         chrome: homeDiagnosticIsolation.innerScroll
           ? "inner-scroll"
-          : "fixed-in-pane",
+          : homeDiagnosticIsolation.topBarOff
+            ? "top-bar-off"
+            : "fixed-in-pane",
         retainedPanes: 5,
         placeholders: 0,
         feedScheduling: !homeDiagnosticIsolation.routeInert,

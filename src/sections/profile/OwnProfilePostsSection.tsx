@@ -61,6 +61,11 @@ import {
   PROFILE_OVERVIEW_POSTS_TAB_BAND_CLASS,
 } from "../../lib/profileOverviewPresentation";
 import { SocialShelfSurfaceProvider } from "../../lib/social/socialShelfSurfaceContext";
+import {
+  HomeMinimalPresentationProvider,
+  useHomeDiagnosticIsolation,
+} from "../../lib/homeMinimalPresentation";
+import HomeInertFeedPlaceholder from "../home/HomeInertFeedPlaceholder";
 // [PHASE 4.1.3] Complete refactor: Single ProgressiveFeed pattern for all tabs
 
 /**
@@ -88,6 +93,10 @@ export default function OwnProfilePostsSection({
 }: OwnProfilePostsSectionProps = {}) {
   const { profile } = useProfile();
   const [tab, setTab] = useState<"created" | "saved">("created");
+  const profileDiagnosticIsolation = useHomeDiagnosticIsolation();
+  const inertCards =
+    !profileDiagnosticIsolation.ready ||
+    profileDiagnosticIsolation.progressiveInert;
   // Phase A.1: register Created/Saved hosts while their sub-tab is visible.
   useReleasePublishedListVideoOnHostHide(
     PUBLISHED_LIST_VIDEO_HOST.profileOwnCreated,
@@ -850,7 +859,10 @@ export default function OwnProfilePostsSection({
   // [FIX] Memoize renderItem functions to prevent ProgressiveFeed re-renders
   // These functions are passed as props to ProgressiveFeed, so they must be stable
   const renderCreatedItem = useCallback(
-    (post: FeedItem) => (
+    (post: FeedItem, index = 0) =>
+      inertCards ? (
+        <HomeInertFeedPlaceholder index={index} />
+      ) : (
       <Post
         key={post.id}
         postId={post.id}
@@ -877,12 +889,15 @@ export default function OwnProfilePostsSection({
         publishedListOrigin="profile"
         listVideoHostId={PUBLISHED_LIST_VIDEO_HOST.profileOwnCreated}
       />
-    ),
-    [visible, tab, authorForProfilePostCard]
+      ),
+    [visible, tab, authorForProfilePostCard, inertCards]
   );
 
   const renderSavedItem = useCallback(
-    (post: FeedItem) => (
+    (post: FeedItem, index = 0) =>
+      inertCards ? (
+        <HomeInertFeedPlaceholder index={index} />
+      ) : (
       <Post
         key={post.id}
         postId={post.id}
@@ -909,8 +924,8 @@ export default function OwnProfilePostsSection({
         publishedListOrigin="profile"
         listVideoHostId={PUBLISHED_LIST_VIDEO_HOST.profileOwnSaved}
       />
-    ),
-    [visible, tab, authorForProfilePostCard]
+      ),
+    [visible, tab, authorForProfilePostCard, inertCards]
   );
 
   // Theme-aware tab styling
@@ -921,6 +936,7 @@ export default function OwnProfilePostsSection({
     "bg-transparent text-[var(--text)]/80 border-[var(--border)] hover:border-[var(--text)]/40";
 
   return (
+    <HomeMinimalPresentationProvider>
     <SocialShelfSurfaceProvider surface="profile-own">
     <section className="w-full max-w-[640px] mx-auto px-1.5">
       {/* Tab Navigation - Always visible (static) */}
@@ -1010,5 +1026,6 @@ export default function OwnProfilePostsSection({
       </div>
     </section>
     </SocialShelfSurfaceProvider>
+    </HomeMinimalPresentationProvider>
   );
 }

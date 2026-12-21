@@ -20,6 +20,8 @@ import {
   isHomeTopBarOffIsolationMode,
   isHostInertIsolationMode,
   isMinimalMediaIsolationMode,
+  isNoKeyDetailsScrollerIsolationMode,
+  isNoSwiperIsolationMode,
   isProgressiveInertIsolationMode,
   isolationModeReady,
   onIsolationModeReady,
@@ -31,6 +33,8 @@ type HomeMinimalPresentation = {
   pending: boolean;
   postObserversEnabled: boolean;
   attentionEnabled: boolean;
+  swiperEnabled: boolean;
+  keyDetailsScrollerEnabled: boolean;
 };
 
 const HomeMinimalPresentationContext = createContext<HomeMinimalPresentation>({
@@ -38,6 +42,8 @@ const HomeMinimalPresentationContext = createContext<HomeMinimalPresentation>({
   pending: false,
   postObserversEnabled: true,
   attentionEnabled: true,
+  swiperEnabled: true,
+  keyDetailsScrollerEnabled: true,
 });
 
 function readHomeDiagnosticState(): {
@@ -115,6 +121,9 @@ export function HomeMinimalPresentationProvider({
         postObserversEnabled:
           ready && !isHomePostObserversOffIsolationMode(mode),
         attentionEnabled: ready && !isHomeAttentionOffIsolationMode(mode),
+        swiperEnabled: ready && !isNoSwiperIsolationMode(mode),
+        keyDetailsScrollerEnabled:
+          ready && !isNoKeyDetailsScrollerIsolationMode(mode),
       }}
     >
       {children}

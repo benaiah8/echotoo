@@ -465,6 +465,18 @@ The diagnostics page now keeps Copy Diagnostic Report reachable above BottomTab,
 
 If Real Host — Inert Home fails, compare the real host with the surviving structural replica. If it survives and Home Route — Inert Feed fails, prioritize HomePage effects, requests, and cache coordination. If that survives and ProgressiveFeed — Inert Items fails, prioritize ProgressiveFeed scheduling, settlement, observers, and continuation. If ProgressiveFeed inert items survive and All Off fails, prioritize remaining Post lifecycle. If All Off — Inner Scroll survives while All Off fails, prioritize Home versus People scroll ownership. A short successful run is not sufficient. iOS is not stable until actual Normal Home passes physical testing. Build 73 is the next diagnostic candidate if workflow numbering continues.
 
+## iOS Build 74 shared Post isolation
+
+Build 70 All Off terminated with 15 Posts, no media, no HomeTopBar, no rails, and no attention subscriptions. The owner later observed unexpected reloads on Own Profile Saved. Saved uses the retained Profile pane, `ProgressiveFeed`, and real `Post` cards. People Combined does not mount `Post`, Swiper, or `PostV4KeyDetailsFeed`.
+
+Installed Swiper is 12.1.2. Feed and profile media still mount Swiper for a single item. Nested mode registers document-level capture touch and pointer listeners, some non-passive. Minimal media suppression replaces slide contents and still leaves Swiper mounted. Key Details mounts one `overflow-x-auto` scroller with its own scroll listener and ResizeObserver whenever values exist, including when the chips fit. The previous four Post observer gates did not cover Key Details, PostActions, SaveButton, or LikeButton.
+
+The shared diagnostic baseline now applies Minimal media suppression to Home and Own Profile. Inert Cards replaces Post renderers on both surfaces. Flat Posts keeps real Posts and excludes Swiper and the Key Details scroller before mount. No Swiper and No Key Details Scroller restore exactly one of those subsystems. During shared Saved modes, hidden Home is parked so it cannot contaminate the comparison. Returning to Home remounts HomePage.
+
+The Build 70 report mismatch is explained by two scopes: native `terminationCount` resets on Clear Diagnostic History, while per-mode `controlOutcomes` previously survived that clear. Clear now resets both. Historical event records are not rewritten. Chrome attribution records top-bar-off when the header is absent. The first owning-scroller movement records one `scroll_started` event per surface. Native reports now include iOS version and device model from public UIKit APIs.
+
+Prioritize ProgressiveFeed — Inert Items, then Flat Posts, then No Swiper and No Key Details Scroller, on Home and Saved. If Inert Items fails, use Host Inert, Home Route Inert, and Inner Scroll. If Inert Items survives and Flat Posts fails, remaining Post execution includes PostActions, SaveButton, LikeButton, caption logic, and subscriptions. Transforms and rounded clipping alone are insufficient because People photo tracks also use them. iOS is not stable until actual Normal application behavior passes physical testing. Build 74 is the next diagnostic candidate if workflow numbering continues.
+
 ## App Store compliance backlog
 
 Age rating notices for Shared Location and Dating and Relationships must be completed before the next public app update. Review actual geographic and social discovery behavior, and keep user-generated content and messaging declarations truthful. China mainland distribution stays deferred unless explicitly authorized: do not submit the Security Assessment or AIGC declarations without verification. This pass does not change geographic release gates or app availability.

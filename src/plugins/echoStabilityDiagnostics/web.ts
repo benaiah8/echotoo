@@ -21,6 +21,10 @@ function safeMode(mode: string | undefined): string {
     mode === "home-route-inert" ||
     mode === "progressive-inert" ||
     mode === "all-off-inner-scroll" ||
+    mode === "inert-cards" ||
+    mode === "flat-posts" ||
+    mode === "no-swiper" ||
+    mode === "no-key-details-scroller" ||
     mode === "bare" ||
     mode === "shell" ||
     mode === "chrome"
@@ -184,7 +188,7 @@ export class EchoStabilityDiagnosticsWeb
       modeActivatedAt: previous.modeActivatedAt,
       currentTestStartedAt: previous.currentTestStartedAt,
       reducedInstrumentation: previous.reducedInstrumentation === true,
-      controlOutcomes: previous.controlOutcomes ?? {},
+      controlOutcomes: {},
     });
   }
 }

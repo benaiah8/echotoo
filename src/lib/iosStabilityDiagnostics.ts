@@ -34,6 +34,7 @@ let lastMountedPopulation = 0;
 let lastContinuation = false;
 let lastPrune = false;
 let lastScrollSummary: Record<string, string | number | boolean> | null = null;
+let scrollStartedSurfaces = new Set<string>();
 
 export type IsolationMode =
   | "normal"
@@ -46,6 +47,10 @@ export type IsolationMode =
   | "home-route-inert"
   | "progressive-inert"
   | "all-off-inner-scroll"
+  | "inert-cards"
+  | "flat-posts"
+  | "no-swiper"
+  | "no-key-details-scroller"
   | "bare"
   | "shell"
   | "chrome";
@@ -67,7 +72,11 @@ export function isMinimalMediaIsolationMode(
     mode === "minimal-all-off" ||
     mode === "home-route-inert" ||
     mode === "progressive-inert" ||
-    mode === "all-off-inner-scroll"
+    mode === "all-off-inner-scroll" ||
+    mode === "inert-cards" ||
+    mode === "flat-posts" ||
+    mode === "no-swiper" ||
+    mode === "no-key-details-scroller"
   );
 }
 
@@ -84,7 +93,35 @@ export function isHomeRouteInertIsolationMode(
 export function isProgressiveInertIsolationMode(
   mode: string | undefined,
 ): boolean {
-  return mode === "progressive-inert";
+  return mode === "progressive-inert" || mode === "inert-cards";
+}
+
+export function isInertCardsIsolationMode(mode: string | undefined): boolean {
+  return mode === "inert-cards" || mode === "progressive-inert";
+}
+
+export function isFlatPostsIsolationMode(mode: string | undefined): boolean {
+  return mode === "flat-posts";
+}
+
+export function isNoSwiperIsolationMode(mode: string | undefined): boolean {
+  return mode === "flat-posts" || mode === "no-swiper";
+}
+
+export function isNoKeyDetailsScrollerIsolationMode(
+  mode: string | undefined,
+): boolean {
+  return mode === "flat-posts" || mode === "no-key-details-scroller";
+}
+
+export function isSharedPostIsolationMode(mode: string | undefined): boolean {
+  return (
+    mode === "inert-cards" ||
+    mode === "flat-posts" ||
+    mode === "no-swiper" ||
+    mode === "no-key-details-scroller" ||
+    mode === "minimal-all-off"
+  );
 }
 
 export function isHomeInnerScrollIsolationMode(
@@ -100,7 +137,11 @@ export function isHomeAllOffFamilyIsolationMode(
     mode === "minimal-all-off" ||
     mode === "home-route-inert" ||
     mode === "progressive-inert" ||
-    mode === "all-off-inner-scroll"
+    mode === "all-off-inner-scroll" ||
+    mode === "inert-cards" ||
+    mode === "flat-posts" ||
+    mode === "no-swiper" ||
+    mode === "no-key-details-scroller"
   );
 }
 
@@ -146,6 +187,10 @@ function safeIsolationMode(mode: string | undefined): IsolationMode {
     mode === "home-route-inert" ||
     mode === "progressive-inert" ||
     mode === "all-off-inner-scroll" ||
+    mode === "inert-cards" ||
+    mode === "flat-posts" ||
+    mode === "no-swiper" ||
+    mode === "no-key-details-scroller" ||
     mode === "bare" ||
     mode === "shell" ||
     mode === "chrome"
@@ -377,6 +422,12 @@ export function sampleHomeSubsystemAdmission(root: Element | null): {
   hostInertMounted: number;
   innerScrollMounted: number;
   progressiveFeedMounted: number;
+  swiperRoots: number;
+  keyDetailsScrollers: number;
+  keyDetailsFlat: number;
+  staticMediaFrames: number;
+  horizontalOverflow: number;
+  homeParked: number;
 } {
   const mode = getAppliedIsolationMode();
   const empty = {
@@ -395,6 +446,12 @@ export function sampleHomeSubsystemAdmission(root: Element | null): {
     hostInertMounted: 0,
     innerScrollMounted: 0,
     progressiveFeedMounted: 0,
+    swiperRoots: 0,
+    keyDetailsScrollers: 0,
+    keyDetailsFlat: 0,
+    staticMediaFrames: 0,
+    horizontalOverflow: 0,
+    homeParked: 0,
   };
   if (!enabled() || !root) return empty;
   return {
@@ -411,6 +468,15 @@ export function sampleHomeSubsystemAdmission(root: Element | null): {
     innerScrollMounted: root.querySelectorAll("[data-home-inner-scroll]").length,
     progressiveFeedMounted: root.querySelectorAll("[data-progressive-feed]")
       .length,
+    swiperRoots: root.querySelectorAll(".swiper").length,
+    keyDetailsScrollers: root.querySelectorAll(
+      '[aria-label="Key details"].overflow-x-auto',
+    ).length,
+    keyDetailsFlat: root.querySelectorAll("[data-key-details-flat]").length,
+    staticMediaFrames: root.querySelectorAll("[data-diagnostic-static-media]")
+      .length,
+    horizontalOverflow: root.querySelectorAll(".overflow-x-auto").length,
+    homeParked: document.querySelectorAll("[data-home-parked]").length,
   };
 }
 
@@ -547,6 +613,21 @@ export function noteScrollSample(
       distance: 0,
       directionChanges: 0,
     };
+    const surfaceKey = `${feed}:${pane}`;
+    if (!scrollStartedSurfaces.has(surfaceKey)) {
+      scrollStartedSurfaces.add(surfaceKey);
+      noteStability(
+        "scroll_started",
+        {
+          feed,
+          pane,
+          scrollTop: Math.round(scrollTop),
+          appliedMode: appliedIsolationMode,
+          appliedControl: appliedIsolationMode,
+        },
+        true,
+      );
+    }
   } else {
     const dt = now - scrollSession.lastAt;
     if (dt >= SCROLL_SAMPLE_MIN_MS) {
@@ -731,6 +812,15 @@ export function formatStabilityReport(input: {
     `homeRouteInert: ${isHomeRouteInertIsolationMode(input.snapshot.appliedMode || "normal")}`,
     `progressiveInert: ${isProgressiveInertIsolationMode(input.snapshot.appliedMode || "normal")}`,
     `innerScroll: ${isHomeInnerScrollIsolationMode(input.snapshot.appliedMode || "normal")}`,
+    `inertCards: ${isInertCardsIsolationMode(input.snapshot.appliedMode || "normal")}`,
+    `flatPosts: ${isFlatPostsIsolationMode(input.snapshot.appliedMode || "normal")}`,
+    `noSwiper: ${isNoSwiperIsolationMode(input.snapshot.appliedMode || "normal")}`,
+    `noKeyDetailsScroller: ${isNoKeyDetailsScrollerIsolationMode(input.snapshot.appliedMode || "normal")}`,
+    `osVersion: ${input.snapshot.osVersion || "unknown"}`,
+    `deviceModel: ${input.snapshot.deviceModel || "unknown"}`,
+    `activeSurface: ${input.snapshot.lastTab || "unknown"}/${input.snapshot.lastFeed || "unknown"}`,
+    `terminationCountScope: native-session`,
+    `controlOutcomesScope: per-mode-since-last-clear`,
     `modeActivatedAt: ${input.snapshot.modeActivatedAt || "unknown"}`,
     `currentTestStartedAt: ${input.snapshot.currentTestStartedAt || input.snapshot.modeActivatedAt || "unknown"}`,
     `reducedInstrumentation: ${input.snapshot.reducedInstrumentation === true}`,
@@ -742,6 +832,7 @@ export function formatStabilityReport(input: {
     `initialMedia: ${lastEventSummary(input.snapshot.events, "feed_state", "initial_commit")}`,
     `decodedMedia: ${lastEventSummary(input.snapshot.events, "feed_state", "decoded_ready")}`,
     `homeReturnMedia: ${lastEventSummary(input.snapshot.events, "feed_state", "home_return")}`,
+    `lastScrollStarted: ${lastEventSummary(input.snapshot.events, "scroll_started")}`,
     `lastScroll: ${lastEventSummary(input.snapshot.events, "scroll_session")}`,
     `lastGeometry: ${lastEventSummary(input.snapshot.events, "control_geometry")}`,
     `lastHomeSubsystem: ${lastEventSummary(input.snapshot.events, "home_subsystem")}`,

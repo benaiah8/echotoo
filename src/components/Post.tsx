@@ -36,6 +36,7 @@ import { extractV4KeyInfoValues } from "../lib/createFlowV4KeyInfo";
 import { getPublishedCarrierSlot0Location } from "../lib/createFlowMeaningfulActivity";
 import { hasV4VisibleLocation } from "../lib/createFlowLocation";
 import PostV4KeyDetailsFeed from "./PostV4KeyDetailsFeed";
+import PostV4KeyDetailsFlat from "./PostV4KeyDetailsFlat";
 import PostCaptionText from "./PostCaptionText";
 import { getViewerId } from "../api/services/follows";
 import { getFollowStatus } from "../api/services/follows";
@@ -1274,10 +1275,17 @@ function Post({
           </div>
 
           {feedKeyDetailValues.length > 0 ? (
-            <PostV4KeyDetailsFeed
-              values={feedKeyDetailValues}
-              className="mt-1.5"
-            />
+            homeMinimal.keyDetailsScrollerEnabled ? (
+              <PostV4KeyDetailsFeed
+                values={feedKeyDetailValues}
+                className="mt-1.5"
+              />
+            ) : (
+              <PostV4KeyDetailsFlat
+                values={feedKeyDetailValues}
+                className="mt-1.5"
+              />
+            )
           ) : null}
           {mediaBlock}
           {displayedCaption ? (

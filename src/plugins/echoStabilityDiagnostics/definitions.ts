@@ -28,6 +28,8 @@ export type StabilitySnapshot = {
   droppedEvents?: number;
   nativeAppPhysFootprintBytes?: number;
   nativeAvailableMemoryBytes?: number;
+  osVersion?: string;
+  deviceModel?: string;
   events: StabilityEvent[];
 };
 

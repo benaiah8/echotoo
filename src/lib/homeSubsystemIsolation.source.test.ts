@@ -112,4 +112,29 @@ describe("Home subsystem isolation controls", () => {
     expect(home).toContain('data-home-inner-scroll="true"');
     expect(host).toContain('tab === "home" && homeInnerScroll ? "hidden"');
   });
+
+  it("applies shared Post isolation to Home and Profile Saved", () => {
+    const post = read("src/components/Post.tsx");
+    const carousel = read("src/components/MediaCarousel.tsx");
+    const surface = read("src/components/PublishedMediaSurface.tsx");
+    const profile = read("src/sections/profile/OwnProfilePostsSection.tsx");
+    const host = read("src/router/PersistentTabContainer.new.tsx");
+    expect(post).toContain("keyDetailsScrollerEnabled");
+    expect(post).toContain("<PostV4KeyDetailsFlat");
+    expect(carousel).toContain("DiagnosticStaticMediaFrame");
+    expect(carousel).toContain("if (!homeMinimal.swiperEnabled)");
+    expect(surface).toContain("if (!homeMinimal.swiperEnabled)");
+    expect(profile).toContain("HomeMinimalPresentationProvider");
+    expect(profile).toContain("<HomeInertFeedPlaceholder");
+    expect(host).toContain("parkHomeForSharedSavedTest");
+    expect(read("src/components/PostV4KeyDetailsFeed.tsx")).toContain(
+      "overflow-x-auto",
+    );
+    expect(read("src/components/PostV4KeyDetailsFlat.tsx")).not.toContain(
+      "overflow-x-auto",
+    );
+    expect(read("src/components/PostV4KeyDetailsFlat.tsx")).not.toContain(
+      "new ResizeObserver",
+    );
+  });
 });

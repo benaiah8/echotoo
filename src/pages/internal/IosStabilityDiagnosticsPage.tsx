@@ -20,14 +20,18 @@ const CHECKPOINT =
 
 const ACTIVE_CONTROLS: Array<[IsolationMode, string]> = [
   ["normal", "Reset to Normal"],
-  ["host-inert", "Real Host — Inert Home"],
-  ["home-route-inert", "Home Route — Inert Feed"],
   ["progressive-inert", "ProgressiveFeed — Inert Items"],
+  ["inert-cards", "Inert Cards"],
+  ["flat-posts", "Flat Posts"],
+  ["no-swiper", "No Swiper"],
+  ["no-key-details-scroller", "No Key Details Scroller"],
   ["minimal-all-off", "Minimal — All Off"],
   ["all-off-inner-scroll", "All Off — Inner Scroll"],
 ];
 
 const PREVIOUS_CONTROLS: Array<[IsolationMode, string]> = [
+  ["host-inert", "Real Host — Inert Home"],
+  ["home-route-inert", "Home Route — Inert Feed"],
   ["minimal", "D Minimal Home"],
   ["minimal-rails-off", "Minimal Rails Off"],
   ["minimal-post-observers-off", "Minimal Post Observers Off"],

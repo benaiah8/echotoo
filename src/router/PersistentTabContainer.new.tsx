@@ -34,6 +34,7 @@ import {
   getAppliedIsolationMode,
   isHomeInnerScrollIsolationMode,
   isHostInertIsolationMode,
+  isSharedPostIsolationMode,
   isolationModeReady,
   noteStability,
   onIsolationModeReady,
@@ -421,6 +422,11 @@ export function PersistentTabContainer({
     const tab = getTabFromPath(pathForTab);
     return tab;
   }, [pathForTab]);
+  const parkHomeForSharedSavedTest =
+    __ECHOTOO_IOS_STABILITY_DIAGNOSTICS__ &&
+    homeIsolationReady &&
+    isSharedPostIsolationMode(homeIsolationMode) &&
+    activeTab !== "home";
 
   const displayTab: TabId = activeTab;
   useEffect(() => {
@@ -996,7 +1002,7 @@ export function PersistentTabContainer({
           }}
           style={paneStyle("home")}
         >
-          {mounted.home && !holdHomeUntilIsolationReady ? (
+          {mounted.home && !holdHomeUntilIsolationReady && !parkHomeForSharedSavedTest ? (
             hostInertHome && HomeHostInertControl ? (
               <Suspense fallback={null}>
                 <HomeHostInertControl key={ownerKey} />
@@ -1004,6 +1010,8 @@ export function PersistentTabContainer({
             ) : (
               <HomePage key={ownerKey} />
             )
+          ) : parkHomeForSharedSavedTest ? (
+            <div data-home-parked="true" aria-hidden />
           ) : null}
         </div>
 

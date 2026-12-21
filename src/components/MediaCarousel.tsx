@@ -24,6 +24,7 @@ import {
 import ProgressiveImage from "./ui/ProgressiveImage";
 import { useHomeMinimalPresentation } from "../lib/homeMinimalPresentation";
 import MediaGalleryLightbox from "./MediaGalleryLightbox";
+import DiagnosticStaticMediaFrame from "./DiagnosticStaticMediaFrame";
 
 type Props = {
   images: string[];
@@ -137,7 +138,7 @@ export default function MediaCarousel({
   }, [images, failedImages]);
 
   const slideCount = slideItems.length;
-  const shouldAutoplay = autoplay && slideCount > 1;
+  const shouldAutoplay = autoplay && slideCount > 1 && homeMinimal.swiperEnabled;
   /** Swiper loop needs enough duplicates; 2-slide autoplay uses rewind instead (no loop warnings). */
   const slideshowLoop = shouldAutoplay && slideCount >= 3;
   const slideshowRewind = shouldAutoplay && slideCount === 2;
@@ -351,6 +352,12 @@ export default function MediaCarousel({
   ]);
 
   const nonAutoplayRewind = !shouldAutoplay && multiSlide;
+
+  if (!homeMinimal.swiperEnabled) {
+    return (
+      <DiagnosticStaticMediaFrame maxHeight={maxHeight} className={className} />
+    );
+  }
 
   return (
     <>

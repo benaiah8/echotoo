@@ -148,6 +148,26 @@ describe("iOS stability diagnostics", () => {
     await restarted.confirmIsolationMode({ mode: "all-off-inner-scroll" });
     const innerScroll = await new EchoStabilityDiagnosticsWeb().getSnapshot();
     expect(innerScroll.appliedMode).toBe("all-off-inner-scroll");
+    await restarted.setIsolationMode({ mode: "inert-cards" });
+    await restarted.confirmIsolationMode({ mode: "inert-cards" });
+    expect((await new EchoStabilityDiagnosticsWeb().getSnapshot()).appliedMode).toBe(
+      "inert-cards",
+    );
+    await restarted.setIsolationMode({ mode: "flat-posts" });
+    await restarted.confirmIsolationMode({ mode: "flat-posts" });
+    expect((await new EchoStabilityDiagnosticsWeb().getSnapshot()).appliedMode).toBe(
+      "flat-posts",
+    );
+    await restarted.setIsolationMode({ mode: "no-swiper" });
+    await restarted.confirmIsolationMode({ mode: "no-swiper" });
+    expect((await new EchoStabilityDiagnosticsWeb().getSnapshot()).appliedMode).toBe(
+      "no-swiper",
+    );
+    await restarted.setIsolationMode({ mode: "no-key-details-scroller" });
+    await restarted.confirmIsolationMode({ mode: "no-key-details-scroller" });
+    expect((await new EchoStabilityDiagnosticsWeb().getSnapshot()).appliedMode).toBe(
+      "no-key-details-scroller",
+    );
     await restarted.setIsolationMode({ mode: "bare" });
     await restarted.confirmIsolationMode({ mode: "bare" });
     const structural = await new EchoStabilityDiagnosticsWeb().getSnapshot();
@@ -260,6 +280,15 @@ describe("iOS stability diagnostics", () => {
       "Previous Experiments",
     );
     expect(read("src/pages/internal/IosStabilityDiagnosticsPage.tsx")).toContain(
+      "Flat Posts",
+    );
+    expect(read("src/pages/internal/IosStabilityDiagnosticsPage.tsx")).toContain(
+      "No Swiper",
+    );
+    expect(read("src/pages/internal/IosStabilityDiagnosticsPage.tsx")).toContain(
+      "No Key Details Scroller",
+    );
+    expect(read("src/pages/internal/IosStabilityDiagnosticsPage.tsx")).toContain(
       "safe-area-bottom-layout",
     );
     expect(read("src/pages/internal/IosStabilityDiagnosticsPage.tsx")).toContain(
@@ -316,7 +345,7 @@ describe("iOS stability diagnostics", () => {
     expect(
       read("ios/App/App/plugins/EchoStabilityDiagnostics/EchoStabilityStore.swift"),
     ).toContain(
-      'case "minimal", "minimal-rails-off", "minimal-post-observers-off", "minimal-top-bar-off", "minimal-all-off", "host-inert", "home-route-inert", "progressive-inert", "all-off-inner-scroll", "bare", "shell", "chrome"',
+      'case "minimal", "minimal-rails-off", "minimal-post-observers-off", "minimal-top-bar-off", "minimal-all-off", "host-inert", "home-route-inert", "progressive-inert", "all-off-inner-scroll", "inert-cards", "flat-posts", "no-swiper", "no-key-details-scroller", "bare", "shell", "chrome"',
     );
     expect(
       read("ios/App/App/plugins/EchoStabilityDiagnostics/EchoStabilityStore.swift"),

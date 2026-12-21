@@ -227,7 +227,8 @@ export default function HomePostsSection({
   const prefetchedRef = useRef(false);
   const homeDiagnosticIsolation = useHomeDiagnosticIsolation();
   const railsOff = homeDiagnosticIsolation.railsOff;
-  const progressiveInert = homeDiagnosticIsolation.progressiveInert;
+  const progressiveInert =
+    !homeDiagnosticIsolation.ready || homeDiagnosticIsolation.progressiveInert;
 
   /** Auth user id (matches PostDetailBody owner check: session user id vs post.author_id). */
   const [authUserId, setAuthUserId] = useState<string | null>(null);
