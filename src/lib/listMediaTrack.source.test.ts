@@ -29,8 +29,17 @@ describe("list media track correction (source)", () => {
     expect(track).toContain('data-list-media-track="true"');
     expect(track).toContain('data-horizontal-gesture="true"');
     expect(track).toContain('touchAction: "pan-y"');
+    expect(track).toContain("onTransitionEnd");
+    expect(track).toContain("LIST_MEDIA_TRACK_SETTLE_FALLBACK_MS");
+    expect(track).toContain("phaseRef.current === \"settling\"");
+    expect(track).toContain("onInteractionLockChange");
+    expect(track).toContain("prepareAdjacent");
+    expect(track).toContain("data-list-media-viewport");
     expect(track).not.toContain("swiper");
     expect(track).not.toContain("document.addEventListener");
+    expect(carousel).toContain("interactionLockedRef");
+    expect(carousel).toContain("onInteractionLockChange");
+    expect(surface).toContain("onPointerSessionStart");
     expect(tabSwipe).toContain("[data-list-media-track]");
     expect(tabSwipe).not.toContain('data-list-media-track].swiper');
   });

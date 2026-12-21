@@ -267,6 +267,9 @@ export default function MediaCarousel({
   const [swiperReady, setSwiperReady] = useState(false);
   const [autoplayStopped, setAutoplayStopped] = useState(false);
   const gestureMovedRef = useRef(false);
+  /** Suspends autoplay ticks for the whole pointer/settle session. */
+  const interactionLockedRef = useRef(false);
+  const [interactionLockEpoch, setInteractionLockEpoch] = useState(0);
   const [inViewport, setInViewport] = useState(false);
   const [docVisible, setDocVisible] = useState(() =>
     typeof document !== "undefined"
@@ -380,7 +383,9 @@ export default function MediaCarousel({
 
   useEffect(() => {
     if (!useCorrectedListMedia || !allowPlayback || autoplayStopped) return;
+    if (interactionLockedRef.current) return;
     const timer = window.setTimeout(() => {
+      if (interactionLockedRef.current || autoplayStopped) return;
       setIndex((prev) => {
         const next = nextListMediaAutoplayIndex({
           currentIndex: prev,
@@ -400,6 +405,7 @@ export default function MediaCarousel({
     autoplayStopped,
     correctedWrap,
     index,
+    interactionLockEpoch,
     onActiveIndexChange,
     slideCount,
     slideItems,
@@ -417,9 +423,10 @@ export default function MediaCarousel({
     originalIndex: number,
     slideIdx: number,
     active: boolean,
+    prepareAdjacent = false,
   ) => {
     const imageUrl = imgUrlPublic(src);
-    const isPrioritySlide = active || slideIdx === index;
+    const isPrioritySlide = active || prepareAdjacent || slideIdx === index;
     const inner = (
       <div
         className={
@@ -489,6 +496,7 @@ export default function MediaCarousel({
     );
     return (
       <div
+        key={`legacy-${originalIndex}`}
         className={
           singleImageNatural
             ? "min-w-full w-full bg-[var(--surface)] grid place-items-center"
@@ -540,11 +548,18 @@ export default function MediaCarousel({
                 const original = slideItems[next]?.originalIndex ?? next;
                 onActiveIndexChange?.(original);
               }}
+              onPointerSessionStart={() => {
+                gestureMovedRef.current = false;
+              }}
+              onInteractionLockChange={(locked) => {
+                interactionLockedRef.current = locked;
+                setInteractionLockEpoch((value) => value + 1);
+              }}
               onGestureMoved={() => {
                 gestureMovedRef.current = true;
                 setAutoplayStopped(true);
               }}
-              renderSlot={(logicalIndex, role) => {
+              renderSlot={(logicalIndex, role, options) => {
                 const slide = slideItems[logicalIndex];
                 if (!slide) return null;
                 return renderLegacySlide(
@@ -552,6 +567,7 @@ export default function MediaCarousel({
                   slide.originalIndex,
                   logicalIndex,
                   role === "current",
+                  options.prepare,
                 );
               }}
             />

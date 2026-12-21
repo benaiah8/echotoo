@@ -835,10 +835,12 @@ function PublishedMediaListSurface({
     item: PublishedMediaItem,
     i: number,
     active: boolean,
+    prepareAdjacent = false,
   ) => {
     if (item.kind === "image") {
       return (
         <div
+          key={item.key}
           className={
             singleImage
               ? "grid w-full place-items-center bg-black"
@@ -872,7 +874,7 @@ function PublishedMediaListSurface({
             }
             viewportWidth={800}
             rootMargin="200px"
-            priority={i === 0 || active}
+            priority={active || prepareAdjacent || i === 0}
             onNaturalSize={
               multiMedia
                 ? (w, h) => reportImageNaturalSize(item.key, w, h)
@@ -886,6 +888,7 @@ function PublishedMediaListSurface({
     if (!active) {
       return (
         <div
+          key={item.key}
           className="h-full w-full max-h-full bg-black"
           data-published-video-poster
         >
@@ -909,6 +912,7 @@ function PublishedMediaListSurface({
 
     return (
       <div
+        key={item.key}
         className="h-full w-full max-h-full bg-black"
         onClick={(e) => e.stopPropagation()}
       >
@@ -1049,14 +1053,19 @@ function PublishedMediaListSurface({
               hostVisible={hostVisible}
               intrinsicHeight={intrinsicHeightFrame}
               onIndexChange={setIndex}
+              onPointerSessionStart={() => {
+                gestureMovedRef.current = false;
+                swipeStartIndexRef.current = index;
+              }}
               onGestureMoved={() => {
                 gestureMovedRef.current = true;
               }}
-              renderSlot={(logicalIndex, role) => {
+              renderSlot={(logicalIndex, role, options) => {
                 const item = mediaItems[logicalIndex];
                 if (!item) return null;
                 return (
                   <div
+                    key={item.key}
                     className={
                       intrinsicHeightFrame
                         ? "flex w-full items-center justify-center bg-black"
@@ -1067,6 +1076,7 @@ function PublishedMediaListSurface({
                       item,
                       logicalIndex,
                       role === "current",
+                      options.prepare && item.kind === "image",
                     )}
                   </div>
                 );

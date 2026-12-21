@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  LIST_MEDIA_TRACK_SETTLE_FALLBACK_MS,
+  LIST_MEDIA_TRACK_SETTLE_MS,
   clampListMediaTrackDragPx,
   commitListMediaTrackIndex,
   listMediaTrackNeighborIndices,
@@ -125,5 +127,12 @@ describe("listMediaTrackGesture", () => {
         wrap: "none",
       }),
     ).toBe(2);
+  });
+
+  it("uses a People-aligned settle duration with a fallback margin", () => {
+    expect(LIST_MEDIA_TRACK_SETTLE_MS).toBe(220);
+    expect(LIST_MEDIA_TRACK_SETTLE_FALLBACK_MS).toBeGreaterThan(
+      LIST_MEDIA_TRACK_SETTLE_MS,
+    );
   });
 });

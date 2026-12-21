@@ -542,6 +542,48 @@ export function noteHomeSubsystemAdmission(
   );
 }
 
+/** One compact summary per completed list-media gesture. No URLs or post ids. */
+export function noteListMediaGesture(detail: {
+  outcome: string;
+  axis?: string;
+  phase?: string;
+  startIndex: number;
+  intendedDestination: number;
+  committedIndex: number;
+  snap?: string;
+  cancelReason?: string;
+  unexpectedCaptureLoss?: boolean;
+  settleFallback?: boolean;
+  settleMs?: number;
+  captureHeld?: boolean;
+  prepareAdjacent?: boolean;
+  nearViewport?: boolean;
+  autoplayConflict?: boolean;
+}): void {
+  if (!enabled()) return;
+  noteStability(
+    "list_media_gesture",
+    {
+      outcome: detail.outcome,
+      axis: detail.axis ?? "",
+      phase: detail.phase ?? "",
+      startIndex: detail.startIndex,
+      intendedDestination: detail.intendedDestination,
+      committedIndex: detail.committedIndex,
+      snap: detail.snap ?? "",
+      cancelReason: detail.cancelReason ?? "",
+      unexpectedCaptureLoss: detail.unexpectedCaptureLoss === true,
+      settleFallback: detail.settleFallback === true,
+      settleMs: detail.settleMs ?? 0,
+      captureHeld: detail.captureHeld === true,
+      prepareAdjacent: detail.prepareAdjacent === true,
+      nearViewport: detail.nearViewport === true,
+      autoplayConflict: detail.autoplayConflict === true,
+    },
+    false,
+  );
+}
+
 export function noteFeedStability(detail: {
   feed: string;
   mounted?: number;
@@ -881,6 +923,7 @@ export function formatStabilityReport(input: {
     `homeReturnMedia: ${lastEventSummary(input.snapshot.events, "feed_state", "home_return")}`,
     `lastScrollStarted: ${lastEventSummary(input.snapshot.events, "scroll_started")}`,
     `lastScroll: ${lastEventSummary(input.snapshot.events, "scroll_session")}`,
+    `lastListMediaGesture: ${lastEventSummary(input.snapshot.events, "list_media_gesture")}`,
     `lastGeometry: ${lastEventSummary(input.snapshot.events, "control_geometry")}`,
     `lastHomeSubsystem: ${lastEventSummary(input.snapshot.events, "home_subsystem")}`,
     "note: sampled scroll velocity is an estimate from scrollTop and time, not native compositor velocity.",

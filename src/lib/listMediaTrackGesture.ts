@@ -3,12 +3,22 @@
  * Informed by the People photo-track axis lock, without People wrap or gallery semantics.
  */
 
+/** Direction lock before horizontal ownership. */
 export const LIST_MEDIA_TRACK_AXIS_LOCK_PX = 10;
-export const LIST_MEDIA_TRACK_SETTLE_MS = 380;
+/** Settle transition duration — aligned with the working People photo track. */
+export const LIST_MEDIA_TRACK_SETTLE_MS = 220;
+/** Fallback after transitionend should have fired. */
+export const LIST_MEDIA_TRACK_SETTLE_FALLBACK_MS =
+  LIST_MEDIA_TRACK_SETTLE_MS + 80;
 
 export type ListMediaTrackAxis = "undecided" | "horizontal" | "vertical";
 export type ListMediaTrackSnap = "prev" | "next" | "stay";
 export type ListMediaTrackWrap = "none" | "rewind" | "loop";
+export type ListMediaTrackPhase =
+  | "idle"
+  | "pending"
+  | "dragging"
+  | "settling";
 
 export function resolveListMediaTrackAxis(
   dx: number,
@@ -89,7 +99,10 @@ export function commitListMediaTrackIndex(params: {
   wrap: ListMediaTrackWrap;
 }): number {
   if (params.count <= 0 || params.snap === "stay") {
-    return Math.max(0, Math.min(Math.max(0, params.count - 1), params.currentIndex));
+    return Math.max(
+      0,
+      Math.min(Math.max(0, params.count - 1), params.currentIndex),
+    );
   }
   const neighbors = listMediaTrackNeighborIndices(
     params.currentIndex,

@@ -487,6 +487,16 @@ Android and ordinary web retain the existing Swiper list path through `shouldUse
 
 Accept only after repeated full-media Home and Saved scrolling with images, videos, carousel gestures, pagination, and tab navigation, plus Created and a People spot-check. Zero new WebContent terminations in those corrected sessions is required within the exercised scope. After acceptance, review temporary diagnostics and the Original Swiper comparison for removal. Cross-platform adoption of the corrected list track is a separate later verification. iOS is not stable until that physical pass succeeds.
 
+## iOS Build 74 ListMediaTrack gesture lifecycle repair
+
+Native Build 73 (`25a10ab`) showed meaningful improvement: ordinary Home and Profile scrolling survived, posts continued, images and videos rendered, and Corrected Feed Media recorded zero attributed terminations while Original Swiper Feed terminated again. Build 73 is not accepted. Subsequent owner testing found multi-image horizontal interaction failures, failed advance through images, and vertical scrolling glitches after carousel interaction. Those visual glitches are not independently confirmed as WebContent terminations.
+
+Source-confirmed defects in `ListMediaTrack`: interrupting settlement discarded the pending commit; adjacent `ProgressiveImage` neighbors relied on clipped IntersectionObserver admission and rarely became ready; slot reuse without media identity combined with unreadiness caused blank flashes; autoplay could advance during pointer/settle sessions; settlement used a 380ms timeout without `transitionend`; zero-width tracks could accept gestures that produced no transform. Corrected Feed Media does not inherit shared-isolation Home parking.
+
+This candidate repairs the existing three-slot track: People-style ignore of pointerdown while settling; authoritative pending destination with generation-guarded exactly-once commit; `transitionend` plus bounded fallback; 220ms settle aligned with People; near-viewport adjacent image priority without video player mounts; interaction lock suspending autoplay for the whole pointer/settle session while preserving permanent stop only for real horizontal interaction; width measure before accepting a gesture; separated gesture owner and clip viewport; temporary `will-change` only while dragging or settling; bounded `list_media_gesture` diagnostics. Threshold retune to 48px/28% width, permanent compositor promotion, CSS scroll-snap replacement, and Swiper return were not adopted.
+
+Physical acceptance requires correct finger-following advance, no lost commits, no blank readiness flashes, intact dots, smooth subsequent vertical scrolling, preserved video ownership, and zero new WebContent terminations on Home and Saved. iOS remains unstable until that pass succeeds.
+
 ## App Store compliance backlog
 
 Age rating notices for Shared Location and Dating and Relationships must be completed before the next public app update. Review actual geographic and social discovery behavior, and keep user-generated content and messaging declarations truthful. China mainland distribution stays deferred unless explicitly authorized: do not submit the Security Assessment or AIGC declarations without verification. This pass does not change geographic release gates or app availability.
