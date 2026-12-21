@@ -1,11 +1,17 @@
+import {
+  retainedPaneMaxScrollY,
+  writeRetainedPaneScrollTop,
+} from "./tabSwipe";
+
 /**
- * Home browse feed window-scroll persistence helpers.
- * Shared document scroll is reset when PersistentTab hides Home; these helpers
- * keep the last visible Home Y and restore it when Home becomes active again.
+ * Home browse feed scroll persistence helpers.
+ * The retained Home pane owns scrolling; these helpers keep the last visible
+ * Home Y and restore it on that pane when Home becomes active again.
  *
  * Cold document reload is different from tab return: reload must start at top
  * and must not re-apply a stale localStorage Y from a prior session scroll.
  */
+
 
 export const HOME_BROWSE_SCROLL_STORAGE_PREFIX = "home_scroll:";
 
@@ -202,8 +208,8 @@ export function getDocumentMaxScrollY(
 }
 
 /**
- * Apply a restore target to window scroll.
- * Returns the applied Y, or -1 when the document is not laid out yet (caller may retry once).
+ * Apply a restore target to the owning Home scroll surface.
+ * Returns the applied Y, or -1 when the surface is not laid out yet (caller may retry once).
  */
 /**
  * F3: explicit filter changes scroll to top only when the browse feed identity
@@ -228,9 +234,10 @@ export function isStaleHomeBrowseScrollRestore(args: {
 
 export function applyHomeBrowseScrollRestore(
   targetY: number,
-  scrollTo: (y: number) => void = (y) =>
-    window.scrollTo({ top: y, behavior: "auto" }),
-  maxScrollY: number = getDocumentMaxScrollY()
+  scrollTo: (y: number) => void = (y) => {
+    writeRetainedPaneScrollTop("home", y);
+  },
+  maxScrollY: number = retainedPaneMaxScrollY("home")
 ): number {
   if (!Number.isFinite(targetY) || targetY <= 0) {
     scrollTo(0);

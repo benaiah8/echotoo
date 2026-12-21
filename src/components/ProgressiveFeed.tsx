@@ -74,6 +74,11 @@ import {
   HOME_FEED_PRUNE_TO_ITEMS,
 } from "../lib/homeFeedConstants";
 import { noteFeedHasMoreTransition } from "../lib/feedStopDiagnostics";
+import {
+  PROGRESSIVE_FEED_PREFETCH_PX,
+  isPaneNearScrollEnd,
+  isSentinelNearScrollViewport,
+} from "../lib/progressiveFeedNearEnd";
 import { onPostChanged, onPostDeleted } from "../lib/postEvents";
 import { onBlockStatusChanged } from "../lib/blockStatusCache";
 import { applyPostPatch, preserveViewerLocalFeedFields } from "../lib/applyPostPatch";
@@ -562,9 +567,6 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
    */
   const [expectingPage, setExpectingPage] = useState(false);
   const expectingPageRef = useRef(false);
-  /** Sentinel intersecting / within prefetch distance (from IO + rearm checks). */
-  // IO still tracks intersection for latch/debug; bare near-end no longer drives footer UI.
-  const [, setNearEnd] = useState(false);
   /**
    * Empty-display chain budget spent while hasMore — show recoverable retry,
    * not an infinite skeleton or false "caught up".
@@ -900,7 +902,7 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
   const authoritativeHydrationLayoutAppliedRef = useRef(false);
 
   // [CHAIN] Cap chained loads per completion to avoid infinite loops
-  const PREFETCH_PX = 600;
+  const PREFETCH_PX = PROGRESSIVE_FEED_PREFETCH_PX;
   const MAX_CHAINED_LOADS = 1; // One chain max after a page that displayed rows
   /** Scan through unseen-filtered empty display pages while the list already has cards. */
   const MAX_EMPTY_DISPLAY_CHAINS = 4;
@@ -964,9 +966,25 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
     const sentinel = sentinelRef.current;
     if (!sentinel) return false;
     const rect = sentinel.getBoundingClientRect();
-    const viewportBottom = window.innerHeight;
-    return rect.top < viewportBottom + PREFETCH_PX && rect.bottom > 0;
-  }, []);
+    const scroller = scrollRootRef?.current ?? null;
+    if (scroller) {
+      const rootRect = scroller.getBoundingClientRect();
+      return isSentinelNearScrollViewport({
+        sentinelTop: rect.top,
+        sentinelBottom: rect.bottom,
+        viewportTop: rootRect.top,
+        viewportBottom: rootRect.bottom,
+        lookaheadPx: PREFETCH_PX,
+      });
+    }
+    return isSentinelNearScrollViewport({
+      sentinelTop: rect.top,
+      sentinelBottom: rect.bottom,
+      viewportTop: 0,
+      viewportBottom: window.innerHeight,
+      lookaheadPx: PREFETCH_PX,
+    });
+  }, [scrollRootRef]);
 
   /**
    * Sticky IO recovery: when the sentinel stays intersecting after a page settle,
@@ -993,7 +1011,6 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
           return;
         }
         const near = isSentinelNearBottom();
-        if (near) setNearEnd(true);
         if (!near) return;
         const obs = observerRef.current;
         const el = sentinelRef.current;
@@ -1873,7 +1890,6 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
     clearFeedLoadingLease(loadingLeaseRef.current);
     clearLoadingUi();
     setExpectingPageLatch(false);
-    setNearEnd(false);
     if (import.meta.env.DEV) {
       echoDebugClearPageAppendPending(logId);
       echoDebugNoteFooterSkeleton(logId, false);
@@ -2025,6 +2041,7 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
     enableConnectionAware: true,
     enableScrollSpeedAware:
       Boolean(isVisible) && enableVirtualScrolling,
+    scrollElement: scrollRootRef?.current ?? null,
   });
 
   // [PHASE 2.3] Determine actual pageSize (connection-aware + clamp)
@@ -2437,18 +2454,22 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
     // Very slow connections skip 600px lookahead. A sentinel in the viewport
     // or an explicit Load more still paginates.
     const sentinel = sentinelRef.current;
-    const sentinelTop = sentinel
-      ? sentinel.getBoundingClientRect().top
-      : null;
+    const sentinelRect = sentinel ? sentinel.getBoundingClientRect() : null;
+    const sentinelTop = sentinelRect ? sentinelRect.top : null;
+    const scroller = scrollRootRef?.current ?? null;
+    const viewportTop = scroller ? scroller.getBoundingClientRect().top : 0;
+    const viewportBottom = scroller
+      ? scroller.getBoundingClientRect().bottom
+      : window.innerHeight;
     const userReachedSentinel =
-      sentinelTop != null &&
-      sentinelTop <= window.innerHeight &&
-      (sentinel?.getBoundingClientRect().bottom ?? 0) > 0;
+      sentinelRect != null &&
+      sentinelRect.top <= viewportBottom &&
+      sentinelRect.bottom > viewportTop;
     if (
       shouldPauseFeedLookahead({
         pauseLookahead: shouldPause,
         sentinelTop,
-        viewportBottom: window.innerHeight,
+        viewportBottom,
         userDemanded: Boolean(demand?.userDemanded) || userReachedSentinel,
       })
     ) {
@@ -3272,7 +3293,6 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
             } else if (isSentinelNearBottom()) {
               // Still near end with more pages — keep compact footer until IO/rearm loads.
               setExpectingPageLatch(false);
-              setNearEnd(true);
             } else {
               setExpectingPageLatch(false);
             }
@@ -4563,7 +4583,6 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
           });
         }
         const intersecting = Boolean(entries[0]?.isIntersecting);
-        setNearEnd(intersecting);
         echoLastObserverAtRef.current =
           typeof performance !== "undefined" &&
           typeof performance.now === "function"
@@ -4692,9 +4711,8 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
       if (!initialLoadCompleteRef.current || noGrowthBlockedRef.current) return;
       if (stagedPresentingRef.current) return;
       if (!loadMoreRef.current) return;
-      const remaining = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
-      const lookahead = shouldPause ? 0 : 600;
-      if (remaining > lookahead) {
+      const lookahead = shouldPause ? 0 : PREFETCH_PX;
+      if (!isPaneNearScrollEnd(scroller, lookahead)) {
         requestedOffset = -1;
         return;
       }

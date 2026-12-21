@@ -138,10 +138,14 @@ export class EchoStabilityDiagnosticsWeb
   async confirmIsolationMode(options: { mode: string }): Promise<void> {
     const store = readStore();
     const mode = safeMode(options.mode);
+    const recoveringSameTest =
+      store.appliedMode === mode && (store.currentTestStartedAt ?? 0) > 0;
     store.appliedMode = mode;
     store.appliedControl = mode;
     store.modeActivatedAt = Date.now();
-    store.currentTestStartedAt = store.modeActivatedAt;
+    if (!recoveringSameTest) {
+      store.currentTestStartedAt = store.modeActivatedAt;
+    }
     const outcomes = { ...(store.controlOutcomes ?? {}) };
     const previous = outcomes[mode] ?? {};
     outcomes[mode] = {

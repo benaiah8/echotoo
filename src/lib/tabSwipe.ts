@@ -43,9 +43,31 @@ export function retainedPaneElement(tab: string): HTMLElement | null {
   return el instanceof HTMLElement ? el : null;
 }
 
-function retainedPaneOwnsScroll(pane: HTMLElement): boolean {
+export function retainedPaneOwnsScroll(pane: HTMLElement): boolean {
   const overflowY = window.getComputedStyle(pane).overflowY;
   return overflowY === "auto" || overflowY === "scroll";
+}
+
+/** True when this node lives in a retained pane that owns vertical scrolling. */
+export function ancestorRetainedPaneOwnsScroll(
+  node: Element | null,
+): boolean {
+  if (!node || typeof window === "undefined") return false;
+  const pane = node.closest("[data-tab]");
+  return pane instanceof HTMLElement && retainedPaneOwnsScroll(pane);
+}
+
+/** Remaining scrollable distance of the owning Home surface. */
+export function retainedPaneMaxScrollY(tab: string): number {
+  const pane = retainedPaneElement(tab);
+  if (pane && typeof window !== "undefined" && retainedPaneOwnsScroll(pane)) {
+    return Math.max(0, pane.scrollHeight - pane.clientHeight);
+  }
+  if (typeof window === "undefined" || typeof document === "undefined") return 0;
+  const el = document.documentElement;
+  const body = document.body;
+  const scrollHeight = Math.max(el?.scrollHeight ?? 0, body?.scrollHeight ?? 0);
+  return Math.max(0, scrollHeight - window.innerHeight);
 }
 
 /** The retained pane's scrollTop when that pane is the scrolling surface. */

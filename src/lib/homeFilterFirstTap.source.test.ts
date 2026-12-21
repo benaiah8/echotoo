@@ -66,8 +66,10 @@ describe("Home filter first-tap (F1) source", () => {
   it("7. header reveal while scrolled: auto scroll, no smooth; snap chrome for filters", () => {
     const fnAt = home.indexOf("const handleFilterClick = useCallback");
     const fn = home.slice(fnAt, fnAt + 1100);
-    expect(fn).toContain('behavior: "auto"');
+    expect(fn).toContain("writeRetainedPaneScrollTop");
+    expect(fn).toContain('retainedPaneScrollTop("home")');
     expect(fn).not.toContain('behavior: "smooth"');
+    expect(fn).not.toContain("window.scrollTo");
     expect(fn).toContain("setForceRevealHeader(true)");
     expect(topBar).toContain("snapChromeForFilters");
     expect(topBar).toContain("filtersOverlayOpen");
@@ -77,7 +79,9 @@ describe("Home filter first-tap (F1) source", () => {
   });
 
   it("8. overlay dismissal and scroll lock preserved", () => {
-    expect(overlay).toContain("useOverlayBackgroundScrollLock(open)");
+    expect(overlay).toContain(
+      'useOverlayBackgroundScrollLock(open, "android-overflow")'
+    );
     expect(overlay).toContain("acquirePullToRefreshBlock");
     expect(overlay).toContain("onClose");
     expect(home).toContain("onCloseFilters={handleCloseHomeFilters}");

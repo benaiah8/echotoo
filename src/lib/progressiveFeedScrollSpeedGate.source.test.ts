@@ -33,11 +33,13 @@ describe("ProgressiveFeed scroll-speed gate (source)", () => {
     expect(home).toContain("isVisible={isVisible}");
   });
 
-  it("useAdaptiveBuffer skips window scroll listener when scroll-speed off", () => {
+  it("useAdaptiveBuffer skips scroll listener when scroll-speed off", () => {
     expect(hook).toContain("if (!enableScrollSpeedAware) return;");
+    expect(hook).toContain("scrollElement ?? window");
     expect(hook).toContain(
-      'window.addEventListener("scroll", handleScroll, { passive: true })'
+      'target.addEventListener("scroll", handleScroll, { passive: true })'
     );
+    expect(feed).toContain("scrollElement: scrollRootRef?.current ?? null");
   });
 
   it("connection-aware page sizing path remains separate", () => {

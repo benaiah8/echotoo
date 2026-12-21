@@ -27,24 +27,18 @@ export function structuralControlLabel(mode: IsolationMode): string {
   return "Normal Home";
 }
 
-function countOverflowSurfaces(root: ParentNode | Document): number {
-  const nodes = root.querySelectorAll("*");
-  let count = 0;
-  nodes.forEach((node) => {
-    if (!(node instanceof HTMLElement)) return;
-    const style = window.getComputedStyle(node);
-    const overflowY = style.overflowY;
-    const overflowX = style.overflowX;
-    if (
-      overflowY === "auto" ||
-      overflowY === "scroll" ||
-      overflowX === "auto" ||
-      overflowX === "scroll"
-    ) {
-      count += 1;
-    }
-  });
-  return count;
+function countBoundedOverflowSurfaces(
+  root: ParentNode | Document,
+  scroller: HTMLElement | null,
+): number {
+  const scope = root instanceof Document ? root : root;
+  const panes = scope.querySelectorAll(
+    "[data-tab], [data-structural-scroll-owner]",
+  ).length;
+  const rails = scroller
+    ? scroller.querySelectorAll(".overflow-x-auto").length
+    : 0;
+  return panes + rails;
 }
 
 function activeTransform(node: Element | null): string {
@@ -83,7 +77,9 @@ export function captureStructuralGeometry(input: {
     rails: input.control === "bare" ? 0 : STRUCTURAL_RAIL_COUNT,
     retainedPanes: input.retainedPanes,
     overflowSurfaces:
-      typeof document !== "undefined" ? countOverflowSurfaces(document) : 0,
+      typeof document !== "undefined"
+        ? countBoundedOverflowSurfaces(input.root ?? document, scroller)
+        : 0,
     chrome: input.chrome,
     scrollerTransform: activeTransform(scroller),
     hostTransform: activeTransform(

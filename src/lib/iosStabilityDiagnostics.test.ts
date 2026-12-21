@@ -121,6 +121,18 @@ describe("iOS stability diagnostics", () => {
     expect((await restarted.getSnapshot()).reducedInstrumentation).toBe(true);
     await restarted.setIsolationMode({ mode: "normal" });
     await restarted.confirmIsolationMode({ mode: "normal" });
+    const started = (await restarted.getSnapshot()).currentTestStartedAt;
+    expect(started).toBeGreaterThan(0);
+    await restarted.confirmIsolationMode({ mode: "normal" });
+    expect((await restarted.getSnapshot()).currentTestStartedAt).toBe(started);
+    await restarted.setIsolationMode({ mode: "minimal" });
+    await restarted.confirmIsolationMode({ mode: "minimal" });
+    const nextTest = await restarted.getSnapshot();
+    expect(nextTest.appliedMode).toBe("minimal");
+    expect(nextTest.currentTestStartedAt).toBe(nextTest.modeActivatedAt);
+    expect(nextTest.currentTestStartedAt ?? 0).toBeGreaterThanOrEqual(started ?? 0);
+    await restarted.setIsolationMode({ mode: "normal" });
+    await restarted.confirmIsolationMode({ mode: "normal" });
     await restarted.clear();
     const afterClear = await restarted.getSnapshot();
     expect(afterClear.selectedMode).toBe("normal");
@@ -247,6 +259,15 @@ describe("iOS stability diagnostics", () => {
     expect(
       read("ios/App/App/plugins/EchoStabilityDiagnostics/EchoStabilityStore.swift"),
     ).toContain("controlOutcomes");
+    expect(
+      read("ios/App/App/plugins/EchoStabilityDiagnostics/EchoStabilityStore.swift"),
+    ).toContain("recoveringSameTest");
+    expect(read("src/lib/structuralScrollControl.ts")).not.toContain(
+      "querySelectorAll(\"*\")",
+    );
+    expect(read("src/lib/structuralScrollControl.ts")).toContain(
+      "countBoundedOverflowSurfaces",
+    );
     expect(read("src/router/AppRouter.tsx")).not.toMatch(
       /iosStabilityDiagnostics[\s\S]{0,180}RequireAuthRoute/,
     );

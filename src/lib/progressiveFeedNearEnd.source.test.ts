@@ -118,7 +118,7 @@ describe("ProgressiveFeed near-end load reliability", () => {
     );
   });
 
-  it("10. hidden Home clears expecting/nearEnd but preserves noGrowthBlocked budget", () => {
+  it("10. hidden Home clears expecting but preserves noGrowthBlocked budget", () => {
     const hideAt = feed.indexOf(
       "Persistent tabs: when hidden, clear guard/loading"
     );
@@ -129,7 +129,7 @@ describe("ProgressiveFeed near-end load reliability", () => {
     expect(nextBlockAt).toBeGreaterThan(hideAt);
     const hideBlock = feed.slice(hideAt, nextBlockAt);
     expect(hideBlock).toContain("setExpectingPageLatch(false)");
-    expect(hideBlock).toContain("setNearEnd(false)");
+    expect(hideBlock).not.toContain("setNearEnd");
     expect(hideBlock).toContain(
       "do NOT clear noGrowthBlocked or emptyDisplayStreak on hide"
     );

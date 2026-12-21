@@ -10,7 +10,7 @@ function read(rel: string): string {
 }
 
 describe("ProgressiveFeed R1A soft-refresh vs pagination priority", () => {
-  const feed = read("src/components/ProgressiveFeed.tsx");
+  const feed = read("src/components/ProgressiveFeed.tsx").replace(/\r\n/g, "\n");
   const home = read("src/pages/HomePage.tsx");
   const ownProfile = read("src/sections/profile/OwnProfilePostsSection.tsx");
   const otherProfile = read(
@@ -87,8 +87,14 @@ describe("ProgressiveFeed R1A soft-refresh vs pagination priority", () => {
   it("4. abandoned soft cannot overwrite items/hasMore — owns check before mutate", () => {
     const softMutate = feed.indexOf("ProgressiveFeed.softRefresh");
     expect(softMutate).toBeGreaterThan(-1);
-    const beforeMutate = feed.slice(softMutate - 800, softMutate);
+    const softLoadAt = feed.lastIndexOf(
+      "const loadResult = await loadItems(0, runLimit)",
+      softMutate
+    );
+    expect(softLoadAt).toBeGreaterThan(-1);
+    const beforeMutate = feed.slice(softLoadAt, softMutate);
     expect(beforeMutate).toContain("loadGenerationStillOwns");
+    expect(beforeMutate).toContain("return;");
   });
 
   it("5. soft finally clears softRefreshInFlight only when generation still owns", () => {

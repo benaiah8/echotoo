@@ -27,6 +27,8 @@ export interface UseAdaptiveBufferOptions {
   // Options
   enableConnectionAware?: boolean; // Whether to adjust based on connection
   enableScrollSpeedAware?: boolean; // Whether to adjust based on scroll speed
+  /** Owning scroll surface. Window remains the fallback for document-scrolled routes. */
+  scrollElement?: HTMLElement | null;
   isMobile?: boolean; // Whether device is mobile (auto-detect if not provided)
 
   // Scroll speed detection
@@ -80,6 +82,7 @@ export function useAdaptiveBuffer(
     scrollSpeedMultiplier = 1.2, // Fast scroll gets 1.2x buffer
     enableConnectionAware = true,
     enableScrollSpeedAware = true,
+    scrollElement = null,
     isMobile: providedIsMobile,
     scrollSpeedWindow = 500,
     fastScrollThreshold = 2, // pixels per millisecond
@@ -162,11 +165,13 @@ export function useAdaptiveBuffer(
   useEffect(() => {
     if (!enableScrollSpeedAware) return;
 
-    let lastPosition = window.scrollY;
+    const readPosition = () =>
+      scrollElement ? scrollElement.scrollTop : window.scrollY;
+    let lastPosition = readPosition();
     let lastTime = Date.now();
 
     const handleScroll = () => {
-      const currentPosition = window.scrollY;
+      const currentPosition = readPosition();
       const currentTime = Date.now();
       const deltaTime = currentTime - lastTime;
       const deltaPosition = Math.abs(currentPosition - lastPosition);
@@ -205,12 +210,13 @@ export function useAdaptiveBuffer(
       lastTime = currentTime;
     };
 
-    window.addEventListener("scroll", handleScroll, { passive: true });
+    const target: HTMLElement | Window = scrollElement ?? window;
+    target.addEventListener("scroll", handleScroll, { passive: true });
 
     return () => {
-      window.removeEventListener("scroll", handleScroll);
+      target.removeEventListener("scroll", handleScroll);
     };
-  }, [enableScrollSpeedAware, scrollSpeedWindow]);
+  }, [enableScrollSpeedAware, scrollElement, scrollSpeedWindow]);
 
   // Recalculate buffer when dependencies change
   useEffect(() => {

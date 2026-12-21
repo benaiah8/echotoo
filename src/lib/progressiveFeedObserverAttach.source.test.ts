@@ -10,7 +10,7 @@ function read(rel: string): string {
 }
 
 describe("ProgressiveFeed observer attach after bootstrap (P0)", () => {
-  const feed = read("src/components/ProgressiveFeed.tsx");
+  const feed = read("src/components/ProgressiveFeed.tsx").replace(/\r\n/g, "\n");
 
   it("1. sentinel callback ref bumps sentinelEpoch on DOM attach", () => {
     expect(feed).toContain("const [sentinelEpoch, setSentinelEpoch]");

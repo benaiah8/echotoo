@@ -142,9 +142,14 @@ final class EchoStabilityStore {
 
     func confirmMode(_ mode: String) {
         queue.sync {
-            appliedMode = allowedMode(mode)
+            let nextMode = allowedMode(mode)
+            let recoveringSameTest =
+                appliedMode == nextMode && currentTestStartedAt > 0
+            appliedMode = nextMode
             modeActivatedAt = Int(Date().timeIntervalSince1970 * 1000)
-            currentTestStartedAt = modeActivatedAt
+            if !recoveringSameTest {
+                currentTestStartedAt = modeActivatedAt
+            }
             noteControlOutcomeLocked(mode: appliedMode, survived: true)
             appendLocked(kind: "mode_applied", detail: [
                 "selectedMode": selectedMode,

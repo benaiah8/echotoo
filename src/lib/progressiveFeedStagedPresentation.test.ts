@@ -115,7 +115,7 @@ describe("progressiveFeedStagedPresentation", () => {
     const feed = readFileSync(
       join(process.cwd(), "src/components/ProgressiveFeed.tsx"),
       "utf8"
-    );
+    ).replace(/\r\n/g, "\n");
     expect(feed).toContain("commitAcceptedPageItems");
     expect(feed).toContain("stagedPresentingRef");
     expect(feed).toContain("cancelStagedPresentation");

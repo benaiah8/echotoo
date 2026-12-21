@@ -1,5 +1,6 @@
-import React, { ReactNode, useEffect } from "react";
+import React, { ReactNode, useEffect, useRef } from "react";
 import CapacitorNotchScrim from "../CapacitorNotchScrim";
+import { ancestorRetainedPaneOwnsScroll } from "../../lib/tabSwipe";
 
 interface Props {
   children: ReactNode;
@@ -20,12 +21,19 @@ export default function PrimaryPageContainer({
   topSafeArea = false,
   capacitorNotchScrim = false,
 }: Props) {
+  const rootRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
+    // Retained panes own their scroll. Resetting the document would compete
+    // with pane restoration. Document-scrolled routes still reset the window.
+    if (ancestorRetainedPaneOwnsScroll(rootRef.current)) return;
     window.scrollTo(0, 0);
   }, []);
 
   return (
-    <div className="w-full bg-[var(--app-canvas)] text-[var(--text)] min-h-screen flex flex-col">
+    <div
+      ref={rootRef}
+      className="w-full bg-[var(--app-canvas)] text-[var(--text)] min-h-screen flex flex-col"
+    >
       {/* Main single column */}
       <div
         className={`w-full app-container flex-1 relative ${
