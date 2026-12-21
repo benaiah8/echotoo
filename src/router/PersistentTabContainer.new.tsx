@@ -11,7 +11,9 @@
  */
 
 import React, {
+  Suspense,
   createContext,
+  lazy,
   useCallback,
   useContext,
   useEffect,
@@ -28,7 +30,18 @@ import {
   useNavigationType,
 } from "react-router-dom";
 import { logTabActive } from "../lib/tabVisibilityDebug";
-import { noteStability } from "../lib/iosStabilityDiagnostics";
+import {
+  getAppliedIsolationMode,
+  isHomeInnerScrollIsolationMode,
+  isHostInertIsolationMode,
+  isolationModeReady,
+  noteStability,
+  onIsolationModeReady,
+} from "../lib/iosStabilityDiagnostics";
+
+const HomeHostInertControl = __ECHOTOO_IOS_STABILITY_DIAGNOSTICS__
+  ? lazy(() => import("../pages/internal/HomeHostInertControl"))
+  : null;
 import {
   EMPTY_RETAINED_MOUNTS,
   nextRetainedMountState,
@@ -379,6 +392,28 @@ export function PersistentTabContainer({
   const navigate = useNavigate();
   const navigationType = useNavigationType();
   const pathForTab = backgroundPath ?? location.pathname;
+  const [homeIsolationReady, setHomeIsolationReady] = useState(isolationModeReady);
+  const [homeIsolationMode, setHomeIsolationMode] = useState(
+    getAppliedIsolationMode,
+  );
+  useEffect(
+    () =>
+      onIsolationModeReady(() => {
+        setHomeIsolationReady(true);
+        setHomeIsolationMode(getAppliedIsolationMode());
+      }),
+    [],
+  );
+  const hostInertHome =
+    __ECHOTOO_IOS_STABILITY_DIAGNOSTICS__ &&
+    homeIsolationReady &&
+    isHostInertIsolationMode(homeIsolationMode);
+  const homeInnerScroll =
+    __ECHOTOO_IOS_STABILITY_DIAGNOSTICS__ &&
+    homeIsolationReady &&
+    isHomeInnerScrollIsolationMode(homeIsolationMode);
+  const holdHomeUntilIsolationReady =
+    __ECHOTOO_IOS_STABILITY_DIAGNOSTICS__ && !homeIsolationReady;
 
   // DERIVED STATE: Compute active tab from URL (single source of truth)
   // useMemo caches result, only recomputes when pathname changes
@@ -907,7 +942,7 @@ export function PersistentTabContainer({
     height: "100%",
     minHeight: 0,
     overflowX: "hidden",
-    overflowY: "auto",
+    overflowY: tab === "home" && homeInnerScroll ? "hidden" : "auto",
     overscrollBehavior: "contain",
     WebkitOverflowScrolling: "touch",
     // The pane is the nearest scroll container. Host pan-y does not decide
@@ -961,7 +996,15 @@ export function PersistentTabContainer({
           }}
           style={paneStyle("home")}
         >
-          {mounted.home ? <HomePage key={ownerKey} /> : null}
+          {mounted.home && !holdHomeUntilIsolationReady ? (
+            hostInertHome && HomeHostInertControl ? (
+              <Suspense fallback={null}>
+                <HomeHostInertControl key={ownerKey} />
+              </Suspense>
+            ) : (
+              <HomePage key={ownerKey} />
+            )
+          ) : null}
         </div>
 
         {/* People — first visit, then retained for this account */}

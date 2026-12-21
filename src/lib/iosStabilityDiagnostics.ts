@@ -42,6 +42,10 @@ export type IsolationMode =
   | "minimal-post-observers-off"
   | "minimal-top-bar-off"
   | "minimal-all-off"
+  | "host-inert"
+  | "home-route-inert"
+  | "progressive-inert"
+  | "all-off-inner-scroll"
   | "bare"
   | "shell"
   | "chrome";
@@ -60,32 +64,75 @@ export function isMinimalMediaIsolationMode(
     mode === "minimal-rails-off" ||
     mode === "minimal-post-observers-off" ||
     mode === "minimal-top-bar-off" ||
-    mode === "minimal-all-off"
+    mode === "minimal-all-off" ||
+    mode === "home-route-inert" ||
+    mode === "progressive-inert" ||
+    mode === "all-off-inner-scroll"
+  );
+}
+
+export function isHostInertIsolationMode(mode: string | undefined): boolean {
+  return mode === "host-inert";
+}
+
+export function isHomeRouteInertIsolationMode(
+  mode: string | undefined,
+): boolean {
+  return mode === "home-route-inert";
+}
+
+export function isProgressiveInertIsolationMode(
+  mode: string | undefined,
+): boolean {
+  return mode === "progressive-inert";
+}
+
+export function isHomeInnerScrollIsolationMode(
+  mode: string | undefined,
+): boolean {
+  return mode === "all-off-inner-scroll";
+}
+
+export function isHomeAllOffFamilyIsolationMode(
+  mode: string | undefined,
+): boolean {
+  return (
+    mode === "minimal-all-off" ||
+    mode === "home-route-inert" ||
+    mode === "progressive-inert" ||
+    mode === "all-off-inner-scroll"
   );
 }
 
 export function isHomeRailsOffIsolationMode(
   mode: string | undefined,
 ): boolean {
-  return mode === "minimal-rails-off" || mode === "minimal-all-off";
+  return (
+    mode === "minimal-rails-off" || isHomeAllOffFamilyIsolationMode(mode)
+  );
 }
 
 export function isHomePostObserversOffIsolationMode(
   mode: string | undefined,
 ): boolean {
-  return mode === "minimal-post-observers-off" || mode === "minimal-all-off";
+  return (
+    mode === "minimal-post-observers-off" ||
+    isHomeAllOffFamilyIsolationMode(mode)
+  );
 }
 
 export function isHomeTopBarOffIsolationMode(
   mode: string | undefined,
 ): boolean {
-  return mode === "minimal-top-bar-off" || mode === "minimal-all-off";
+  return (
+    mode === "minimal-top-bar-off" || isHomeAllOffFamilyIsolationMode(mode)
+  );
 }
 
 export function isHomeAttentionOffIsolationMode(
   mode: string | undefined,
 ): boolean {
-  return mode === "minimal-all-off";
+  return isHomeAllOffFamilyIsolationMode(mode);
 }
 
 function safeIsolationMode(mode: string | undefined): IsolationMode {
@@ -95,6 +142,10 @@ function safeIsolationMode(mode: string | undefined): IsolationMode {
     mode === "minimal-post-observers-off" ||
     mode === "minimal-top-bar-off" ||
     mode === "minimal-all-off" ||
+    mode === "host-inert" ||
+    mode === "home-route-inert" ||
+    mode === "progressive-inert" ||
+    mode === "all-off-inner-scroll" ||
     mode === "bare" ||
     mode === "shell" ||
     mode === "chrome"
@@ -322,6 +373,10 @@ export function sampleHomeSubsystemAdmission(root: Element | null): {
   attentionSubscriptions: number;
   mediaSuppressed: boolean;
   topBarMounted: number;
+  inertItems: number;
+  hostInertMounted: number;
+  innerScrollMounted: number;
+  progressiveFeedMounted: number;
 } {
   const mode = getAppliedIsolationMode();
   const empty = {
@@ -336,6 +391,10 @@ export function sampleHomeSubsystemAdmission(root: Element | null): {
     attentionSubscriptions: readActiveSocialAttentionSubscriptions(),
     mediaSuppressed: isMinimalMediaIsolationMode(mode),
     topBarMounted: 0,
+    inertItems: 0,
+    hostInertMounted: 0,
+    innerScrollMounted: 0,
+    progressiveFeedMounted: 0,
   };
   if (!enabled() || !root) return empty;
   return {
@@ -347,6 +406,11 @@ export function sampleHomeSubsystemAdmission(root: Element | null): {
     railPlaceholders: root.querySelectorAll("[data-home-rail-placeholder]")
       .length,
     topBarMounted: root.querySelectorAll('[data-home-top-bar="live"]').length,
+    inertItems: root.querySelectorAll("[data-home-inert-item]").length,
+    hostInertMounted: root.querySelectorAll("[data-home-host-inert]").length,
+    innerScrollMounted: root.querySelectorAll("[data-home-inner-scroll]").length,
+    progressiveFeedMounted: root.querySelectorAll("[data-progressive-feed]")
+      .length,
   };
 }
 
@@ -663,6 +727,10 @@ export function formatStabilityReport(input: {
     `topBarSuppressed: ${isHomeTopBarOffIsolationMode(input.snapshot.appliedMode || "normal")}`,
     `attentionSuppressed: ${isHomeAttentionOffIsolationMode(input.snapshot.appliedMode || "normal")}`,
     `minimalMediaPolicy: ${isMinimalMediaIsolationMode(input.snapshot.appliedMode || "normal")}`,
+    `hostInert: ${isHostInertIsolationMode(input.snapshot.appliedMode || "normal")}`,
+    `homeRouteInert: ${isHomeRouteInertIsolationMode(input.snapshot.appliedMode || "normal")}`,
+    `progressiveInert: ${isProgressiveInertIsolationMode(input.snapshot.appliedMode || "normal")}`,
+    `innerScroll: ${isHomeInnerScrollIsolationMode(input.snapshot.appliedMode || "normal")}`,
     `modeActivatedAt: ${input.snapshot.modeActivatedAt || "unknown"}`,
     `currentTestStartedAt: ${input.snapshot.currentTestStartedAt || input.snapshot.modeActivatedAt || "unknown"}`,
     `reducedInstrumentation: ${input.snapshot.reducedInstrumentation === true}`,

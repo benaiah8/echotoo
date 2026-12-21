@@ -7,6 +7,7 @@
 } from "react";
 import HomeHangoutSection from "./HomeHangoutSection";
 import HomeEventRailPlaceholder from "./HomeEventRailPlaceholder";
+import HomeInertFeedPlaceholder from "./HomeInertFeedPlaceholder";
 import { type FeedItem } from "../../api/queries/getPublicFeed";
 import Post from "../../components/Post";
 import PostSkeleton from "../../components/skeletons/PostSkeleton";
@@ -226,6 +227,7 @@ export default function HomePostsSection({
   const prefetchedRef = useRef(false);
   const homeDiagnosticIsolation = useHomeDiagnosticIsolation();
   const railsOff = homeDiagnosticIsolation.railsOff;
+  const progressiveInert = homeDiagnosticIsolation.progressiveInert;
 
   /** Auth user id (matches PostDetailBody owner check: session user id vs post.author_id). */
   const [authUserId, setAuthUserId] = useState<string | null>(null);
@@ -340,6 +342,21 @@ export default function HomePostsSection({
         });
       }
 
+      if (progressiveInert) {
+        return (
+          <React.Fragment
+            key={getHomeFeedItemPresentationKey(
+              item as WithHomeFeedPresentationKey<FeedItem>
+            )}
+          >
+            <HomeInertFeedPlaceholder index={index} />
+            {shouldInjectRail ? (
+              <HomeEventRailPlaceholder variant="injected" />
+            ) : null}
+          </React.Fragment>
+        );
+      }
+
       return (
         <React.Fragment
           key={getHomeFeedItemPresentationKey(
@@ -409,6 +426,7 @@ export default function HomePostsSection({
       explicitContentFilters,
       matchedScheduleDayKeyFor,
       railsOff,
+      progressiveInert,
     ],
   );
 
@@ -578,7 +596,14 @@ export default function HomePostsSection({
     (!showTagFallback || fallbackItems.length === 0);
 
   const renderSpotlightPost = useCallback(
-    (item: FeedItem, keyPrefix = "spotlight") => (
+    (item: FeedItem, keyPrefix = "spotlight") =>
+      progressiveInert ? (
+        <HomeInertFeedPlaceholder
+          key={`${keyPrefix}-${item.id}`}
+          index={0}
+          label="Home placeholder"
+        />
+      ) : (
       <Post
         key={`${keyPrefix}-${item.id}`}
         postId={item.id}
@@ -598,8 +623,8 @@ export default function HomePostsSection({
         publishedListOrigin="feed"
         listVideoHostId={PUBLISHED_LIST_VIDEO_HOST.home}
       />
-    ),
-    [isVisible, authUserId, matchedScheduleDayKeyFor],
+      ),
+    [isVisible, authUserId, matchedScheduleDayKeyFor, progressiveInert],
   );
 
   const showDateSpotlightEmptyNotice =

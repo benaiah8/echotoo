@@ -82,4 +82,34 @@ describe("Home subsystem isolation controls", () => {
     expect(hook).toContain("if (!visibleRef.current) return;");
     expect(hook).not.toContain("querySelectorAll");
   });
+
+  it("mounts reverse-isolation controls on the real host before HomePage can run", () => {
+    const host = read("src/router/PersistentTabContainer.new.tsx");
+    const home = read("src/pages/HomePage.tsx");
+    const posts = read("src/sections/home/HomePostsSection.tsx");
+    const inert = read("src/sections/home/HomeInertFeedPlaceholder.tsx");
+    const routeInert = read("src/sections/home/HomeRouteInertFeed.tsx");
+    expect(host).toContain("holdHomeUntilIsolationReady");
+    expect(host).toContain("HomeHostInertControl");
+    expect(host).toContain("<HomePage");
+    expect(read("src/pages/internal/HomeHostInertControl.tsx")).not.toContain(
+      'from "../../pages/HomePage"',
+    );
+    expect(read("src/pages/internal/HomeHostInertControl.tsx")).not.toContain(
+      "<HomePage",
+    );
+    expect(read("src/pages/internal/HomeHostInertControl.tsx")).not.toContain(
+      "ProgressiveFeed",
+    );
+    expect(home).toContain("HomeRouteInertFeed");
+    expect(routeInert).not.toContain("<ProgressiveFeed");
+    expect(routeInert).not.toContain('from "../../components/ProgressiveFeed"');
+    expect(routeInert).not.toContain("<Post");
+    expect(posts).toContain("progressiveInert");
+    expect(posts).toContain("<HomeInertFeedPlaceholder");
+    expect(inert).not.toContain("<Post");
+    expect(inert).not.toContain("components/Post");
+    expect(home).toContain('data-home-inner-scroll="true"');
+    expect(host).toContain('tab === "home" && homeInnerScroll ? "hidden"');
+  });
 });

@@ -4880,6 +4880,7 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
     <div
       ref={containerRef as React.RefObject<HTMLDivElement>}
       className="w-full"
+      data-progressive-feed="true"
     >
       {itemsErrorCopy ? (
         <FeedLoadErrorState

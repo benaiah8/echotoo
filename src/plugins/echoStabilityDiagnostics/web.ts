@@ -17,6 +17,10 @@ function safeMode(mode: string | undefined): string {
     mode === "minimal-post-observers-off" ||
     mode === "minimal-top-bar-off" ||
     mode === "minimal-all-off" ||
+    mode === "host-inert" ||
+    mode === "home-route-inert" ||
+    mode === "progressive-inert" ||
+    mode === "all-off-inner-scroll" ||
     mode === "bare" ||
     mode === "shell" ||
     mode === "chrome"

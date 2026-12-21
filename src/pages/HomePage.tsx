@@ -42,6 +42,7 @@ import {
   useHomeDiagnosticIsolation,
 } from "../lib/homeMinimalPresentation";
 import HomeEventRailPlaceholder from "../sections/home/HomeEventRailPlaceholder";
+import HomeRouteInertFeed from "../sections/home/HomeRouteInertFeed";
 import { Paths } from "../router/Paths";
 import {
   useTabActive,
@@ -119,6 +120,7 @@ import {
 } from "../lib/homeBrowseScrollReloadDebug";
 import { useHomePullToRefresh } from "../hooks/useHomePullToRefresh";
 import {
+  homeVerticalScrollElement,
   retainedPaneElement,
   retainedPaneScrollTop,
   writeRetainedPaneScrollTop,
@@ -229,11 +231,11 @@ function HomePage() {
   const homeScrollRootRef = useRef<HTMLElement | null>(null);
   const [homeScrollRootToken, setHomeScrollRootToken] = useState(0);
   useLayoutEffect(() => {
-    const pane = retainedPaneElement("home");
+    const pane = homeVerticalScrollElement() ?? retainedPaneElement("home");
     if (homeScrollRootRef.current === pane) return;
     homeScrollRootRef.current = pane;
     setHomeScrollRootToken((token) => token + 1);
-  }, []);
+  }, [homeDiagnosticIsolation.innerScroll, homeDiagnosticIsolation.ready]);
 
   // At top: main bar is full-width flush; scrolled: pill shape. Hysteresis prevents flicker at boundary.
   // Suspend while Home tab is display:none keep-alive so scroll work does not compete with other tabs.
@@ -1560,8 +1562,9 @@ function HomePage() {
       // Invalidate in-flight restore rAFs from a prior shell reveal (supersede).
       browseScrollRestoreGenRef.current += 1;
       const homePane = retainedPaneElement("home");
-      if (homePane && homePane.style.display !== "none") {
-        latestScrollRef.current = homePane.scrollTop;
+      const homeOwner = homeVerticalScrollElement();
+      if (homePane && homePane.style.display !== "none" && homeOwner) {
+        latestScrollRef.current = homeOwner.scrollTop;
       }
       if (!homePostSearchActiveRef.current) {
         const y = resolveHomeBrowseScrollYForLeave({
@@ -1573,9 +1576,9 @@ function HomePage() {
       }
     }
 
+    const homeOwner = homeVerticalScrollElement();
     const homePaneOwnsScroll =
-      retainedPaneElement("home") != null &&
-      getComputedStyle(retainedPaneElement("home")!).overflowY === "auto";
+      homeOwner != null && getComputedStyle(homeOwner).overflowY === "auto";
 
     if (!wasVisible && nowVisible && !homePaneOwnsScroll) {
       if (reloadInitActive) {
@@ -1817,22 +1820,24 @@ function HomePage() {
       latestScrollRef.current = retainedPaneScrollTop("home");
       noteHomeScrollSample(latestScrollRef.current);
     };
-    const pane = retainedPaneElement("home");
+    const pane = homeVerticalScrollElement() ?? retainedPaneElement("home");
     const target: HTMLElement | Window = pane ?? window;
     target.addEventListener("scroll", onScroll, { passive: true });
     if (__ECHOTOO_IOS_STABILITY_DIAGNOSTICS__ && pane) {
       const mode = getAppliedIsolationMode();
       captureStructuralGeometry({
-        root: pane,
+        root: retainedPaneElement("home"),
         scroller: pane,
         control: mode,
-        chrome: "fixed-in-pane",
+        chrome: homeDiagnosticIsolation.innerScroll
+          ? "inner-scroll"
+          : "fixed-in-pane",
         retainedPanes: 5,
         placeholders: 0,
-        feedScheduling: true,
+        feedScheduling: !homeDiagnosticIsolation.routeInert,
         boundary: "init",
       });
-      noteHomeSubsystemAdmission(pane, "init");
+      noteHomeSubsystemAdmission(retainedPaneElement("home"), "init");
     }
     return () => {
       target.removeEventListener("scroll", onScroll);
@@ -1845,7 +1850,13 @@ function HomePage() {
         saveScrollPosition(browseFeedCacheKey, latestScrollRef.current);
       }
     };
-  }, [browseFeedCacheKey, saveScrollPosition]);
+  }, [
+    browseFeedCacheKey,
+    saveScrollPosition,
+    homeDiagnosticIsolation.innerScroll,
+    homeDiagnosticIsolation.ready,
+    homeDiagnosticIsolation.routeInert,
+  ]);
 
   // [REFACTOR] Removed hydrate/SWR/trim functions - ProgressiveFeed handles all loading
   // This eliminates race conditions and duplicate API calls
@@ -2527,7 +2538,9 @@ function HomePage() {
                 />
               )}
             </div>
-          ) : (
+          ) : homeDiagnosticIsolation.routeInert ? (
+              <HomeRouteInertFeed />
+            ) : (
             <HomePostsSection
               key={`home-posts-search-${searchFeedCacheKey}-e${homeRefreshEpoch}`}
               suppressBrowseRails
@@ -2568,7 +2581,7 @@ function HomePage() {
     </>
   );
 
-  return (
+  const homeRouteTree = (
     <>
       {isHomeTabActive &&
       !homePostSearchActive &&
@@ -2702,6 +2715,10 @@ function HomePage() {
                   />
                 )}
               </div>
+            ) : homeDiagnosticIsolation.routeInert ? (
+              <HomeRouteInertFeed
+                initialCount={browseVerticalWarmInitialItemsStamped?.length}
+              />
             ) : (
               <HomePostsSection
                 key={
@@ -2784,7 +2801,29 @@ function HomePage() {
           </HomeSearchLayer>
         ) : null}
       </PrimaryPageContainer>
+    </>
+  );
 
+  return (
+    <>
+      {homeDiagnosticIsolation.innerScroll ? (
+        <div
+          data-home-inner-scroll="true"
+          data-vertical-scroll="true"
+          style={{
+            height: "100%",
+            overflowX: "hidden",
+            overflowY: "auto",
+            overscrollBehavior: "contain",
+            WebkitOverflowScrolling: "touch",
+            touchAction: "pan-y",
+          }}
+        >
+          {homeRouteTree}
+        </div>
+      ) : (
+        homeRouteTree
+      )}
       <WelcomeModal
         isOpen={showInfoModal}
         onClose={handleWelcomeClose}

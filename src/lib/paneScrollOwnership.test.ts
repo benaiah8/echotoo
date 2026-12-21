@@ -59,6 +59,26 @@ describe("retained pane scroll ownership", () => {
     expect(container).toContain("window.scrollTo(0, 0)");
   });
 
+  it("writes diagnostic Home restoration to the inner scroller", () => {
+    const pane = document.createElement("div");
+    pane.setAttribute("data-tab", "home");
+    pane.style.overflowY = "hidden";
+    const inner = document.createElement("div");
+    inner.setAttribute("data-home-inner-scroll", "true");
+    inner.style.overflowY = "auto";
+    Object.defineProperty(inner, "scrollHeight", { value: 2000 });
+    Object.defineProperty(inner, "clientHeight", { value: 700 });
+    pane.appendChild(inner);
+    document.body.appendChild(pane);
+    const windowScroll = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    writeRetainedPaneScrollTop("home", 160);
+    expect(inner.scrollTop).toBe(160);
+    expect(pane.scrollTop).toBe(0);
+    expect(windowScroll).not.toHaveBeenCalled();
+    windowScroll.mockRestore();
+    pane.remove();
+  });
+
   it("Home restoration no longer defaults to window.scrollTo", () => {
     const helpers = read("src/lib/homeBrowseScrollPosition.ts");
     expect(helpers).toContain('writeRetainedPaneScrollTop("home", y)');

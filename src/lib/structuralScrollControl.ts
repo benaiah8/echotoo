@@ -28,6 +28,10 @@ export function structuralControlLabel(mode: IsolationMode): string {
   if (mode === "minimal-post-observers-off") return "Minimal Post Observers Off";
   if (mode === "minimal-top-bar-off") return "Minimal — Top Bar Off";
   if (mode === "minimal-all-off") return "Minimal — All Off";
+  if (mode === "host-inert") return "Real Host — Inert Home";
+  if (mode === "home-route-inert") return "Home Route — Inert Feed";
+  if (mode === "progressive-inert") return "ProgressiveFeed — Inert Items";
+  if (mode === "all-off-inner-scroll") return "All Off — Inner Scroll";
   return "Normal Home";
 }
 

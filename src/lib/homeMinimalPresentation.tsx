@@ -13,10 +13,14 @@ import React, {
 import {
   getAppliedIsolationMode,
   isHomeAttentionOffIsolationMode,
+  isHomeInnerScrollIsolationMode,
   isHomePostObserversOffIsolationMode,
   isHomeRailsOffIsolationMode,
+  isHomeRouteInertIsolationMode,
   isHomeTopBarOffIsolationMode,
+  isHostInertIsolationMode,
   isMinimalMediaIsolationMode,
+  isProgressiveInertIsolationMode,
   isolationModeReady,
   onIsolationModeReady,
   type IsolationMode,
@@ -54,6 +58,10 @@ export function useHomeDiagnosticIsolation(): {
   topBarOff: boolean;
   attentionOff: boolean;
   mediaMinimal: boolean;
+  hostInert: boolean;
+  routeInert: boolean;
+  progressiveInert: boolean;
+  innerScroll: boolean;
 } {
   const [{ ready, mode }, setState] = useState(readHomeDiagnosticState);
 
@@ -74,6 +82,10 @@ export function useHomeDiagnosticIsolation(): {
     topBarOff: !ready || isHomeTopBarOffIsolationMode(mode),
     attentionOff: !ready || isHomeAttentionOffIsolationMode(mode),
     mediaMinimal: !ready || isMinimalMediaIsolationMode(mode),
+    hostInert: ready && isHostInertIsolationMode(mode),
+    routeInert: ready && isHomeRouteInertIsolationMode(mode),
+    progressiveInert: ready && isProgressiveInertIsolationMode(mode),
+    innerScroll: ready && isHomeInnerScrollIsolationMode(mode),
   };
 }
 

@@ -48,18 +48,45 @@ export function retainedPaneOwnsScroll(pane: HTMLElement): boolean {
   return overflowY === "auto" || overflowY === "scroll";
 }
 
+/** Diagnostic Home inner scroller, when that control is active. */
+export function homeInnerScrollElement(): HTMLElement | null {
+  if (typeof document === "undefined") return null;
+  const el = document.querySelector(
+    '[data-tab="home"] [data-home-inner-scroll="true"]',
+  );
+  return el instanceof HTMLElement ? el : null;
+}
+
+/** The surface that currently owns Home vertical scrolling. */
+export function homeVerticalScrollElement(): HTMLElement | null {
+  const inner = homeInnerScrollElement();
+  if (inner && retainedPaneOwnsScroll(inner)) return inner;
+  const pane = retainedPaneElement("home");
+  if (pane && retainedPaneOwnsScroll(pane)) return pane;
+  return pane;
+}
+
+function retainedScrollOwner(tab: string): HTMLElement | null {
+  if (tab === "home") return homeVerticalScrollElement();
+  return retainedPaneElement(tab);
+}
+
 /** True when this node lives in a retained pane that owns vertical scrolling. */
 export function ancestorRetainedPaneOwnsScroll(
   node: Element | null,
 ): boolean {
   if (!node || typeof window === "undefined") return false;
   const pane = node.closest("[data-tab]");
-  return pane instanceof HTMLElement && retainedPaneOwnsScroll(pane);
+  if (!(pane instanceof HTMLElement)) return false;
+  if (retainedPaneOwnsScroll(pane)) return true;
+  if (pane.getAttribute("data-tab") !== "home") return false;
+  const inner = homeInnerScrollElement();
+  return inner != null && retainedPaneOwnsScroll(inner);
 }
 
 /** Remaining scrollable distance of the owning Home surface. */
 export function retainedPaneMaxScrollY(tab: string): number {
-  const pane = retainedPaneElement(tab);
+  const pane = retainedScrollOwner(tab);
   if (pane && typeof window !== "undefined" && retainedPaneOwnsScroll(pane)) {
     return Math.max(0, pane.scrollHeight - pane.clientHeight);
   }
@@ -72,7 +99,7 @@ export function retainedPaneMaxScrollY(tab: string): number {
 
 /** The retained pane's scrollTop when that pane is the scrolling surface. */
 export function retainedPaneScrollTop(tab: string): number {
-  const pane = retainedPaneElement(tab);
+  const pane = retainedScrollOwner(tab);
   if (!pane || typeof window === "undefined") {
     return typeof window === "undefined" ? 0 : window.scrollY;
   }
@@ -89,7 +116,7 @@ export function writeRetainedPaneScrollTop(
   top: number,
   behavior: ScrollBehavior = "auto"
 ): void {
-  const pane = retainedPaneElement(tab);
+  const pane = retainedScrollOwner(tab);
   const next = Math.max(0, top);
   if (pane && retainedPaneOwnsScroll(pane)) {
     if (behavior === "auto") pane.scrollTop = next;
