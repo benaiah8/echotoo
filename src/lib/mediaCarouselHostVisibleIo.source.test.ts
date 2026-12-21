@@ -59,7 +59,9 @@ describe("MediaCarousel hostVisible autoplay IO (source)", () => {
 
   it("does not clear slide index on host visibility changes", () => {
     // Index reset remains tied to swiper instance key only.
-    expect(carousel).toMatch(/setIndex\(0\);\s*\}, \[swiperInstanceKey\]\);/);
+    expect(carousel).toMatch(
+      /setIndex\(0\);\s*setAutoplayStopped\(false\);\s*\}, \[swiperInstanceKey\]\);/,
+    );
     expect(carousel).not.toMatch(/setIndex\(0\);\s*\}, \[hostVisible/);
     expect(carousel).not.toMatch(/hostEligible[\s\S]{0,80}setIndex\(0\)/);
     expect(carousel).not.toMatch(/hostVisible[\s\S]{0,80}setIndex\(0\)/);

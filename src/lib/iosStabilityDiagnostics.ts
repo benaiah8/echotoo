@@ -7,6 +7,10 @@
 import { EchoStabilityDiagnostics } from "../plugins/echoStabilityDiagnostics";
 import type { StabilityEvent, StabilitySnapshot } from "../plugins/echoStabilityDiagnostics";
 import { sanitizeCrashText } from "./clientCrashSanitize";
+import {
+  appliedListMediaImplementation,
+  registerCorrectedListMediaIsolationReader,
+} from "./correctedListMedia";
 import { readActiveSocialAttentionSubscriptions } from "./social/socialActionAttention";
 import { readDocumentBootMarker } from "./documentBootMarker";
 import { getTabSlide } from "./tabSlideSession";
@@ -51,6 +55,8 @@ export type IsolationMode =
   | "flat-posts"
   | "no-swiper"
   | "no-key-details-scroller"
+  | "corrected-feed-media"
+  | "original-swiper-feed"
   | "bare"
   | "shell"
   | "chrome";
@@ -191,6 +197,8 @@ function safeIsolationMode(mode: string | undefined): IsolationMode {
     mode === "flat-posts" ||
     mode === "no-swiper" ||
     mode === "no-key-details-scroller" ||
+    mode === "corrected-feed-media" ||
+    mode === "original-swiper-feed" ||
     mode === "bare" ||
     mode === "shell" ||
     mode === "chrome"
@@ -203,6 +211,10 @@ function safeIsolationMode(mode: string | undefined): IsolationMode {
 export function getAppliedIsolationMode(): IsolationMode {
   return IOS_STABILITY_DIAGNOSTICS_ENABLED ? appliedIsolationMode : "normal";
 }
+
+registerCorrectedListMediaIsolationReader(() =>
+  IOS_STABILITY_DIAGNOSTICS_ENABLED ? getAppliedIsolationMode() : "normal",
+);
 
 export function isolationModeReady(): boolean {
   return isolationReady;
@@ -423,6 +435,13 @@ export function sampleHomeSubsystemAdmission(root: Element | null): {
   innerScrollMounted: number;
   progressiveFeedMounted: number;
   swiperRoots: number;
+  listSwiperRoots: number;
+  directSingleMediaFrames: number;
+  listMediaTracks: number;
+  publishedMediaSurfaces: number;
+  legacyMediaCarousels: number;
+  listVideoPlayers: number;
+  listImages: number;
   keyDetailsScrollers: number;
   keyDetailsFlat: number;
   staticMediaFrames: number;
@@ -447,6 +466,13 @@ export function sampleHomeSubsystemAdmission(root: Element | null): {
     innerScrollMounted: 0,
     progressiveFeedMounted: 0,
     swiperRoots: 0,
+    listSwiperRoots: 0,
+    directSingleMediaFrames: 0,
+    listMediaTracks: 0,
+    publishedMediaSurfaces: 0,
+    legacyMediaCarousels: 0,
+    listVideoPlayers: 0,
+    listImages: 0,
     keyDetailsScrollers: 0,
     keyDetailsFlat: 0,
     staticMediaFrames: 0,
@@ -469,6 +495,23 @@ export function sampleHomeSubsystemAdmission(root: Element | null): {
     progressiveFeedMounted: root.querySelectorAll("[data-progressive-feed]")
       .length,
     swiperRoots: root.querySelectorAll(".swiper").length,
+    listSwiperRoots: root.querySelectorAll(
+      '[data-published-media-surface] .swiper, [data-media-carousel-root] .swiper',
+    ).length,
+    directSingleMediaFrames: root.querySelectorAll(
+      '[data-list-media-single="true"]',
+    ).length,
+    listMediaTracks: root.querySelectorAll("[data-list-media-track]").length,
+    publishedMediaSurfaces: root.querySelectorAll("[data-published-media-surface]")
+      .length,
+    legacyMediaCarousels: root.querySelectorAll("[data-media-carousel-root]")
+      .length,
+    listVideoPlayers: root.querySelectorAll(
+      "[data-published-media-surface] video",
+    ).length,
+    listImages: root.querySelectorAll(
+      "[data-published-media-surface] img, [data-media-carousel-root] img",
+    ).length,
     keyDetailsScrollers: root.querySelectorAll(
       '[aria-label="Key details"].overflow-x-auto',
     ).length,
@@ -492,6 +535,7 @@ export function noteHomeSubsystemAdmission(
       boundary,
       appliedMode: getAppliedIsolationMode(),
       appliedControl: getAppliedIsolationMode(),
+      listMediaImplementation: appliedListMediaImplementation(),
       ...admission,
     },
     true,
@@ -816,6 +860,9 @@ export function formatStabilityReport(input: {
     `flatPosts: ${isFlatPostsIsolationMode(input.snapshot.appliedMode || "normal")}`,
     `noSwiper: ${isNoSwiperIsolationMode(input.snapshot.appliedMode || "normal")}`,
     `noKeyDetailsScroller: ${isNoKeyDetailsScrollerIsolationMode(input.snapshot.appliedMode || "normal")}`,
+    `correctedFeedMedia: ${(input.snapshot.appliedMode || "normal") === "corrected-feed-media" || (input.snapshot.appliedMode || "normal") === "normal"}`,
+    `originalSwiperFeed: ${(input.snapshot.appliedMode || "normal") === "original-swiper-feed"}`,
+    `listMediaImplementation: ${appliedListMediaImplementation()}`,
     `osVersion: ${input.snapshot.osVersion || "unknown"}`,
     `deviceModel: ${input.snapshot.deviceModel || "unknown"}`,
     `activeSurface: ${input.snapshot.lastTab || "unknown"}/${input.snapshot.lastFeed || "unknown"}`,

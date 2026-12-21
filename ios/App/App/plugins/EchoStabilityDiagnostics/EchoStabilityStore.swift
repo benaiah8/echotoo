@@ -193,7 +193,7 @@ final class EchoStabilityStore {
 
     private func allowedMode(_ mode: String) -> String {
         switch mode {
-        case "minimal", "minimal-rails-off", "minimal-post-observers-off", "minimal-top-bar-off", "minimal-all-off", "host-inert", "home-route-inert", "progressive-inert", "all-off-inner-scroll", "inert-cards", "flat-posts", "no-swiper", "no-key-details-scroller", "bare", "shell", "chrome":
+        case "minimal", "minimal-rails-off", "minimal-post-observers-off", "minimal-top-bar-off", "minimal-all-off", "host-inert", "home-route-inert", "progressive-inert", "all-off-inner-scroll", "inert-cards", "flat-posts", "no-swiper", "no-key-details-scroller", "corrected-feed-media", "original-swiper-feed", "bare", "shell", "chrome":
             return mode
         default:
             return "normal"

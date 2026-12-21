@@ -19,7 +19,12 @@ const CHECKPOINT =
     : "unknown";
 
 const ACTIVE_CONTROLS: Array<[IsolationMode, string]> = [
+  ["corrected-feed-media", "Corrected Feed Media"],
+  ["original-swiper-feed", "Original Swiper Feed"],
   ["normal", "Reset to Normal"],
+];
+
+const PREVIOUS_CONTROLS: Array<[IsolationMode, string]> = [
   ["progressive-inert", "ProgressiveFeed — Inert Items"],
   ["inert-cards", "Inert Cards"],
   ["flat-posts", "Flat Posts"],
@@ -27,9 +32,6 @@ const ACTIVE_CONTROLS: Array<[IsolationMode, string]> = [
   ["no-key-details-scroller", "No Key Details Scroller"],
   ["minimal-all-off", "Minimal — All Off"],
   ["all-off-inner-scroll", "All Off — Inner Scroll"],
-];
-
-const PREVIOUS_CONTROLS: Array<[IsolationMode, string]> = [
   ["host-inert", "Real Host — Inert Home"],
   ["home-route-inert", "Home Route — Inert Feed"],
   ["minimal", "D Minimal Home"],

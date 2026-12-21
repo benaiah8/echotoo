@@ -477,6 +477,16 @@ The Build 70 report mismatch is explained by two scopes: native `terminationCoun
 
 Prioritize ProgressiveFeed — Inert Items, then Flat Posts, then No Swiper and No Key Details Scroller, on Home and Saved. If Inert Items fails, use Host Inert, Home Route Inert, and Inner Scroll. If Inert Items survives and Flat Posts fails, remaining Post execution includes PostActions, SaveButton, LikeButton, caption logic, and subscriptions. Transforms and rounded clipping alone are insufficient because People photo tracks also use them. iOS is not stable until actual Normal application behavior passes physical testing. Build 74 is the next diagnostic candidate if workflow numbering continues.
 
+## iOS Build 72 full-functionality non-Swiper feed media
+
+Native Build 71 (`f0246e2`) isolated scrolling-list Swiper as the strongest shared Home and Saved trigger. Inert Cards, Flat Posts, and No Swiper survived. No Key Details Scroller and All Off Inner Scroll still terminated while Swiper remained. Key Details stayed active in surviving No Swiper sessions. The exact WebKit failure mechanism remains unknown; do not claim a proven Swiper or WebKit defect.
+
+The permanent correction replaces Swiper only in scrolling Post list media on native iOS. Single image and single video render directly through existing `ProgressiveImage` and `PublishedVideoPlayer` contracts. Multiple items use a shared previous/current/next transform track (`ListMediaTrack`) with local pointer ownership, `touch-action: pan-y`, adjacent-only commit, and no Swiper document listeners. Legacy eligible image autoplay keeps its interval, rewind, and loop semantics on a visibility-bounded timeout. Published list media stays non-looping and without added autoplay. Detail, fullscreen, create, and message lightboxes keep Swiper.
+
+Android and ordinary web retain the existing Swiper list path through `shouldUseCorrectedListMedia()`. Public iOS builds use the corrected path without opening Diagnostics. Diagnostic Corrected Feed Media and Original Swiper Feed are full-media comparisons only; they do not inherit Minimal suppression. Prior Minimal and structural controls remain under Previous Experiments until physical acceptance.
+
+Accept only after repeated full-media Home and Saved scrolling with images, videos, carousel gestures, pagination, and tab navigation, plus Created and a People spot-check. Zero new WebContent terminations in those corrected sessions is required within the exercised scope. After acceptance, review temporary diagnostics and the Original Swiper comparison for removal. Cross-platform adoption of the corrected list track is a separate later verification. iOS is not stable until that physical pass succeeds.
+
 ## App Store compliance backlog
 
 Age rating notices for Shared Location and Dating and Relationships must be completed before the next public app update. Review actual geographic and social discovery behavior, and keep user-generated content and messaging declarations truthful. China mainland distribution stays deferred unless explicitly authorized: do not submit the Security Assessment or AIGC declarations without verification. This pass does not change geographic release gates or app availability.

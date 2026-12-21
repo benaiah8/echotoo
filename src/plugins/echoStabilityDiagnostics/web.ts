@@ -25,6 +25,8 @@ function safeMode(mode: string | undefined): string {
     mode === "flat-posts" ||
     mode === "no-swiper" ||
     mode === "no-key-details-scroller" ||
+    mode === "corrected-feed-media" ||
+    mode === "original-swiper-feed" ||
     mode === "bare" ||
     mode === "shell" ||
     mode === "chrome"

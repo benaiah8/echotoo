@@ -1129,6 +1129,7 @@ function Post({
               hostVisible={slideshowHostVisible}
               listVideoHostId={listVideoHostId}
               framePolicy="stable-list"
+              listSurface
               expectedMediaCount={
                 typeof (post as { image_count?: unknown })?.image_count ===
                 "number"

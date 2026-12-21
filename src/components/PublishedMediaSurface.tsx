@@ -55,6 +55,8 @@ import PublishedMediaCarousel from "./detail/PublishedMediaCarousel";
 import PublishedVideoPlayer from "./detail/PublishedVideoPlayer";
 import { useHomeMinimalPresentation } from "../lib/homeMinimalPresentation";
 import DiagnosticStaticMediaFrame from "./DiagnosticStaticMediaFrame";
+import ListMediaTrack from "./ListMediaTrack";
+import { shouldUseCorrectedListMedia } from "../lib/correctedListMedia";
 
 export type PublishedMediaSurfaceMode = "detail" | "feed" | "profile";
 
@@ -816,6 +818,7 @@ function PublishedMediaListSurface({
   const videoOnly = isPublishedVideoOnly(mediaItems);
   const singleImage = isPublishedSingleImage(mediaItems);
   const multiMedia = mediaItems.length > 1;
+  const useCorrectedListMedia = shouldUseCorrectedListMedia();
   /** Single image needs intrinsic height; single video uses aspect-ratio frame + fill. */
   const intrinsicHeightFrame = singleImage;
   const frameStyle = publishedMediaFrameStyle(mediaItems, maxHeight, {
@@ -828,12 +831,260 @@ function PublishedMediaListSurface({
     ? `${frame} shadow-[0_5px_16px_rgba(245,201,65,0.22)]`
     : frame;
 
+  const renderPublishedListItem = (
+    item: PublishedMediaItem,
+    i: number,
+    active: boolean,
+  ) => {
+    if (item.kind === "image") {
+      return (
+        <div
+          className={
+            singleImage
+              ? "grid w-full place-items-center bg-black"
+              : "grid h-full w-full place-items-center bg-black"
+          }
+          role="button"
+          tabIndex={0}
+          aria-label="Open post"
+          data-published-image-slide
+          onClick={(e) => {
+            e.stopPropagation();
+            openDetailForImageTap(i);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              openDetailForImageTap(i);
+            }
+          }}
+        >
+          <ProgressiveImage
+            src={item.url}
+            alt=""
+            layout={singleImage ? "natural" : "fill"}
+            fit={singleImage ? "contain" : "cover"}
+            fillMinHeight={singleImage ? undefined : false}
+            className={
+              singleImage
+                ? "pointer-events-none w-full max-w-full select-none"
+                : "pointer-events-none h-full w-full max-h-full max-w-full select-none"
+            }
+            viewportWidth={800}
+            rootMargin="200px"
+            priority={i === 0 || active}
+            onNaturalSize={
+              multiMedia
+                ? (w, h) => reportImageNaturalSize(item.key, w, h)
+                : undefined
+            }
+          />
+        </div>
+      );
+    }
+
+    if (!active) {
+      return (
+        <div
+          className="h-full w-full max-h-full bg-black"
+          data-published-video-poster
+        >
+          {item.posterUrl ? (
+            <ProgressiveImage
+              src={item.posterUrl}
+              alt=""
+              layout="fill"
+              fit="cover"
+              fillMinHeight={false}
+              className="pointer-events-none h-full w-full max-h-full max-w-full select-none"
+              viewportWidth={800}
+              rootMargin="200px"
+            />
+          ) : (
+            <div className="h-full w-full bg-black" />
+          )}
+        </div>
+      );
+    }
+
+    return (
+      <div
+        className="h-full w-full max-h-full bg-black"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {homeMinimal.suppress ? (
+          <div
+            className="h-full w-full bg-black"
+            data-home-minimal-video="true"
+            data-home-minimal-geometry="approx"
+          />
+        ) : (
+          <PublishedVideoPlayer
+            item={item}
+            isActive={ownsPlayback && i === index}
+            isWarm={ownsWarm && !ownsPlayback && i === index}
+            mode={mode}
+            listPostId={postId}
+            listVisibilityRootRef={rootRef}
+            onVideoUpdated={onVideoUpdated}
+            onActualPlayingChange={onFrameActualPlayingChange}
+            registerListPlaybackPause={(pause) => {
+              listPlaybackPauseRef.current = pause;
+            }}
+            registerPlaybackCapture={(capture) => {
+              listPlaybackCaptureRef.current = capture;
+            }}
+            playbackHandoff={
+              feedReturnHandoff?.mediaKey === item.key ? feedReturnHandoff : null
+            }
+            onPlaybackHandoffConsumed={(generation) => {
+              consumePublishedVideoFeedDetailHandoff({
+                postId,
+                mediaKey: item.key,
+                direction: "to-feed",
+                origin: mode,
+              });
+              setFeedReturnHandoff((prev) =>
+                prev && prev.generation === generation ? null : prev,
+              );
+            }}
+            onRequestActivePlayback={() => {
+              setUserPausedKey(null);
+              setManualForceKey(item.key);
+              setPlaybackFailedKey(null);
+              const ownerId = publishedListVideoOwnerId(postId, item.key);
+              warmReleaseRef.current?.();
+              warmReleaseRef.current = null;
+              setOwnsWarm(false);
+              const claimed = requestPublishedListVideoOwnership({
+                ownerId,
+                hostId: listVideoHostId,
+                onRevoke: () => {
+                  listPlaybackPauseRef.current?.("ownership-revoked");
+                  setOwnsPlayback(false);
+                  releaseRef.current = null;
+                  setManualForceKey(null);
+                  setUserPausedKey((prev) => (prev === item.key ? null : prev));
+                },
+              });
+              if (!claimed) {
+                setOwnsPlayback(false);
+                setManualForceKey(null);
+                return;
+              }
+              releaseRef.current = claimed.release;
+              setOwnsPlayback(true);
+            }}
+            onManualPause={() => {
+              setUserPausedKey(item.key);
+            }}
+            userPaused={userPausedKey === item.key}
+            onPlaybackFailed={() => {
+              setPlaybackFailedKey(item.key);
+              setManualForceKey(null);
+              setUserPausedKey((prev) => (prev === item.key ? null : prev));
+              releaseRef.current?.();
+              releaseRef.current = null;
+              warmReleaseRef.current?.();
+              warmReleaseRef.current = null;
+              setOwnsPlayback(false);
+              setOwnsWarm(false);
+            }}
+            onRequestMixedFullscreen={() => {
+              openDetailAt(item.key, {
+                openImmersiveFullscreen: true,
+              });
+            }}
+          />
+        )}
+      </div>
+    );
+  };
+
+  if (useCorrectedListMedia) {
+    const onlyItem = mediaItems[0];
+    return (
+      <div
+        ref={rootRef}
+        className={className}
+        data-published-media-surface
+        data-published-media-mode={mode}
+        data-list-media-impl="corrected"
+        data-published-video-only={videoOnly ? "true" : undefined}
+        data-published-single-image={singleImage ? "true" : undefined}
+        data-published-multi-media={multiMedia ? "true" : undefined}
+        data-list-video-eligible={eligible ? "true" : "false"}
+        data-list-video-owns={ownsPlayback ? "true" : "false"}
+        data-list-video-warm={ownsWarm ? "true" : "false"}
+        data-list-media-single={slideCount === 1 ? "true" : undefined}
+      >
+        <div
+          className={frameClassName}
+          style={frameStyle}
+          data-published-media-frame
+          data-published-media-frame-playing={
+            frameActuallyPlaying ? "true" : undefined
+          }
+          onPointerDown={() => {
+            swipeStartIndexRef.current = index;
+            gestureMovedRef.current = false;
+          }}
+        >
+          {slideCount === 1 && onlyItem ? (
+            <div
+              className={
+                intrinsicHeightFrame
+                  ? "flex w-full items-center justify-center bg-black"
+                  : "flex h-full w-full items-center justify-center bg-black"
+              }
+            >
+              {renderPublishedListItem(onlyItem, 0, true)}
+            </div>
+          ) : (
+            <ListMediaTrack
+              count={slideCount}
+              index={index}
+              wrap="none"
+              thresholdPx={MIXED_HERO_SWIPE_THRESHOLD_PX}
+              hostVisible={hostVisible}
+              intrinsicHeight={intrinsicHeightFrame}
+              onIndexChange={setIndex}
+              onGestureMoved={() => {
+                gestureMovedRef.current = true;
+              }}
+              renderSlot={(logicalIndex, role) => {
+                const item = mediaItems[logicalIndex];
+                if (!item) return null;
+                return (
+                  <div
+                    className={
+                      intrinsicHeightFrame
+                        ? "flex w-full items-center justify-center bg-black"
+                        : "flex h-full w-full items-center justify-center bg-black"
+                    }
+                  >
+                    {renderPublishedListItem(
+                      item,
+                      logicalIndex,
+                      role === "current",
+                    )}
+                  </div>
+                );
+              }}
+            />
+          )}
+        </div>
+        <ListPagination count={slideCount} activeIndex={index} />
+      </div>
+    );
+  }
   return (
     <div
       ref={rootRef}
       className={className}
       data-published-media-surface
       data-published-media-mode={mode}
+      data-list-media-impl="swiper"
       data-published-video-only={videoOnly ? "true" : undefined}
       data-published-single-image={singleImage ? "true" : undefined}
       data-published-multi-media={multiMedia ? "true" : undefined}

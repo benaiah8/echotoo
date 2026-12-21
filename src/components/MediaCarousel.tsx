@@ -25,6 +25,9 @@ import ProgressiveImage from "./ui/ProgressiveImage";
 import { useHomeMinimalPresentation } from "../lib/homeMinimalPresentation";
 import MediaGalleryLightbox from "./MediaGalleryLightbox";
 import DiagnosticStaticMediaFrame from "./DiagnosticStaticMediaFrame";
+import ListMediaTrack from "./ListMediaTrack";
+import { shouldUseCorrectedListMedia } from "../lib/correctedListMedia";
+import { nextListMediaAutoplayIndex } from "../lib/listMediaTrackGesture";
 
 type Props = {
   images: string[];
@@ -69,6 +72,10 @@ type Props = {
    * Feed `image_count` when known — reserves multi frame before full gallery hydrates.
    */
   expectedMediaCount?: number;
+  /**
+   * Feed/Profile list cards. Detail and Create omit this and keep Swiper.
+   */
+  listSurface?: boolean;
 };
 
 type SlideItem = { src: string; originalIndex: number };
@@ -94,6 +101,7 @@ export default function MediaCarousel({
   onActiveIndexChange,
   framePolicy = "default",
   expectedMediaCount,
+  listSurface = false,
 }: Props) {
   const homeMinimal = useHomeMinimalPresentation();
   const swiperRef = useRef<SwiperType | null>(null);
@@ -138,6 +146,7 @@ export default function MediaCarousel({
   }, [images, failedImages]);
 
   const slideCount = slideItems.length;
+  const useCorrectedListMedia = listSurface && shouldUseCorrectedListMedia();
   const shouldAutoplay = autoplay && slideCount > 1 && homeMinimal.swiperEnabled;
   /** Swiper loop needs enough duplicates; 2-slide autoplay uses rewind instead (no loop warnings). */
   const slideshowLoop = shouldAutoplay && slideCount >= 3;
@@ -161,9 +170,15 @@ export default function MediaCarousel({
   );
 
   const goTo = (slideIdx: number) => {
+    const clamped = Math.max(0, Math.min(slideCount - 1, slideIdx));
+    if (useCorrectedListMedia) {
+      setIndex(clamped);
+      const original = slideItems[clamped]?.originalIndex ?? clamped;
+      onActiveIndexChange?.(original);
+      return;
+    }
     const swiper = swiperRef.current;
     if (!swiper || slideCount <= 1) return;
-    const clamped = Math.max(0, Math.min(slideCount - 1, slideIdx));
     if (swiper.params.loop && typeof swiper.slideToLoop === "function") {
       swiper.slideToLoop(clamped);
     } else {
@@ -183,6 +198,7 @@ export default function MediaCarousel({
         ? slideIdx
         : Math.max(0, Math.min(slideCount - 1, activeIndex));
     setIndex((prev) => (prev === target ? prev : target));
+    if (useCorrectedListMedia) return;
     const swiper = swiperRef.current;
     if (!swiper || slideCount <= 1) return;
     if (swiper.realIndex === target) return;
@@ -191,7 +207,7 @@ export default function MediaCarousel({
     } else {
       swiper.slideTo(target);
     }
-  }, [activeIndex, slideCount, slideItems]);
+  }, [activeIndex, slideCount, slideItems, useCorrectedListMedia]);
 
   const imgFit =
     fit === "cover"
@@ -249,6 +265,8 @@ export default function MediaCarousel({
   }, []);
 
   const [swiperReady, setSwiperReady] = useState(false);
+  const [autoplayStopped, setAutoplayStopped] = useState(false);
+  const gestureMovedRef = useRef(false);
   const [inViewport, setInViewport] = useState(false);
   const [docVisible, setDocVisible] = useState(() =>
     typeof document !== "undefined"
@@ -283,6 +301,7 @@ export default function MediaCarousel({
 
   useEffect(() => {
     setIndex(0);
+    setAutoplayStopped(false);
   }, [swiperInstanceKey]);
 
   useEffect(() => {
@@ -315,7 +334,7 @@ export default function MediaCarousel({
       obscuredByOverlay ||
       !shouldAutoplay ||
       !containerRef.current ||
-      !swiperReady
+      (!useCorrectedListMedia && !swiperReady)
     ) {
       setInViewport(false);
       return;
@@ -349,13 +368,242 @@ export default function MediaCarousel({
     shouldAutoplay,
     swiperReady,
     swiperInstanceKey,
+    useCorrectedListMedia,
   ]);
 
   const nonAutoplayRewind = !shouldAutoplay && multiSlide;
+  const correctedWrap = slideshowLoop
+    ? "loop"
+    : slideshowRewind || nonAutoplayRewind
+      ? "rewind"
+      : "none";
+
+  useEffect(() => {
+    if (!useCorrectedListMedia || !allowPlayback || autoplayStopped) return;
+    const timer = window.setTimeout(() => {
+      setIndex((prev) => {
+        const next = nextListMediaAutoplayIndex({
+          currentIndex: prev,
+          count: slideCount,
+          wrap: correctedWrap,
+        });
+        if (next !== prev) {
+          const original = slideItems[next]?.originalIndex ?? next;
+          onActiveIndexChange?.(original);
+        }
+        return next;
+      });
+    }, AUTOPLAY_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [
+    allowPlayback,
+    autoplayStopped,
+    correctedWrap,
+    index,
+    onActiveIndexChange,
+    slideCount,
+    slideItems,
+    useCorrectedListMedia,
+  ]);
 
   if (!homeMinimal.swiperEnabled) {
     return (
       <DiagnosticStaticMediaFrame maxHeight={maxHeight} className={className} />
+    );
+  }
+
+  const renderLegacySlide = (
+    src: string,
+    originalIndex: number,
+    slideIdx: number,
+    active: boolean,
+  ) => {
+    const imageUrl = imgUrlPublic(src);
+    const isPrioritySlide = active || slideIdx === index;
+    const inner = (
+      <div
+        className={
+          singleImageNatural
+            ? "media-carousel-slide-inner w-full grid place-items-center"
+            : SLIDE_INNER
+        }
+        onClick={() => {
+          if (gestureMovedRef.current) return;
+          if (enableLightbox && !closingRef.current) {
+            setOpen(true);
+          }
+        }}
+        style={{
+          cursor: enableLightbox ? "zoom-in" : "default",
+        }}
+        aria-label={enableLightbox ? "View full size" : undefined}
+      >
+        {homeMinimal.suppress ? (
+          <div
+            className={`${imgClass} bg-[var(--surface-2)]`}
+            data-home-minimal-media="true"
+            data-home-minimal-geometry="approx"
+          />
+        ) : imageUrl ? (
+          <ProgressiveImage
+            src={imageUrl}
+            alt=""
+            layout={singleImageNatural ? "natural" : "fill"}
+            fit={
+              singleImageNatural
+                ? "contain"
+                : multiSlideFrame
+                  ? "cover"
+                  : fit === "contain"
+                    ? "contain"
+                    : "cover"
+            }
+            fillMinHeight={
+              singleImageNatural || applyMultiContentFrame ? false : "200px"
+            }
+            className={
+              singleImageNatural ? "w-full max-w-full select-none" : imgClass
+            }
+            viewportWidth={800}
+            rootMargin="400px"
+            priority={isPrioritySlide}
+            onError={() => handleImageError(originalIndex)}
+            onNaturalSize={
+              applyMultiContentFrame
+                ? (w, h) => reportImageNaturalSize(`image:${src}`, w, h)
+                : undefined
+            }
+          />
+        ) : src?.startsWith?.("data:image/") ? (
+          <img
+            src={src}
+            alt=""
+            className={imgClass}
+            draggable={false}
+            loading="lazy"
+            decoding="async"
+            onError={() => handleImageError(originalIndex)}
+          />
+        ) : null}
+      </div>
+    );
+    return (
+      <div
+        className={
+          singleImageNatural
+            ? "min-w-full w-full bg-[var(--surface)] grid place-items-center"
+            : "min-w-full h-full bg-[var(--surface)] grid place-items-center"
+        }
+      >
+        {inner}
+      </div>
+    );
+  };
+
+  const frameStyle = singleImageNatural
+    ? undefined
+    : applyMultiContentFrame && multiFrameStyle
+      ? multiFrameStyle
+      : { height: maxHeight };
+
+  if (useCorrectedListMedia) {
+    const onlySlide = slideItems[0];
+    return (
+      <>
+        <div
+          ref={containerRef}
+          className={`${frame} ${className}`}
+          style={frameStyle}
+          data-media-carousel-root
+          data-list-media-impl="corrected"
+          data-media-carousel-single={singleImageNatural ? "true" : undefined}
+          data-media-carousel-multi={multiSlideFrame ? "true" : undefined}
+          data-list-media-single={slideCount === 1 ? "true" : undefined}
+          onClickCapture={(event) => {
+            if (!gestureMovedRef.current) return;
+            event.preventDefault();
+            event.stopPropagation();
+            gestureMovedRef.current = false;
+          }}
+        >
+          {slideCount === 1 && onlySlide ? (
+            renderLegacySlide(onlySlide.src, onlySlide.originalIndex, 0, true)
+          ) : slideCount > 1 ? (
+            <ListMediaTrack
+              count={slideCount}
+              index={index}
+              wrap={correctedWrap}
+              thresholdPx={12}
+              hostVisible={hostVisible && hostEligible && !obscuredByOverlay}
+              onIndexChange={(next) => {
+                setIndex(next);
+                const original = slideItems[next]?.originalIndex ?? next;
+                onActiveIndexChange?.(original);
+              }}
+              onGestureMoved={() => {
+                gestureMovedRef.current = true;
+                setAutoplayStopped(true);
+              }}
+              renderSlot={(logicalIndex, role) => {
+                const slide = slideItems[logicalIndex];
+                if (!slide) return null;
+                return renderLegacySlide(
+                  slide.src,
+                  slide.originalIndex,
+                  logicalIndex,
+                  role === "current",
+                );
+              }}
+            />
+          ) : null}
+
+          {showDots && multiSlide && (
+            <div
+              className={`pointer-events-none absolute bottom-2 left-0 right-0 z-20 flex items-center justify-center gap-1.5 ${
+                interactiveDots ? "[&>button]:pointer-events-auto" : ""
+              }`}
+              aria-hidden={interactiveDots ? undefined : true}
+            >
+              {slideItems.map(({ originalIndex }, slideIdx) =>
+                interactiveDots ? (
+                  <button
+                    key={`dot-${originalIndex}`}
+                    type="button"
+                    onClick={() => goTo(slideIdx)}
+                    className={`h-2 rounded-full transition ${
+                      slideIdx === index
+                        ? "bg-[var(--text)] w-4"
+                        : "bg-[var(--text)]/50 w-2"
+                    }`}
+                    aria-label={`Go to image ${slideIdx + 1}`}
+                  />
+                ) : (
+                  <span
+                    key={`dot-${originalIndex}`}
+                    className={`h-2 rounded-full transition ${
+                      slideIdx === index
+                        ? "bg-[var(--text)] w-4"
+                        : "bg-[var(--text)]/50 w-2"
+                    }`}
+                  />
+                ),
+              )}
+            </div>
+          )}
+        </div>
+
+        {enableLightbox ? (
+          <MediaGalleryLightbox
+            images={slideItems.map((s) => s.src)}
+            open={open}
+            activeIndex={index}
+            onActiveIndexChange={(i) => {
+              setIndex(i);
+            }}
+            onClose={closeLightbox}
+          />
+        ) : null}
+      </>
     );
   }
 
@@ -364,13 +612,9 @@ export default function MediaCarousel({
       <div
         ref={containerRef}
         className={`${frame} ${className}`}
-        style={
-          singleImageNatural
-            ? undefined
-            : applyMultiContentFrame && multiFrameStyle
-              ? multiFrameStyle
-              : { height: maxHeight }
-        }
+        style={frameStyle}
+        data-media-carousel-root
+        data-list-media-impl={listSurface ? "swiper" : undefined}
         data-media-carousel-single={singleImageNatural ? "true" : undefined}
         data-media-carousel-multi={multiSlideFrame ? "true" : undefined}
       >

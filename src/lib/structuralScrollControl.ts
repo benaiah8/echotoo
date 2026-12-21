@@ -36,6 +36,8 @@ export function structuralControlLabel(mode: IsolationMode): string {
   if (mode === "flat-posts") return "Flat Posts";
   if (mode === "no-swiper") return "No Swiper";
   if (mode === "no-key-details-scroller") return "No Key Details Scroller";
+  if (mode === "corrected-feed-media") return "Corrected Feed Media";
+  if (mode === "original-swiper-feed") return "Original Swiper Feed";
   return "Normal Home";
 }
 

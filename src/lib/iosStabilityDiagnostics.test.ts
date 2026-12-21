@@ -168,6 +168,16 @@ describe("iOS stability diagnostics", () => {
     expect((await new EchoStabilityDiagnosticsWeb().getSnapshot()).appliedMode).toBe(
       "no-key-details-scroller",
     );
+    await restarted.setIsolationMode({ mode: "corrected-feed-media" });
+    await restarted.confirmIsolationMode({ mode: "corrected-feed-media" });
+    expect((await new EchoStabilityDiagnosticsWeb().getSnapshot()).appliedMode).toBe(
+      "corrected-feed-media",
+    );
+    await restarted.setIsolationMode({ mode: "original-swiper-feed" });
+    await restarted.confirmIsolationMode({ mode: "original-swiper-feed" });
+    expect((await new EchoStabilityDiagnosticsWeb().getSnapshot()).appliedMode).toBe(
+      "original-swiper-feed",
+    );
     await restarted.setIsolationMode({ mode: "bare" });
     await restarted.confirmIsolationMode({ mode: "bare" });
     const structural = await new EchoStabilityDiagnosticsWeb().getSnapshot();
@@ -345,7 +355,7 @@ describe("iOS stability diagnostics", () => {
     expect(
       read("ios/App/App/plugins/EchoStabilityDiagnostics/EchoStabilityStore.swift"),
     ).toContain(
-      'case "minimal", "minimal-rails-off", "minimal-post-observers-off", "minimal-top-bar-off", "minimal-all-off", "host-inert", "home-route-inert", "progressive-inert", "all-off-inner-scroll", "inert-cards", "flat-posts", "no-swiper", "no-key-details-scroller", "bare", "shell", "chrome"',
+      'case "minimal", "minimal-rails-off", "minimal-post-observers-off", "minimal-top-bar-off", "minimal-all-off", "host-inert", "home-route-inert", "progressive-inert", "all-off-inner-scroll", "inert-cards", "flat-posts", "no-swiper", "no-key-details-scroller", "corrected-feed-media", "original-swiper-feed", "bare", "shell", "chrome"',
     );
     expect(
       read("ios/App/App/plugins/EchoStabilityDiagnostics/EchoStabilityStore.swift"),

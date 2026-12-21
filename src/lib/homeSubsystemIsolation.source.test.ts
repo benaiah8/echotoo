@@ -137,4 +137,19 @@ describe("Home subsystem isolation controls", () => {
       "new ResizeObserver",
     );
   });
+
+  it("keeps the iOS list media correction off Minimal suppression", () => {
+    const diagnostics = read("src/lib/iosStabilityDiagnostics.ts");
+    const page = read("src/pages/internal/IosStabilityDiagnosticsPage.tsx");
+    expect(diagnostics).toContain('"corrected-feed-media"');
+    expect(diagnostics).toContain('"original-swiper-feed"');
+    expect(diagnostics).toContain("listMediaTracks");
+    expect(diagnostics).toContain("directSingleMediaFrames");
+    expect(diagnostics).toContain("listSwiperRoots");
+    expect(page).toContain("Corrected Feed Media");
+    expect(page).toContain("Original Swiper Feed");
+    expect(read("src/components/ListMediaTrack.tsx")).toContain(
+      "data-list-media-track",
+    );
+  });
 });
