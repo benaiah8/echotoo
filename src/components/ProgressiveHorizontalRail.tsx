@@ -784,6 +784,7 @@ export default function ProgressiveHorizontalRail<T extends { id: string; author
       <div
         ref={containerRef as React.RefObject<HTMLDivElement>}
         className="overflow-x-auto scroll-hide pt-2 pb-4"
+        data-home-event-rail="true"
       >
         <div className="flex gap-3 w-max rail-pad">{emptyComponent}</div>
       </div>
@@ -794,6 +795,7 @@ export default function ProgressiveHorizontalRail<T extends { id: string; author
     <div
       ref={containerRef as React.RefObject<HTMLDivElement>}
       className="overflow-x-auto scroll-hide pt-2 pb-4"
+      data-home-event-rail="true"
     >
       <div className="flex gap-3 w-max rail-pad">
         {/* [ENHANCEMENT: Empty State] Show empty card as first item when filteredCount === 0 */}

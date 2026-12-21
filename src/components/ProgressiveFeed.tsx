@@ -48,6 +48,7 @@ import { getSessionGeneration, sessionStillOwns } from "../lib/sessionOwnership"
 import {
   IOS_STABILITY_DIAGNOSTICS_ENABLED,
   getAppliedIsolationMode,
+  isMinimalMediaIsolationMode,
   isolationModeReady,
   noteFeedStability,
   onIsolationModeReady,
@@ -1398,7 +1399,7 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
       attempts += 1;
       if (
         media.loaded === 0 &&
-        getAppliedIsolationMode() !== "minimal" &&
+        !isMinimalMediaIsolationMode(getAppliedIsolationMode()) &&
         attempts < 8
       ) {
         timer = setTimeout(capture, 250);

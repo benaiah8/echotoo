@@ -6,6 +6,7 @@
   useState,
 } from "react";
 import HomeHangoutSection from "./HomeHangoutSection";
+import HomeEventRailPlaceholder from "./HomeEventRailPlaceholder";
 import { type FeedItem } from "../../api/queries/getPublicFeed";
 import Post from "../../components/Post";
 import PostSkeleton from "../../components/skeletons/PostSkeleton";
@@ -46,7 +47,10 @@ import {
   useReleasePublishedListVideoOnHostHide,
 } from "../../lib/publishedMedia";
 import { HomeFeedHostVisibleProvider } from "../../lib/homeFeedHostVisible";
-import { HomeMinimalPresentationProvider } from "../../lib/homeMinimalPresentation";
+import {
+  HomeMinimalPresentationProvider,
+  useHomeDiagnosticIsolation,
+} from "../../lib/homeMinimalPresentation";
 // createOffsetAwareLoader removed - no longer needed with server-side filtering
 
 /** TEMP â€” paste target post UUID; remove after RSVP feed diagnosis */
@@ -220,6 +224,8 @@ export default function HomePostsSection({
   const containerRef = useRef<HTMLDivElement>(null);
   const renderedItemsCountRef = useRef(0);
   const prefetchedRef = useRef(false);
+  const homeDiagnosticIsolation = useHomeDiagnosticIsolation();
+  const railsOff = homeDiagnosticIsolation.railsOff;
 
   /** Auth user id (matches PostDetailBody owner check: session user id vs post.author_id). */
   const [authUserId, setAuthUserId] = useState<string | null>(null);
@@ -367,6 +373,9 @@ export default function HomePostsSection({
                 </div>
               </div>
               <div key={`rail-content-${item.id}`}>
+                {railsOff ? (
+                  <HomeEventRailPlaceholder variant="injected" />
+                ) : (
                 <HomeHangoutSection
                   items={EMPTY_INJECTED_RAIL_ITEMS}
                   loading={false}
@@ -381,6 +390,7 @@ export default function HomePostsSection({
                   setCachedItems={injectedRailSetCachedItems}
                   hasActiveFilters={false}
                 />
+                )}
               </div>
             </React.Fragment>
           )}
@@ -398,6 +408,7 @@ export default function HomePostsSection({
       suppressBrowseRails,
       explicitContentFilters,
       matchedScheduleDayKeyFor,
+      railsOff,
     ],
   );
 
@@ -816,6 +827,9 @@ export default function HomePostsSection({
                     Discover More
                   </div>
                 </div>
+                {railsOff ? (
+                  <HomeEventRailPlaceholder variant="injected" />
+                ) : (
                 <HomeHangoutSection
                   items={EMPTY_INJECTED_RAIL_ITEMS}
                   loading={false}
@@ -828,6 +842,7 @@ export default function HomePostsSection({
                   getCachedItems={injectedRailGetCachedItems}
                   setCachedItems={injectedRailSetCachedItems}
                 />
+                )}
               </>
             )}
         </React.Fragment>

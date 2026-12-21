@@ -13,6 +13,8 @@ type Stored = StabilitySnapshot & { seq: number };
 function safeMode(mode: string | undefined): string {
   if (
     mode === "minimal" ||
+    mode === "minimal-rails-off" ||
+    mode === "minimal-post-observers-off" ||
     mode === "bare" ||
     mode === "shell" ||
     mode === "chrome"

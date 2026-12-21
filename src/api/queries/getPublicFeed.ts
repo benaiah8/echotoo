@@ -1,5 +1,8 @@
 import { contentGeographicFromRow } from "../../lib/contentGeographic";
-import { getAppliedIsolationMode } from "../../lib/iosStabilityDiagnostics";
+import {
+  getAppliedIsolationMode,
+  isMinimalMediaIsolationMode,
+} from "../../lib/iosStabilityDiagnostics";
 import { authoritativeUpdatedAt } from "../../lib/contentFreshness";
 import { supabase } from "../../lib/supabaseClient";
 import { sortFeedItems, type FeedItemWithDates } from "../../lib/feedSorting";
@@ -1364,7 +1367,7 @@ export async function getPublicFeedOptimizedWithCount(
                 import("../../lib/avatarCache")
                   .then(({ setCachedAvatar, preloadAvatar }) => {
                     const suppressHomeMedia =
-                      getAppliedIsolationMode() === "minimal";
+                      isMinimalMediaIsolationMode(getAppliedIsolationMode());
                     dataToPreload.forEach((item) => {
                       if (
                         item.author &&

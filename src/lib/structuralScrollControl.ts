@@ -24,6 +24,8 @@ export function structuralControlLabel(mode: IsolationMode): string {
   if (mode === "shell") return "B Retained shell";
   if (mode === "chrome") return "C Shell with chrome";
   if (mode === "minimal") return "D Minimal Home";
+  if (mode === "minimal-rails-off") return "Minimal Rails Off";
+  if (mode === "minimal-post-observers-off") return "Minimal Post Observers Off";
   return "Normal Home";
 }
 

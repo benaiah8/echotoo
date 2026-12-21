@@ -32,11 +32,16 @@ import {
   getAppliedIsolationMode,
   noteHomeReturnResources,
   noteHomeScrollSample,
+  noteHomeSubsystemAdmission,
   noteStability,
   readLastFeedSummary,
 } from "../lib/iosStabilityDiagnostics";
 import { captureStructuralGeometry } from "../lib/structuralScrollControl";
-import { HomeMinimalPresentationProvider } from "../lib/homeMinimalPresentation";
+import {
+  HomeMinimalPresentationProvider,
+  useHomeDiagnosticIsolation,
+} from "../lib/homeMinimalPresentation";
+import HomeEventRailPlaceholder from "../sections/home/HomeEventRailPlaceholder";
 import { Paths } from "../router/Paths";
 import {
   useTabActive,
@@ -213,6 +218,12 @@ function HomePage() {
   // Stops background fetches when Home tab is display:none (e.g. on Notifications)
   const isHomeTabActive = useTabActive("home");
   const isHomeVisible = isHomeTabActive;
+  const homeDiagnosticIsolation = useHomeDiagnosticIsolation();
+  useEffect(() => {
+    if (!__ECHOTOO_IOS_STABILITY_DIAGNOSTICS__) return;
+    if (!homeDiagnosticIsolation.ready) return;
+    noteHomeSubsystemAdmission(retainedPaneElement("home"), "mode_ready");
+  }, [homeDiagnosticIsolation.ready, homeDiagnosticIsolation.mode]);
   /** Visual Home panel (CSS display). Create cover hides it with the URL tab. */
   const isHomeShellVisible = useTabShellVisible("home");
   const homeScrollRootRef = useRef<HTMLElement | null>(null);
@@ -553,6 +564,7 @@ function HomePage() {
     const pane = retainedPaneElement("home");
     const mounted = Number(readLastFeedSummary().split(":")[1] || 0);
     noteHomeReturnResources(pane, Number.isFinite(mounted) ? mounted : 0);
+    noteHomeSubsystemAdmission(pane, "home_return");
   }, [isHomeVisible]);
 
   useEffect(() => {
@@ -1817,6 +1829,7 @@ function HomePage() {
         feedScheduling: true,
         boundary: "init",
       });
+      noteHomeSubsystemAdmission(pane, "init");
     }
     return () => {
       target.removeEventListener("scroll", onScroll);
@@ -2633,6 +2646,9 @@ function HomePage() {
           {showHomeDiscoveryRails ? (
           <div className="w-full max-w-[640px] mx-auto px-0">
             <HomeMinimalPresentationProvider>
+            {homeDiagnosticIsolation.railsOff ? (
+              <HomeEventRailPlaceholder variant="top" />
+            ) : (
             <HomeHangoutSection
               key={`rail-top-${viewerProfileId ?? "guest"}-e${homeRefreshEpoch}${discoveryScope}`}
               items={[]}
@@ -2647,6 +2663,7 @@ function HomePage() {
               getCachedItems={topRailGetCachedItems}
               setCachedItems={topRailSetCachedItems}
             />
+            )}
             </HomeMinimalPresentationProvider>
           </div>
           ) : null}

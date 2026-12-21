@@ -117,8 +117,13 @@ function PostCardCaption({
   const ref = useRef<HTMLParagraphElement>(null);
   const [overflows, setOverflows] = useState(false);
   const lineClampClass = hasMedia ? "line-clamp-3" : "line-clamp-10";
+  const { postObserversEnabled } = useHomeMinimalPresentation();
 
   useLayoutEffect(() => {
+    if (!postObserversEnabled) {
+      setOverflows(false);
+      return;
+    }
     const el = ref.current;
     if (!el) {
       setOverflows(false);
@@ -132,7 +137,7 @@ function PostCardCaption({
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [text, hasMedia]);
+  }, [text, hasMedia, postObserversEnabled]);
 
   return (
     <div
@@ -177,8 +182,13 @@ function PostCardCommentPreview({
 }) {
   const ref = useRef<HTMLParagraphElement>(null);
   const [overflows, setOverflows] = useState(false);
+  const { postObserversEnabled } = useHomeMinimalPresentation();
 
   useLayoutEffect(() => {
+    if (!postObserversEnabled) {
+      setOverflows(false);
+      return;
+    }
     const el = ref.current;
     if (!el) {
       setOverflows(false);
@@ -192,7 +202,7 @@ function PostCardCommentPreview({
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [authorLabel, text]);
+  }, [authorLabel, text, postObserversEnabled]);
 
   return (
     <button
@@ -299,6 +309,7 @@ function Post({
 }: PostProps) {
   const navigate = useNavigate();
   const homeMinimal = useHomeMinimalPresentation();
+  const postObserversEnabled = homeMinimal.postObserversEnabled;
 
   if (
     DEBUG_RSVP_POST_ID &&
@@ -324,6 +335,7 @@ function Post({
   const lockedNonCloudinaryRef = useRef<Record<string, boolean>>({});
 
   useEffect(() => {
+    if (!postObserversEnabled) return;
     if (isAnonymous || isOwner || !authorId || !postRef.current) return;
 
     // [OPTIMIZATION: Phase 4 - Prefetch] Use Intersection Observer to prefetch when post becomes visible
@@ -420,7 +432,7 @@ function Post({
     return () => {
       observer.disconnect();
     };
-  }, [authorId, isAnonymous, isOwner, author]);
+  }, [authorId, isAnonymous, isOwner, author, postObserversEnabled]);
 
   // [OPTIMIZATION: Phase 6.2 - React] Memoize computed display name
   // Why: Prevents recalculation on every render, only recalculates when dependencies change
@@ -848,6 +860,7 @@ function Post({
   // This handles: old cached data, legacy code paths, or posts loaded without PostgreSQL function
   // Only runs if we don't have activities from PostgreSQL
   useEffect(() => {
+    if (!postObserversEnabled) return;
     // [FIX] Guard: prevent repeat attempts (effect re-runs, in-flight races)
     if (fallbackAttemptedPostIds.has(postId)) {
       return;
@@ -1027,7 +1040,7 @@ function Post({
     );
     obs.observe(node);
     return () => obs.disconnect();
-  }, [post?.activities, postId, tried, showImageSkeleton, hasImages, homeMinimal.suppress]); // Added hasImages to dependencies since we use it in the effect
+  }, [post?.activities, postId, tried, showImageSkeleton, hasImages, homeMinimal.suppress, postObserversEnabled]); // Added hasImages to dependencies since we use it in the effect
 
   const isDraftPost = status === "draft" || isDraft;
   /** Synthetic id from profile Created tab — compose draft lives in localStorage only, not the server. */

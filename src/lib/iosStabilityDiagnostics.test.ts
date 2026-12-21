@@ -80,6 +80,9 @@ describe("iOS stability diagnostics", () => {
     expect(report).toContain("event t is the occurrence time");
     expect(report).toContain("does not report a public termination reason");
     expect(report).toContain("selectedMode: normal");
+    expect(report).toContain("railsSuppressed: false");
+    expect(report).toContain("postObserversSuppressed: false");
+    expect(report).toContain("minimalMediaPolicy: false");
     expect(report).toContain("appliedMode: normal");
     expect(report).toContain("selectedControl: normal");
     expect(report).toContain("appliedControl: normal");
@@ -106,6 +109,16 @@ describe("iOS stability diagnostics", () => {
     await restarted.setIsolationMode({ mode: "video" });
     const migrated = await restarted.getSnapshot();
     expect(migrated.selectedMode).toBe("normal");
+    await restarted.setIsolationMode({ mode: "minimal-rails-off" });
+    await restarted.confirmIsolationMode({ mode: "minimal-rails-off" });
+    const railsOff = await new EchoStabilityDiagnosticsWeb().getSnapshot();
+    expect(railsOff.selectedMode).toBe("minimal-rails-off");
+    expect(railsOff.appliedMode).toBe("minimal-rails-off");
+    await restarted.setIsolationMode({ mode: "minimal-post-observers-off" });
+    await restarted.confirmIsolationMode({ mode: "minimal-post-observers-off" });
+    const observersOff = await new EchoStabilityDiagnosticsWeb().getSnapshot();
+    expect(observersOff.selectedMode).toBe("minimal-post-observers-off");
+    expect(observersOff.appliedMode).toBe("minimal-post-observers-off");
     await restarted.setIsolationMode({ mode: "bare" });
     await restarted.confirmIsolationMode({ mode: "bare" });
     const structural = await new EchoStabilityDiagnosticsWeb().getSnapshot();
@@ -186,7 +199,7 @@ describe("iOS stability diagnostics", () => {
     expect(read("src/components/ProgressiveFeed.tsx")).toContain('source: "decoded_ready"');
     expect(read("src/components/Post.tsx")).toContain("homeMinimal.suppress");
     expect(read("src/api/queries/getPublicFeed.ts")).toContain(
-      'getAppliedIsolationMode() === "minimal"',
+      "isMinimalMediaIsolationMode(getAppliedIsolationMode())",
     );
     expect(read("src/pages/HomePage.tsx")).toContain("noteHomeScrollSample");
     expect(read("src/pages/HomePage.tsx")).toContain("noteHomeReturnResources");
@@ -198,6 +211,12 @@ describe("iOS stability diagnostics", () => {
     );
     expect(read("src/pages/internal/IosStabilityDiagnosticsPage.tsx")).toContain(
       "D Minimal Home",
+    );
+    expect(read("src/pages/internal/IosStabilityDiagnosticsPage.tsx")).toContain(
+      "Minimal Rails Off",
+    );
+    expect(read("src/pages/internal/IosStabilityDiagnosticsPage.tsx")).toContain(
+      "Minimal Post Observers Off",
     );
     expect(read("src/pages/internal/IosStabilityDiagnosticsPage.tsx")).toContain(
       "A Bare overflow",
@@ -252,7 +271,9 @@ describe("iOS stability diagnostics", () => {
     ).toContain("CFBooleanGetTypeID");
     expect(
       read("ios/App/App/plugins/EchoStabilityDiagnostics/EchoStabilityStore.swift"),
-    ).toContain('case "minimal", "bare", "shell", "chrome"');
+    ).toContain(
+      'case "minimal", "minimal-rails-off", "minimal-post-observers-off", "bare", "shell", "chrome"',
+    );
     expect(
       read("ios/App/App/plugins/EchoStabilityDiagnostics/EchoStabilityStore.swift"),
     ).toContain("appliedControl");

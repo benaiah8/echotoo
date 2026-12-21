@@ -34,7 +34,14 @@ let lastContinuation = false;
 let lastPrune = false;
 let lastScrollSummary: Record<string, string | number | boolean> | null = null;
 
-export type IsolationMode = "normal" | "minimal" | "bare" | "shell" | "chrome";
+export type IsolationMode =
+  | "normal"
+  | "minimal"
+  | "minimal-rails-off"
+  | "minimal-post-observers-off"
+  | "bare"
+  | "shell"
+  | "chrome";
 
 export function isStructuralIsolationMode(
   mode: string | undefined,
@@ -42,9 +49,33 @@ export function isStructuralIsolationMode(
   return mode === "bare" || mode === "shell" || mode === "chrome";
 }
 
+export function isMinimalMediaIsolationMode(
+  mode: string | undefined,
+): boolean {
+  return (
+    mode === "minimal" ||
+    mode === "minimal-rails-off" ||
+    mode === "minimal-post-observers-off"
+  );
+}
+
+export function isHomeRailsOffIsolationMode(
+  mode: string | undefined,
+): boolean {
+  return mode === "minimal-rails-off";
+}
+
+export function isHomePostObserversOffIsolationMode(
+  mode: string | undefined,
+): boolean {
+  return mode === "minimal-post-observers-off";
+}
+
 function safeIsolationMode(mode: string | undefined): IsolationMode {
   if (
     mode === "minimal" ||
+    mode === "minimal-rails-off" ||
+    mode === "minimal-post-observers-off" ||
     mode === "bare" ||
     mode === "shell" ||
     mode === "chrome"
@@ -258,6 +289,55 @@ export function sampleMountedMedia(root: Element | null): {
     geometryApprox: root.querySelectorAll('[data-home-minimal-geometry="approx"]')
       .length,
   };
+}
+
+export function sampleHomeSubsystemAdmission(root: Element | null): {
+  mountedPosts: number;
+  mountedRails: number;
+  mountedHangoutCards: number;
+  railPlaceholders: number;
+  railsSuppressed: boolean;
+  postObserversSuppressed: boolean;
+  mediaSuppressed: boolean;
+} {
+  const mode = getAppliedIsolationMode();
+  const empty = {
+    mountedPosts: 0,
+    mountedRails: 0,
+    mountedHangoutCards: 0,
+    railPlaceholders: 0,
+    railsSuppressed: isHomeRailsOffIsolationMode(mode),
+    postObserversSuppressed: isHomePostObserversOffIsolationMode(mode),
+    mediaSuppressed: isMinimalMediaIsolationMode(mode),
+  };
+  if (!enabled() || !root) return empty;
+  return {
+    ...empty,
+    mountedPosts: root.querySelectorAll("article").length,
+    mountedRails: root.querySelectorAll("[data-home-event-rail]").length,
+    mountedHangoutCards: root.querySelectorAll("[data-hangout-rail-card-shell]")
+      .length,
+    railPlaceholders: root.querySelectorAll("[data-home-rail-placeholder]")
+      .length,
+  };
+}
+
+export function noteHomeSubsystemAdmission(
+  root: Element | null,
+  boundary: string,
+): void {
+  if (!enabled()) return;
+  const admission = sampleHomeSubsystemAdmission(root);
+  noteStability(
+    "home_subsystem",
+    {
+      boundary,
+      appliedMode: getAppliedIsolationMode(),
+      appliedControl: getAppliedIsolationMode(),
+      ...admission,
+    },
+    true,
+  );
 }
 
 export function noteFeedStability(detail: {
@@ -550,6 +630,9 @@ export function formatStabilityReport(input: {
     `appliedMode: ${input.snapshot.appliedMode || "normal"}`,
     `selectedControl: ${input.snapshot.selectedControl || input.snapshot.selectedMode || "normal"}`,
     `appliedControl: ${input.snapshot.appliedControl || input.snapshot.appliedMode || "normal"}`,
+    `railsSuppressed: ${isHomeRailsOffIsolationMode(input.snapshot.appliedMode || "normal")}`,
+    `postObserversSuppressed: ${isHomePostObserversOffIsolationMode(input.snapshot.appliedMode || "normal")}`,
+    `minimalMediaPolicy: ${isMinimalMediaIsolationMode(input.snapshot.appliedMode || "normal")}`,
     `modeActivatedAt: ${input.snapshot.modeActivatedAt || "unknown"}`,
     `currentTestStartedAt: ${input.snapshot.currentTestStartedAt || input.snapshot.modeActivatedAt || "unknown"}`,
     `reducedInstrumentation: ${input.snapshot.reducedInstrumentation === true}`,
@@ -563,6 +646,7 @@ export function formatStabilityReport(input: {
     `homeReturnMedia: ${lastEventSummary(input.snapshot.events, "feed_state", "home_return")}`,
     `lastScroll: ${lastEventSummary(input.snapshot.events, "scroll_session")}`,
     `lastGeometry: ${lastEventSummary(input.snapshot.events, "control_geometry")}`,
+    `lastHomeSubsystem: ${lastEventSummary(input.snapshot.events, "home_subsystem")}`,
     "note: sampled scroll velocity is an estimate from scrollTop and time, not native compositor velocity.",
     "note: DOM image counts and decoded-pixel estimates are not WebContent process memory.",
     "note: Minimal mode approximates card geometry from existing layout metadata and does not load images to measure them.",
@@ -575,7 +659,7 @@ export function formatStabilityReport(input: {
     "note: a document boot does not by itself prove WebContent termination.",
     "note: event t is the occurrence time. persistedAt is when the native store wrote the event.",
     "note: webViewWebContentProcessDidTerminate does not report a public termination reason.",
-    "note: structural controls A bare, B shell, C chrome, D minimal. Normal remains the ordinary application baseline.",
+    "note: structural controls A bare, B shell, C chrome, D minimal. Minimal Rails Off and Minimal Post Observers Off inherit Minimal media suppression. Normal remains the ordinary application baseline.",
     "currentTest:",
   ];
   const testStarted =
