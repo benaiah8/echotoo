@@ -4,6 +4,7 @@ import SocialGroupPill from "./SocialGroupPill";
 import { useDuoSocialAction } from "../../hooks/useDuoSocialAction";
 import { useGroupSocialAction } from "../../hooks/useGroupSocialAction";
 import { useSocialActionAttention } from "../../hooks/useSocialActionAttention";
+import { useHomeMinimalPresentation } from "../../lib/homeMinimalPresentation";
 import { markSocialSourceNoticedThisSession } from "../../lib/social/socialActionAttention";
 import type { GroupUpSourceScheduleContext } from "../../lib/groupUpActiveOverlayStore";
 import type { FeedItem } from "../../api/queries/getPublicFeed";
@@ -45,6 +46,7 @@ export default function SocialActionCluster({
   className?: string;
 }) {
   const clusterRef = useRef<HTMLDivElement>(null);
+  const homePresentation = useHomeMinimalPresentation();
   const shelfSurfaceCtx = useSocialShelfSurface();
   const duo = useDuoSocialAction({
     postId,
@@ -73,7 +75,7 @@ export default function SocialActionCluster({
     !group.resolving;
 
   useSocialActionAttention({
-    enabled: attentionEnabled,
+    enabled: attentionEnabled && homePresentation.attentionEnabled,
     sourceId: postId,
     clusterRef,
   });

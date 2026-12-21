@@ -190,7 +190,7 @@ final class EchoStabilityStore {
 
     private func allowedMode(_ mode: String) -> String {
         switch mode {
-        case "minimal", "minimal-rails-off", "minimal-post-observers-off", "bare", "shell", "chrome":
+        case "minimal", "minimal-rails-off", "minimal-post-observers-off", "minimal-top-bar-off", "minimal-all-off", "bare", "shell", "chrome":
             return mode
         default:
             return "normal"

@@ -15,6 +15,8 @@ function safeMode(mode: string | undefined): string {
     mode === "minimal" ||
     mode === "minimal-rails-off" ||
     mode === "minimal-post-observers-off" ||
+    mode === "minimal-top-bar-off" ||
+    mode === "minimal-all-off" ||
     mode === "bare" ||
     mode === "shell" ||
     mode === "chrome"

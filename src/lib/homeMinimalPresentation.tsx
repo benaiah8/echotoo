@@ -12,8 +12,10 @@ import React, {
 } from "react";
 import {
   getAppliedIsolationMode,
+  isHomeAttentionOffIsolationMode,
   isHomePostObserversOffIsolationMode,
   isHomeRailsOffIsolationMode,
+  isHomeTopBarOffIsolationMode,
   isMinimalMediaIsolationMode,
   isolationModeReady,
   onIsolationModeReady,
@@ -24,12 +26,14 @@ type HomeMinimalPresentation = {
   suppress: boolean;
   pending: boolean;
   postObserversEnabled: boolean;
+  attentionEnabled: boolean;
 };
 
 const HomeMinimalPresentationContext = createContext<HomeMinimalPresentation>({
   suppress: false,
   pending: false,
   postObserversEnabled: true,
+  attentionEnabled: true,
 });
 
 function readHomeDiagnosticState(): {
@@ -47,6 +51,8 @@ export function useHomeDiagnosticIsolation(): {
   mode: IsolationMode;
   railsOff: boolean;
   postObserversOff: boolean;
+  topBarOff: boolean;
+  attentionOff: boolean;
   mediaMinimal: boolean;
 } {
   const [{ ready, mode }, setState] = useState(readHomeDiagnosticState);
@@ -65,6 +71,8 @@ export function useHomeDiagnosticIsolation(): {
     // Diagnostic Home waits for the restored mode before mounting rails.
     railsOff: !ready || isHomeRailsOffIsolationMode(mode),
     postObserversOff: ready && isHomePostObserversOffIsolationMode(mode),
+    topBarOff: !ready || isHomeTopBarOffIsolationMode(mode),
+    attentionOff: !ready || isHomeAttentionOffIsolationMode(mode),
     mediaMinimal: !ready || isMinimalMediaIsolationMode(mode),
   };
 }
@@ -94,6 +102,7 @@ export function HomeMinimalPresentationProvider({
         pending,
         postObserversEnabled:
           ready && !isHomePostObserversOffIsolationMode(mode),
+        attentionEnabled: ready && !isHomeAttentionOffIsolationMode(mode),
       }}
     >
       {children}

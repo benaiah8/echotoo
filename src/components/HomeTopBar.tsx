@@ -519,6 +519,7 @@ export default function HomeTopBar({
       {/* Top gradient: solid at top → transparent (theme-aware via var).
           Search: solid --app-canvas band so browse feed cannot show through. */}
       <div
+        data-home-top-bar="live"
         className={[
           "fixed left-0 right-0 top-0 z-[30] pointer-events-none",
           transformClass,

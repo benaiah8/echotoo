@@ -5,7 +5,9 @@
  * source per session, with a global cooldown between cues.
  *
  * Leaf helpers only — no React / overlay store imports.
+ * Session generation clears noticed sources when the account changes.
  */
+import { getSessionGeneration } from "../sessionOwnership";
 
 export const SOCIAL_ATTENTION_DWELL_MS = 10_000;
 export const SOCIAL_ATTENTION_PRESS_MS = 170;
@@ -17,13 +19,30 @@ export const SOCIAL_ATTENTION_VISIBLE_RATIO = 0.6;
 /** Sources that already received a cue or a real user press this session. */
 const noticedSources = new Set<string>();
 let lastAutoCueAtMs = 0;
+let noticedGeneration = 0;
+let activeAttentionSubscriptions = 0;
+
+function alignNoticedStateToAccount(): void {
+  let generation = 0;
+  try {
+    generation = getSessionGeneration();
+  } catch {
+    generation = 0;
+  }
+  if (generation === noticedGeneration) return;
+  noticedSources.clear();
+  lastAutoCueAtMs = 0;
+  noticedGeneration = generation;
+}
 
 export function hasSocialSourceNoticedThisSession(sourceId: string): boolean {
+  alignNoticedStateToAccount();
   return noticedSources.has(sourceId);
 }
 
 export function markSocialSourceNoticedThisSession(sourceId: string): void {
   if (!sourceId) return;
+  alignNoticedStateToAccount();
   noticedSources.add(sourceId);
 }
 
@@ -31,6 +50,7 @@ export function canAutoCueSocialSource(
   sourceId: string,
   now = Date.now()
 ): boolean {
+  alignNoticedStateToAccount();
   if (!sourceId) return false;
   if (noticedSources.has(sourceId)) return false;
   if (
@@ -48,8 +68,20 @@ export function recordSocialAutoCuePlayed(
   now = Date.now()
 ): void {
   if (!sourceId) return;
+  alignNoticedStateToAccount();
   noticedSources.add(sourceId);
   lastAutoCueAtMs = now;
+}
+
+export function noteSocialAttentionSubscription(active: boolean): void {
+  activeAttentionSubscriptions = Math.max(
+    0,
+    activeAttentionSubscriptions + (active ? 1 : -1),
+  );
+}
+
+export function readActiveSocialAttentionSubscriptions(): number {
+  return activeAttentionSubscriptions;
 }
 
 /** @deprecated Prefer hasSocialSourceNoticedThisSession — kept for old tests. */
@@ -66,6 +98,8 @@ export function markSocialAttentionPlayedThisSession(): void {
 export function __resetSocialAttentionSessionForTests(): void {
   noticedSources.clear();
   lastAutoCueAtMs = 0;
+  noticedGeneration = 0;
+  activeAttentionSubscriptions = 0;
 }
 
 export function prefersReducedMotion(): boolean {

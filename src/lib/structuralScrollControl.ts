@@ -26,6 +26,8 @@ export function structuralControlLabel(mode: IsolationMode): string {
   if (mode === "minimal") return "D Minimal Home";
   if (mode === "minimal-rails-off") return "Minimal Rails Off";
   if (mode === "minimal-post-observers-off") return "Minimal Post Observers Off";
+  if (mode === "minimal-top-bar-off") return "Minimal — Top Bar Off";
+  if (mode === "minimal-all-off") return "Minimal — All Off";
   return "Normal Home";
 }
 

@@ -49,8 +49,37 @@ describe("Home subsystem isolation controls", () => {
     expect(presentation).toContain("isMinimalMediaIsolationMode(mode)");
     expect(diagnostics).toContain('"minimal-rails-off"');
     expect(diagnostics).toContain('"minimal-post-observers-off"');
+    expect(diagnostics).toContain('"minimal-top-bar-off"');
+    expect(diagnostics).toContain('"minimal-all-off"');
     expect(read("src/api/queries/getPublicFeed.ts")).toContain(
       "isMinimalMediaIsolationMode(getAppliedIsolationMode())",
     );
+  });
+
+  it("excludes HomeTopBar before its effects can run and keeps the notch scrim", () => {
+    const home = read("src/pages/HomePage.tsx");
+    expect(home).toContain("homeDiagnosticIsolation.topBarOff");
+    expect(home).toContain('data-home-top-bar="excluded"');
+    expect(home).toContain("<HomeTopBar");
+    expect(home).toContain("capacitorNotchScrim");
+    expect(home).toContain("enabled: isHomeTabActive && !homeDiagnosticIsolation.topBarOff");
+  });
+
+  it("combines All Off exclusions through the existing admission policy", () => {
+    const diagnostics = read("src/lib/iosStabilityDiagnostics.ts");
+    const presentation = read("src/lib/homeMinimalPresentation.tsx");
+    const cluster = read("src/components/social/SocialActionCluster.tsx");
+    expect(diagnostics).toContain('mode === "minimal-all-off"');
+    expect(presentation).toContain("isHomeTopBarOffIsolationMode(mode)");
+    expect(presentation).toContain("isHomeAttentionOffIsolationMode(mode)");
+    expect(cluster).toContain("homePresentation.attentionEnabled");
+  });
+
+  it("releases attention listeners after a cue or acknowledged press", () => {
+    const hook = read("src/hooks/useSocialActionAttention.ts");
+    expect(hook).toContain("release()");
+    expect(hook).toContain("finishAfterCue");
+    expect(hook).toContain("if (!visibleRef.current) return;");
+    expect(hook).not.toContain("querySelectorAll");
   });
 });

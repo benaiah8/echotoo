@@ -7,6 +7,7 @@
 import { EchoStabilityDiagnostics } from "../plugins/echoStabilityDiagnostics";
 import type { StabilityEvent, StabilitySnapshot } from "../plugins/echoStabilityDiagnostics";
 import { sanitizeCrashText } from "./clientCrashSanitize";
+import { readActiveSocialAttentionSubscriptions } from "./social/socialActionAttention";
 import { readDocumentBootMarker } from "./documentBootMarker";
 import { getTabSlide } from "./tabSlideSession";
 
@@ -39,6 +40,8 @@ export type IsolationMode =
   | "minimal"
   | "minimal-rails-off"
   | "minimal-post-observers-off"
+  | "minimal-top-bar-off"
+  | "minimal-all-off"
   | "bare"
   | "shell"
   | "chrome";
@@ -55,20 +58,34 @@ export function isMinimalMediaIsolationMode(
   return (
     mode === "minimal" ||
     mode === "minimal-rails-off" ||
-    mode === "minimal-post-observers-off"
+    mode === "minimal-post-observers-off" ||
+    mode === "minimal-top-bar-off" ||
+    mode === "minimal-all-off"
   );
 }
 
 export function isHomeRailsOffIsolationMode(
   mode: string | undefined,
 ): boolean {
-  return mode === "minimal-rails-off";
+  return mode === "minimal-rails-off" || mode === "minimal-all-off";
 }
 
 export function isHomePostObserversOffIsolationMode(
   mode: string | undefined,
 ): boolean {
-  return mode === "minimal-post-observers-off";
+  return mode === "minimal-post-observers-off" || mode === "minimal-all-off";
+}
+
+export function isHomeTopBarOffIsolationMode(
+  mode: string | undefined,
+): boolean {
+  return mode === "minimal-top-bar-off" || mode === "minimal-all-off";
+}
+
+export function isHomeAttentionOffIsolationMode(
+  mode: string | undefined,
+): boolean {
+  return mode === "minimal-all-off";
 }
 
 function safeIsolationMode(mode: string | undefined): IsolationMode {
@@ -76,6 +93,8 @@ function safeIsolationMode(mode: string | undefined): IsolationMode {
     mode === "minimal" ||
     mode === "minimal-rails-off" ||
     mode === "minimal-post-observers-off" ||
+    mode === "minimal-top-bar-off" ||
+    mode === "minimal-all-off" ||
     mode === "bare" ||
     mode === "shell" ||
     mode === "chrome"
@@ -298,7 +317,11 @@ export function sampleHomeSubsystemAdmission(root: Element | null): {
   railPlaceholders: number;
   railsSuppressed: boolean;
   postObserversSuppressed: boolean;
+  topBarSuppressed: boolean;
+  attentionSuppressed: boolean;
+  attentionSubscriptions: number;
   mediaSuppressed: boolean;
+  topBarMounted: number;
 } {
   const mode = getAppliedIsolationMode();
   const empty = {
@@ -308,7 +331,11 @@ export function sampleHomeSubsystemAdmission(root: Element | null): {
     railPlaceholders: 0,
     railsSuppressed: isHomeRailsOffIsolationMode(mode),
     postObserversSuppressed: isHomePostObserversOffIsolationMode(mode),
+    topBarSuppressed: isHomeTopBarOffIsolationMode(mode),
+    attentionSuppressed: isHomeAttentionOffIsolationMode(mode),
+    attentionSubscriptions: readActiveSocialAttentionSubscriptions(),
     mediaSuppressed: isMinimalMediaIsolationMode(mode),
+    topBarMounted: 0,
   };
   if (!enabled() || !root) return empty;
   return {
@@ -319,6 +346,7 @@ export function sampleHomeSubsystemAdmission(root: Element | null): {
       .length,
     railPlaceholders: root.querySelectorAll("[data-home-rail-placeholder]")
       .length,
+    topBarMounted: root.querySelectorAll('[data-home-top-bar="live"]').length,
   };
 }
 
@@ -632,6 +660,8 @@ export function formatStabilityReport(input: {
     `appliedControl: ${input.snapshot.appliedControl || input.snapshot.appliedMode || "normal"}`,
     `railsSuppressed: ${isHomeRailsOffIsolationMode(input.snapshot.appliedMode || "normal")}`,
     `postObserversSuppressed: ${isHomePostObserversOffIsolationMode(input.snapshot.appliedMode || "normal")}`,
+    `topBarSuppressed: ${isHomeTopBarOffIsolationMode(input.snapshot.appliedMode || "normal")}`,
+    `attentionSuppressed: ${isHomeAttentionOffIsolationMode(input.snapshot.appliedMode || "normal")}`,
     `minimalMediaPolicy: ${isMinimalMediaIsolationMode(input.snapshot.appliedMode || "normal")}`,
     `modeActivatedAt: ${input.snapshot.modeActivatedAt || "unknown"}`,
     `currentTestStartedAt: ${input.snapshot.currentTestStartedAt || input.snapshot.modeActivatedAt || "unknown"}`,

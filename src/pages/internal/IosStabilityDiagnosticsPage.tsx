@@ -80,6 +80,8 @@ export default function IosStabilityDiagnosticsPage() {
             ["minimal", "D Minimal Home"],
             ["minimal-rails-off", "Minimal Rails Off"],
             ["minimal-post-observers-off", "Minimal Post Observers Off"],
+            ["minimal-top-bar-off", "Minimal — Top Bar Off"],
+            ["minimal-all-off", "Minimal — All Off"],
             ["bare", "A Bare overflow"],
             ["shell", "B Retained shell"],
             ["chrome", "C Shell with chrome"],

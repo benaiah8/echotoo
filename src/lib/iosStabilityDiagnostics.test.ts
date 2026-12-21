@@ -82,6 +82,8 @@ describe("iOS stability diagnostics", () => {
     expect(report).toContain("selectedMode: normal");
     expect(report).toContain("railsSuppressed: false");
     expect(report).toContain("postObserversSuppressed: false");
+    expect(report).toContain("topBarSuppressed: false");
+    expect(report).toContain("attentionSuppressed: false");
     expect(report).toContain("minimalMediaPolicy: false");
     expect(report).toContain("appliedMode: normal");
     expect(report).toContain("selectedControl: normal");
@@ -119,6 +121,16 @@ describe("iOS stability diagnostics", () => {
     const observersOff = await new EchoStabilityDiagnosticsWeb().getSnapshot();
     expect(observersOff.selectedMode).toBe("minimal-post-observers-off");
     expect(observersOff.appliedMode).toBe("minimal-post-observers-off");
+    await restarted.setIsolationMode({ mode: "minimal-top-bar-off" });
+    await restarted.confirmIsolationMode({ mode: "minimal-top-bar-off" });
+    const topBarOff = await new EchoStabilityDiagnosticsWeb().getSnapshot();
+    expect(topBarOff.selectedMode).toBe("minimal-top-bar-off");
+    expect(topBarOff.appliedMode).toBe("minimal-top-bar-off");
+    await restarted.setIsolationMode({ mode: "minimal-all-off" });
+    await restarted.confirmIsolationMode({ mode: "minimal-all-off" });
+    const allOff = await new EchoStabilityDiagnosticsWeb().getSnapshot();
+    expect(allOff.selectedMode).toBe("minimal-all-off");
+    expect(allOff.appliedMode).toBe("minimal-all-off");
     await restarted.setIsolationMode({ mode: "bare" });
     await restarted.confirmIsolationMode({ mode: "bare" });
     const structural = await new EchoStabilityDiagnosticsWeb().getSnapshot();
@@ -219,6 +231,12 @@ describe("iOS stability diagnostics", () => {
       "Minimal Post Observers Off",
     );
     expect(read("src/pages/internal/IosStabilityDiagnosticsPage.tsx")).toContain(
+      "Minimal — Top Bar Off",
+    );
+    expect(read("src/pages/internal/IosStabilityDiagnosticsPage.tsx")).toContain(
+      "Minimal — All Off",
+    );
+    expect(read("src/pages/internal/IosStabilityDiagnosticsPage.tsx")).toContain(
       "A Bare overflow",
     );
     expect(read("src/pages/internal/IosStructuralScrollHarness.tsx")).toContain(
@@ -272,7 +290,7 @@ describe("iOS stability diagnostics", () => {
     expect(
       read("ios/App/App/plugins/EchoStabilityDiagnostics/EchoStabilityStore.swift"),
     ).toContain(
-      'case "minimal", "minimal-rails-off", "minimal-post-observers-off", "bare", "shell", "chrome"',
+      'case "minimal", "minimal-rails-off", "minimal-post-observers-off", "minimal-top-bar-off", "minimal-all-off", "bare", "shell", "chrome"',
     );
     expect(
       read("ios/App/App/plugins/EchoStabilityDiagnostics/EchoStabilityStore.swift"),

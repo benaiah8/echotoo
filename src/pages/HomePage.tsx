@@ -240,7 +240,7 @@ function HomePage() {
   const [isAtTop, setIsAtTop] = useState(true);
   const atTopRef = useRef(true);
   useEffect(() => {
-    if (!isHomeTabActive) return;
+    if (!isHomeTabActive || homeDiagnosticIsolation.topBarOff) return;
 
     const check = () => {
       const y = retainedPaneScrollTop("home");
@@ -259,7 +259,7 @@ function HomePage() {
     const target: HTMLElement | Window = pane ?? window;
     target.addEventListener("scroll", check, { passive: true });
     return () => target.removeEventListener("scroll", check);
-  }, [isHomeTabActive]);
+  }, [isHomeTabActive, homeDiagnosticIsolation.topBarOff]);
 
   const [viewMode, setViewMode] = useState<"all" | "hangouts" | "experiences">(
     "all"
@@ -488,7 +488,7 @@ function HomePage() {
 
   const scrollDir = useScrollDirection({
     ...HOME_SCROLL_CHROME_OPTS,
-    enabled: isHomeTabActive,
+    enabled: isHomeTabActive && !homeDiagnosticIsolation.topBarOff,
     scrollElement: () => retainedPaneElement("home"),
   });
   const isHidden = scrollDir === "down";
@@ -498,7 +498,10 @@ function HomePage() {
     filtersOpen;
   /** Never slide chrome off-screen while the Home search shell is open (focused or typed query), even if scroll/pin state ever diverges. */
   const effectiveHomeTopHidden =
-    !homePostSearchActive && isHidden && !pinHomeTopBar;
+    !homeDiagnosticIsolation.topBarOff &&
+    !homePostSearchActive &&
+    isHidden &&
+    !pinHomeTopBar;
   /** Bar width/pill shape follows scroll in browse mode only; frozen full-width while search shell is open. */
   const effectiveHomeAtTop = homePostSearchActive ? true : isAtTop;
 
@@ -516,9 +519,9 @@ function HomePage() {
   }, [effectiveHomeTopHidden, forceRevealHeader]);
 
   useEffect(() => {
-    if (!isHomeTabActive) return;
+    if (!isHomeTabActive || homeDiagnosticIsolation.topBarOff) return;
     dispatchBottomTabPeek("home", effectiveHomeTopHidden);
-  }, [effectiveHomeTopHidden, isHomeTabActive]);
+  }, [effectiveHomeTopHidden, homeDiagnosticIsolation.topBarOff, isHomeTabActive]);
 
   useEffect(() => {
     const hide = isHomeTabActive && homePostSearchActive;
@@ -2595,42 +2598,50 @@ function HomePage() {
       ) : null}
       <PrimaryPageContainer hideUI={effectiveHomeTopHidden} capacitorNotchScrim>
         {/* Top bar: floating pill + gradient + quick chips */}
-        <HomeTopBar
-          containerRef={homeTopBarRef}
-          isHidden={effectiveHomeTopHidden}
-          atTop={effectiveHomeAtTop}
-          onToggleFilters={handleFilterClick}
-          onCloseFilters={handleCloseHomeFilters}
-          onLogoClick={handleLogoClick}
-          onSearch={handleSearchChange}
-          search={search}
-          searchMode={searchMode}
-          onSearchModeChange={handleHomeSearchModeChange}
-          showSearchKindToggle={false}
-          homePostSearchActive={homePostSearchActive}
-          searchFieldPlaceholder={searchFieldPlaceholder}
-          onSearchFocusChange={handleHomeSearchFocusChange}
-          onSearchInputPointerDown={handleHomeSearchInputPointerDown}
-          hasActiveFilters={hasActiveFilters}
-          filtersOpen={filtersOpen}
-          viewMode={viewMode}
-          dateFilter={dateFilter}
-          customOccursOn={customOccursOn}
-          onToggleDateFilter={handleToggleDateFilter}
-          onSelectCustomDate={handleSelectCustomDate}
-          onToggleCustomDate={handleToggleCustomDate}
-          onToggleTypeFilter={handleToggleTypeFilter}
-          friendsFilter={friendsFilter}
-          onToggleFriends={handleToggleFriends}
-          onClearAllFilters={clearAllHomeFilters}
-          homeRefreshEpoch={homeRefreshEpoch}
-          selectedTags={selectedTags}
-          committedInterestPreferences={committedInterestPrefs}
-          onApplyTemporaryTags={handleApplyTemporaryTags}
-          onCommittedInterestPreferencesChange={
-            handleCommittedInterestPreferencesChange
-          }
-        />
+        {homeDiagnosticIsolation.topBarOff ? (
+          <div
+            data-home-top-bar="excluded"
+            aria-hidden
+            className="pointer-events-none"
+          />
+        ) : (
+          <HomeTopBar
+            containerRef={homeTopBarRef}
+            isHidden={effectiveHomeTopHidden}
+            atTop={effectiveHomeAtTop}
+            onToggleFilters={handleFilterClick}
+            onCloseFilters={handleCloseHomeFilters}
+            onLogoClick={handleLogoClick}
+            onSearch={handleSearchChange}
+            search={search}
+            searchMode={searchMode}
+            onSearchModeChange={handleHomeSearchModeChange}
+            showSearchKindToggle={false}
+            homePostSearchActive={homePostSearchActive}
+            searchFieldPlaceholder={searchFieldPlaceholder}
+            onSearchFocusChange={handleHomeSearchFocusChange}
+            onSearchInputPointerDown={handleHomeSearchInputPointerDown}
+            hasActiveFilters={hasActiveFilters}
+            filtersOpen={filtersOpen}
+            viewMode={viewMode}
+            dateFilter={dateFilter}
+            customOccursOn={customOccursOn}
+            onToggleDateFilter={handleToggleDateFilter}
+            onSelectCustomDate={handleSelectCustomDate}
+            onToggleCustomDate={handleToggleCustomDate}
+            onToggleTypeFilter={handleToggleTypeFilter}
+            friendsFilter={friendsFilter}
+            onToggleFriends={handleToggleFriends}
+            onClearAllFilters={clearAllHomeFilters}
+            homeRefreshEpoch={homeRefreshEpoch}
+            selectedTags={selectedTags}
+            committedInterestPreferences={committedInterestPrefs}
+            onApplyTemporaryTags={handleApplyTemporaryTags}
+            onCommittedInterestPreferencesChange={
+              handleCommittedInterestPreferencesChange
+            }
+          />
+        )}
 
         {/* Browse stays mounted; search is an opaque overlay. */}
         <div
