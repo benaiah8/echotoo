@@ -409,6 +409,18 @@ The native store distinguishes boolean `NSNumber` values with `CFBooleanGetTypeI
 
 Remove Minimal after physical comparison. If Normal terminates during repeated rapid upward flings and Minimal survives the same pattern, the next candidate is a permanent offscreen media-resource window that keeps card geometry. If both terminate, investigate the shared pane, fixed chrome, and WKWebView lifecycle. One short run that does not reproduce the failure does not close the issue. Build 68 is the next diagnostic candidate if workflow numbering continues.
 
+## iOS build 69 structural scroll isolation
+
+Build 68 established that rich Home media is not necessary for WebContent termination. Normal and Minimal both terminated at 15 mounted posts. The next diagnostic candidate isolates structural scroll architecture. It does not migrate production navigation, chrome ownership, feed caps, or virtualization.
+
+The diagnostic owner now persists Normal, Minimal, and three structural controls. A is a bare overflow scroller. B is a retained clipped tab shell with independent pane scrolling, five retained panes, nested horizontal rails, and reserved header space, without fixed-in-pane chrome. C reuses that same shell and restores fixed-in-pane chrome, safe-area treatment, marked frost, `translateZ(0)`, and scroll-driven hide/show. D remains the existing Minimal Home path. After Capacitor reloads the WebView, the selected control is restored. The harness does not switch itself after a termination.
+
+A, B, and C unmount the production tab host and Home tree. They still run inside the ordinary application providers, auth bootstrap, router, and diagnostic recorder. That remaining shell is a documented limitation. Geometry is recorded at initialization and page hide, not during scroll. Scroll-session persistence stays bounded and coalesced. A reduced-instrumentation setting can drop interval scroll writes.
+
+If A terminates, investigate the WebView, document scrolling environment, remaining global shell, and diagnostic overhead before any retained-tab rewrite. If A survives and B terminates, prioritize the retained overflow shell. If B survives and C terminates, prioritize fixed-in-pane chrome and consider moving chrome outside the scrolling surface while preserving product behavior. If C survives and D terminates, prioritize application scheduling, observers, and lifecycle coordination. If every synthetic control survives, do not declare the application stable; list the remaining differences from Minimal Home. Repeat comparable physical scroll patterns before selecting a permanent correction.
+
+Remove the structural harness, control modes, and diagnostic geometry capture after a permanent correction is chosen. Ordinary builds continue to omit these controls. iOS is not stable until the real application passes physical-device testing. Build 69 is the next diagnostic candidate if workflow numbering continues.
+
 ## App Store compliance backlog
 
 Age rating notices for Shared Location and Dating and Relationships must be completed before the next public app update. Review actual geographic and social discovery behavior, and keep user-generated content and messaging declarations truthful. China mainland distribution stays deferred unless explicitly authorized: do not submit the Security Assessment or AIGC declarations without verification. This pass does not change geographic release gates or app availability.

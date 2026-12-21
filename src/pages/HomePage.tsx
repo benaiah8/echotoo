@@ -29,11 +29,13 @@ import { getViewerId } from "../api/services/follows";
 import { getSessionSnapshot } from "../lib/sessionOwnership";
 import { readBoundViewerProfileId } from "../lib/viewerIdentity";
 import {
+  getAppliedIsolationMode,
   noteHomeReturnResources,
   noteHomeScrollSample,
   noteStability,
   readLastFeedSummary,
 } from "../lib/iosStabilityDiagnostics";
+import { captureStructuralGeometry } from "../lib/structuralScrollControl";
 import { HomeMinimalPresentationProvider } from "../lib/homeMinimalPresentation";
 import { Paths } from "../router/Paths";
 import {
@@ -1803,6 +1805,19 @@ function HomePage() {
     const pane = retainedPaneElement("home");
     const target: HTMLElement | Window = pane ?? window;
     target.addEventListener("scroll", onScroll, { passive: true });
+    if (__ECHOTOO_IOS_STABILITY_DIAGNOSTICS__ && pane) {
+      const mode = getAppliedIsolationMode();
+      captureStructuralGeometry({
+        root: pane,
+        scroller: pane,
+        control: mode,
+        chrome: "fixed-in-pane",
+        retainedPanes: 5,
+        placeholders: 0,
+        feedScheduling: true,
+        boundary: "init",
+      });
+    }
     return () => {
       target.removeEventListener("scroll", onScroll);
       if (

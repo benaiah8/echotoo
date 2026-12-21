@@ -11,7 +11,15 @@ const MAX_EVENTS = 120;
 type Stored = StabilitySnapshot & { seq: number };
 
 function safeMode(mode: string | undefined): string {
-  return mode === "minimal" ? "minimal" : "normal";
+  if (
+    mode === "minimal" ||
+    mode === "bare" ||
+    mode === "shell" ||
+    mode === "chrome"
+  ) {
+    return mode;
+  }
+  return "normal";
 }
 
 function emptyStore(): Stored {
@@ -26,7 +34,12 @@ function emptyStore(): Stored {
     lastFeed: "",
     selectedMode: "normal",
     appliedMode: "normal",
+    selectedControl: "normal",
+    appliedControl: "normal",
     modeActivatedAt: 0,
+    currentTestStartedAt: 0,
+    reducedInstrumentation: false,
+    controlOutcomes: {},
     droppedEvents: 0,
     events: [],
   };
@@ -61,7 +74,19 @@ export class EchoStabilityDiagnosticsWeb
     for (const event of options.events.slice(0, 24)) {
       store.seq += 1;
       if (event.kind === "document_boot") store.documentBootCount += 1;
-      if (event.kind === "webcontent_terminated") store.terminationCount += 1;
+      if (event.kind === "webcontent_terminated") {
+        store.terminationCount += 1;
+        const mode = safeMode(store.appliedMode);
+        const outcomes = { ...(store.controlOutcomes ?? {}) };
+        const previous = outcomes[mode] ?? {};
+        outcomes[mode] = {
+          activations: previous.activations ?? 0,
+          terminations: (previous.terminations ?? 0) + 1,
+          lastAt: event.t || Date.now(),
+          lastLaunchId: store.launchId,
+        };
+        store.controlOutcomes = outcomes;
+      }
       if (event.kind === "memory_warning") store.memoryWarningCount += 1;
       if (typeof event.detail?.tab === "string") store.lastTab = event.detail.tab;
       if (typeof event.detail?.feed === "string") store.lastFeed = event.detail.feed;
@@ -92,7 +117,12 @@ export class EchoStabilityDiagnosticsWeb
       lastFeed: store.lastFeed,
       selectedMode: safeMode(store.selectedMode),
       appliedMode: safeMode(store.appliedMode),
+      selectedControl: safeMode(store.selectedMode),
+      appliedControl: safeMode(store.appliedMode),
       modeActivatedAt: store.modeActivatedAt ?? 0,
+      currentTestStartedAt: store.currentTestStartedAt ?? store.modeActivatedAt ?? 0,
+      reducedInstrumentation: store.reducedInstrumentation === true,
+      controlOutcomes: store.controlOutcomes ?? {},
       droppedEvents: store.droppedEvents ?? 0,
       events: store.events,
     };
@@ -101,13 +131,32 @@ export class EchoStabilityDiagnosticsWeb
   async setIsolationMode(options: { mode: string }): Promise<void> {
     const store = readStore();
     store.selectedMode = safeMode(options.mode);
+    store.selectedControl = store.selectedMode;
     writeStore(store);
   }
 
   async confirmIsolationMode(options: { mode: string }): Promise<void> {
     const store = readStore();
-    store.appliedMode = safeMode(options.mode);
+    const mode = safeMode(options.mode);
+    store.appliedMode = mode;
+    store.appliedControl = mode;
     store.modeActivatedAt = Date.now();
+    store.currentTestStartedAt = store.modeActivatedAt;
+    const outcomes = { ...(store.controlOutcomes ?? {}) };
+    const previous = outcomes[mode] ?? {};
+    outcomes[mode] = {
+      activations: (previous.activations ?? 0) + 1,
+      terminations: previous.terminations ?? 0,
+      lastAt: store.modeActivatedAt,
+      lastLaunchId: store.launchId,
+    };
+    store.controlOutcomes = outcomes;
+    writeStore(store);
+  }
+
+  async setReducedInstrumentation(options: { enabled: boolean }): Promise<void> {
+    const store = readStore();
+    store.reducedInstrumentation = options.enabled === true;
     writeStore(store);
   }
 
@@ -118,7 +167,12 @@ export class EchoStabilityDiagnosticsWeb
       launchCount: previous.launchCount,
       selectedMode: safeMode(previous.selectedMode),
       appliedMode: safeMode(previous.appliedMode),
+      selectedControl: safeMode(previous.selectedMode),
+      appliedControl: safeMode(previous.appliedMode),
       modeActivatedAt: previous.modeActivatedAt,
+      currentTestStartedAt: previous.currentTestStartedAt,
+      reducedInstrumentation: previous.reducedInstrumentation === true,
+      controlOutcomes: previous.controlOutcomes ?? {},
     });
   }
 }

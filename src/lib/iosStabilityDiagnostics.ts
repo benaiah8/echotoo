@@ -24,17 +24,34 @@ let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let queue: StabilityEvent[] = [];
 let lastFeedSummary = "";
 let isolationReady = !IOS_STABILITY_DIAGNOSTICS_ENABLED;
-let appliedIsolationMode: "normal" | "minimal" = "normal";
+let appliedIsolationMode: IsolationMode = "normal";
+let reducedInstrumentation = false;
+let flushInFlight = false;
+let flushAgain = false;
 const isolationWaiters: Array<() => void> = [];
 let lastMountedPopulation = 0;
 let lastContinuation = false;
 let lastPrune = false;
 let lastScrollSummary: Record<string, string | number | boolean> | null = null;
 
-export type IsolationMode = "normal" | "minimal";
+export type IsolationMode = "normal" | "minimal" | "bare" | "shell" | "chrome";
+
+export function isStructuralIsolationMode(
+  mode: string | undefined,
+): mode is "bare" | "shell" | "chrome" {
+  return mode === "bare" || mode === "shell" || mode === "chrome";
+}
 
 function safeIsolationMode(mode: string | undefined): IsolationMode {
-  return mode === "minimal" ? "minimal" : "normal";
+  if (
+    mode === "minimal" ||
+    mode === "bare" ||
+    mode === "shell" ||
+    mode === "chrome"
+  ) {
+    return mode;
+  }
+  return "normal";
 }
 
 export function getAppliedIsolationMode(): IsolationMode {
@@ -72,6 +89,7 @@ async function restoreIsolationMode(): Promise<void> {
   try {
     const snapshot = await EchoStabilityDiagnostics.getSnapshot();
     const mode = safeIsolationMode(snapshot.selectedMode);
+    reducedInstrumentation = snapshot.reducedInstrumentation === true;
     markIsolationReady(mode);
     await EchoStabilityDiagnostics.confirmIsolationMode({ mode });
   } catch {
@@ -79,12 +97,30 @@ async function restoreIsolationMode(): Promise<void> {
   }
 }
 
+export function getReducedInstrumentation(): boolean {
+  return IOS_STABILITY_DIAGNOSTICS_ENABLED ? reducedInstrumentation : false;
+}
+
+export async function selectReducedInstrumentation(
+  enabledFlag: boolean,
+): Promise<void> {
+  if (!enabled()) return;
+  reducedInstrumentation = enabledFlag === true;
+  await EchoStabilityDiagnostics.setReducedInstrumentation({
+    enabled: reducedInstrumentation,
+  });
+}
+
 export async function selectIsolationMode(mode: IsolationMode): Promise<void> {
   if (!enabled()) return;
   const next = safeIsolationMode(mode);
   await flushStabilityEvents();
   await EchoStabilityDiagnostics.setIsolationMode({ mode: next });
-  noteStability("diagnostic_reload", { selectedMode: next }, true);
+  noteStability(
+    "diagnostic_reload",
+    { selectedMode: next, selectedControl: next },
+    true,
+  );
   await flushStabilityEvents();
   if (typeof window !== "undefined") window.location.reload();
 }
@@ -130,12 +166,23 @@ function enqueue(kind: string, detail?: Record<string, unknown>, critical = fals
 
 export async function flushStabilityEvents(): Promise<void> {
   if (!enabled() || queue.length === 0) return;
+  if (flushInFlight) {
+    flushAgain = true;
+    return;
+  }
+  flushInFlight = true;
   const batch = queue;
   queue = [];
   try {
     await EchoStabilityDiagnostics.recordEvents({ events: batch });
   } catch {
     // Persistence failure must not recurse into error logging.
+  } finally {
+    flushInFlight = false;
+    if (flushAgain) {
+      flushAgain = false;
+      void flushStabilityEvents();
+    }
   }
 }
 
@@ -295,20 +342,30 @@ function persistScrollSession(reason: string, critical: boolean): void {
     prune: lastPrune,
     selectedMode: appliedIsolationMode,
     appliedMode: appliedIsolationMode,
+    appliedControl: appliedIsolationMode,
     reason,
     velocityEstimate: true,
+    reducedInstrumentation,
   };
   lastScrollSummary = detail;
   noteStability("scroll_session", detail, critical);
 }
 
 export function noteHomeScrollSample(scrollTop: number): void {
+  noteScrollSample(scrollTop, "home", "home");
+}
+
+export function noteScrollSample(
+  scrollTop: number,
+  feed = "home",
+  pane = "home",
+): void {
   if (!enabled()) return;
   const now = typeof performance !== "undefined" ? performance.now() : Date.now();
   if (!scrollSession) {
     scrollSession = {
-      feed: "home",
-      pane: "home",
+      feed,
+      pane,
       startedAt: now,
       lastAt: now,
       lastTop: scrollTop,
@@ -338,14 +395,17 @@ export function noteHomeScrollSample(scrollTop: number): void {
       scrollSession.lastAt = now;
     }
   }
-  if (now - scrollSession.lastPersistAt >= SCROLL_PERSIST_MS) {
+  if (
+    !reducedInstrumentation &&
+    now - scrollSession.lastPersistAt >= SCROLL_PERSIST_MS
+  ) {
     scrollSession.lastPersistAt = now;
-    persistScrollSession("interval", true);
+    persistScrollSession("interval", false);
   }
   if (scrollIdleTimer != null) clearTimeout(scrollIdleTimer);
   scrollIdleTimer = setTimeout(() => {
     scrollIdleTimer = null;
-    persistScrollSession("idle", true);
+    persistScrollSession("idle", !reducedInstrumentation);
     scrollSession = null;
     lastContinuation = false;
     lastPrune = false;
@@ -488,13 +548,21 @@ export function formatStabilityReport(input: {
     `lastFeed: ${input.snapshot.lastFeed || lastFeedSummary || "unknown"}`,
     `selectedMode: ${input.snapshot.selectedMode || "normal"}`,
     `appliedMode: ${input.snapshot.appliedMode || "normal"}`,
+    `selectedControl: ${input.snapshot.selectedControl || input.snapshot.selectedMode || "normal"}`,
+    `appliedControl: ${input.snapshot.appliedControl || input.snapshot.appliedMode || "normal"}`,
     `modeActivatedAt: ${input.snapshot.modeActivatedAt || "unknown"}`,
+    `currentTestStartedAt: ${input.snapshot.currentTestStartedAt || input.snapshot.modeActivatedAt || "unknown"}`,
+    `reducedInstrumentation: ${input.snapshot.reducedInstrumentation === true}`,
+    `controlOutcomes: ${JSON.stringify(input.snapshot.controlOutcomes ?? {})}`,
+    `currentTestEvents: ${currentTestEventCount(input.snapshot)}`,
+    `historicalTerminationCount: ${input.snapshot.terminationCount}`,
     `droppedEvents: ${input.snapshot.droppedEvents ?? 0}`,
     `lastForeground: ${lastEventSummary(input.snapshot.events, "app_foreground")}`,
     `initialMedia: ${lastEventSummary(input.snapshot.events, "feed_state", "initial_commit")}`,
     `decodedMedia: ${lastEventSummary(input.snapshot.events, "feed_state", "decoded_ready")}`,
     `homeReturnMedia: ${lastEventSummary(input.snapshot.events, "feed_state", "home_return")}`,
     `lastScroll: ${lastEventSummary(input.snapshot.events, "scroll_session")}`,
+    `lastGeometry: ${lastEventSummary(input.snapshot.events, "control_geometry")}`,
     "note: sampled scroll velocity is an estimate from scrollTop and time, not native compositor velocity.",
     "note: DOM image counts and decoded-pixel estimates are not WebContent process memory.",
     "note: Minimal mode approximates card geometry from existing layout metadata and does not load images to measure them.",
@@ -507,19 +575,49 @@ export function formatStabilityReport(input: {
     "note: a document boot does not by itself prove WebContent termination.",
     "note: event t is the occurrence time. persistedAt is when the native store wrote the event.",
     "note: webViewWebContentProcessDidTerminate does not report a public termination reason.",
-    "events:",
+    "note: structural controls A bare, B shell, C chrome, D minimal. Normal remains the ordinary application baseline.",
+    "currentTest:",
   ];
+  const testStarted =
+    input.snapshot.currentTestStartedAt || input.snapshot.modeActivatedAt || 0;
   for (const event of input.snapshot.events) {
-    const detail = event.detail
-      ? ` ${JSON.stringify(event.detail)}`
-      : "";
-    const persisted =
-      event.persistedAt != null && event.persistedAt !== event.t
-        ? ` persistedAt=${event.persistedAt}`
-        : "";
-    lines.push(`${event.seq ?? "-"} ${event.t} ${event.kind}${persisted}${detail}`);
+    if (testStarted > 0 && event.t < testStarted) continue;
+    appendReportEvent(lines, event);
+  }
+  lines.push("historicalEvents:");
+  for (const event of input.snapshot.events) {
+    appendReportEvent(lines, event);
   }
   return lines.join("\n");
+}
+
+function currentTestEventCount(snapshot: StabilitySnapshot): number {
+  const testStarted = snapshot.currentTestStartedAt || snapshot.modeActivatedAt || 0;
+  if (testStarted <= 0) return snapshot.events.length;
+  return snapshot.events.filter((event) => event.t >= testStarted).length;
+}
+
+function appendReportEvent(lines: string[], event: StabilityEvent): void {
+  const detail = event.detail ? ` ${JSON.stringify(event.detail)}` : "";
+  const persisted =
+    event.persistedAt != null && event.persistedAt !== event.t
+      ? ` persistedAt=${event.persistedAt}`
+      : "";
+  lines.push(`${event.seq ?? "-"} ${event.t} ${event.kind}${persisted}${detail}`);
+}
+
+export function noteControlGeometry(
+  detail: Record<string, string | number | boolean>,
+): void {
+  noteStability(
+    "control_geometry",
+    {
+      ...detail,
+      appliedControl: appliedIsolationMode,
+      appliedMode: appliedIsolationMode,
+    },
+    true,
+  );
 }
 
 export function __resetIosStabilityDiagnosticsForTests(): void {
@@ -528,6 +626,9 @@ export function __resetIosStabilityDiagnosticsForTests(): void {
   lastFeedSummary = "";
   isolationReady = !IOS_STABILITY_DIAGNOSTICS_ENABLED;
   appliedIsolationMode = "normal";
+  reducedInstrumentation = false;
+  flushInFlight = false;
+  flushAgain = false;
   isolationWaiters.length = 0;
   lastMountedPopulation = 0;
   lastContinuation = false;

@@ -49,6 +49,8 @@ export const Paths = {
   internalAdministrators: "/internal/administrators",
   /** Temporary iOS TestFlight stability report. Compiled in only for the diagnostic candidate. */
   iosStabilityDiagnostics: "/ios-stability-diagnostics",
+  /** Temporary structural scroll harness. Compiled in only for the diagnostic candidate. */
+  iosStabilityStructure: "/ios-stability-structure",
   hangoutDetail: "/hangout/:id",
 
   // Profile routes

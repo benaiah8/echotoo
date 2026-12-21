@@ -24,6 +24,9 @@ final class EchoStabilityStore {
     private var appliedMode = "normal"
     private var modeActivatedAt = 0
     private var droppedEvents = 0
+    private var reducedInstrumentation = false
+    private var currentTestStartedAt = 0
+    private var controlOutcomes: [String: [String: Any]] = [:]
 
     private init() {
         load()
@@ -53,10 +56,16 @@ final class EchoStabilityStore {
     func noteWebContentTerminated() {
         queue.sync {
             terminationCount += 1
+            noteControlOutcomeLocked(mode: appliedMode, survived: false)
             appendLocked(kind: "webcontent_terminated", detail: [
                 "terminationCount": terminationCount,
                 "appliedMode": appliedMode,
                 "selectedMode": selectedMode,
+                "appliedControl": appliedMode,
+                "selectedControl": selectedMode,
+                "launchId": launchId,
+                "documentBootCount": documentBootCount,
+                "modeActivatedAt": modeActivatedAt,
                 "nativeAppPhysFootprintBytes": nativeFootprintBytes(),
                 "nativeAvailableMemoryBytes": nativeAvailableMemoryBytes(),
             ])
@@ -108,7 +117,12 @@ final class EchoStabilityStore {
                 "nativeAvailableMemoryBytes": nativeAvailableMemoryBytes(),
                 "selectedMode": selectedMode,
                 "appliedMode": appliedMode,
+                "selectedControl": selectedMode,
+                "appliedControl": appliedMode,
                 "modeActivatedAt": modeActivatedAt,
+                "currentTestStartedAt": currentTestStartedAt,
+                "reducedInstrumentation": reducedInstrumentation,
+                "controlOutcomes": controlOutcomes,
                 "droppedEvents": droppedEvents,
                 "events": events,
             ]
@@ -130,10 +144,15 @@ final class EchoStabilityStore {
         queue.sync {
             appliedMode = allowedMode(mode)
             modeActivatedAt = Int(Date().timeIntervalSince1970 * 1000)
+            currentTestStartedAt = modeActivatedAt
+            noteControlOutcomeLocked(mode: appliedMode, survived: true)
             appendLocked(kind: "mode_applied", detail: [
                 "selectedMode": selectedMode,
                 "appliedMode": appliedMode,
+                "selectedControl": selectedMode,
+                "appliedControl": appliedMode,
                 "modeActivatedAt": modeActivatedAt,
+                "launchId": launchId,
             ])
             persistLocked()
         }
@@ -153,13 +172,35 @@ final class EchoStabilityStore {
         }
     }
 
+    func setReducedInstrumentation(_ enabled: Bool) {
+        queue.sync {
+            reducedInstrumentation = enabled
+            appendLocked(kind: "instrumentation_selected", detail: [
+                "reducedInstrumentation": reducedInstrumentation,
+                "appliedControl": appliedMode,
+            ])
+            persistLocked()
+        }
+    }
+
     private func allowedMode(_ mode: String) -> String {
         switch mode {
-        case "minimal":
+        case "minimal", "bare", "shell", "chrome":
             return mode
         default:
             return "normal"
         }
+    }
+
+    private func noteControlOutcomeLocked(mode: String, survived: Bool) {
+        var outcome = controlOutcomes[mode] ?? [:]
+        let activations = (outcome["activations"] as? Int ?? 0) + (survived ? 1 : 0)
+        let terminations = (outcome["terminations"] as? Int ?? 0) + (survived ? 0 : 1)
+        outcome["activations"] = activations
+        outcome["terminations"] = terminations
+        outcome["lastAt"] = Int(Date().timeIntervalSince1970 * 1000)
+        outcome["lastLaunchId"] = launchId
+        controlOutcomes[mode] = outcome
     }
 
     private func occurredAt(_ raw: Any?) -> Int? {
@@ -202,6 +243,9 @@ final class EchoStabilityStore {
             "selectedMode": selectedMode,
             "appliedMode": appliedMode,
             "modeActivatedAt": modeActivatedAt,
+            "currentTestStartedAt": currentTestStartedAt,
+            "reducedInstrumentation": reducedInstrumentation,
+            "controlOutcomes": controlOutcomes,
             "droppedEvents": droppedEvents,
             "events": events,
         ]
@@ -224,6 +268,9 @@ final class EchoStabilityStore {
         selectedMode = allowedMode(payload["selectedMode"] as? String ?? "normal")
         appliedMode = allowedMode(payload["appliedMode"] as? String ?? "normal")
         modeActivatedAt = payload["modeActivatedAt"] as? Int ?? 0
+        currentTestStartedAt = payload["currentTestStartedAt"] as? Int ?? modeActivatedAt
+        reducedInstrumentation = payload["reducedInstrumentation"] as? Bool ?? false
+        controlOutcomes = payload["controlOutcomes"] as? [String: [String: Any]] ?? [:]
         droppedEvents = payload["droppedEvents"] as? Int ?? 0
         launchId = payload["launchId"] as? String ?? ""
         events = payload["events"] as? [[String: Any]] ?? []

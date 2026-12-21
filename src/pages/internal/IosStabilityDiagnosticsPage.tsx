@@ -5,9 +5,13 @@ import {
   formatStabilityReport,
   readStabilitySnapshot,
   selectIsolationMode,
+  selectReducedInstrumentation,
   type IsolationMode,
 } from "../../lib/iosStabilityDiagnostics";
 import type { StabilitySnapshot } from "../../plugins/echoStabilityDiagnostics";
+import { useNavigate } from "react-router-dom";
+import { Paths } from "../../router/Paths";
+import { structuralControlLabel } from "../../lib/structuralScrollControl";
 
 const CHECKPOINT =
   typeof __ECHOTOO_SOURCE_CHECKPOINT__ === "string"
@@ -15,6 +19,7 @@ const CHECKPOINT =
     : "unknown";
 
 export default function IosStabilityDiagnosticsPage() {
+  const navigate = useNavigate();
   const [snapshot, setSnapshot] = useState<StabilitySnapshot | null>(null);
   const [version, setVersion] = useState("unknown");
   const [build, setBuild] = useState("unknown");
@@ -57,15 +62,27 @@ export default function IosStabilityDiagnosticsPage() {
       <h1 className="text-lg font-semibold">iOS Stability Diagnostics</h1>
       <p className="text-sm text-[var(--text)]/70">
         Temporary TestFlight report. It stays available after a WebView reload.
-        Resource modes reload this document once. They do not switch themselves
-        after a termination.
+        Resource modes and structural controls reload this document once. They
+        do not switch themselves after a termination.
       </p>
       <p className="text-sm">
         Selected {snapshot?.selectedMode || "normal"}. Applied{" "}
-        {snapshot?.appliedMode || "normal"}.
+        {snapshot?.appliedMode || "normal"}. Control{" "}
+        {structuralControlLabel(
+          (snapshot?.appliedControl || snapshot?.appliedMode || "normal") as IsolationMode,
+        )}
+        .
       </p>
       <div className="flex flex-wrap gap-2">
-        {(["normal", "minimal"] as IsolationMode[]).map((mode) => (
+        {(
+          [
+            ["normal", "Reset to Normal"],
+            ["minimal", "D Minimal Home"],
+            ["bare", "A Bare overflow"],
+            ["shell", "B Retained shell"],
+            ["chrome", "C Shell with chrome"],
+          ] as Array<[IsolationMode, string]>
+        ).map(([mode, label]) => (
           <button
             key={mode}
             type="button"
@@ -77,9 +94,43 @@ export default function IosStabilityDiagnosticsPage() {
               );
             }}
           >
-            {mode === "normal" ? "Reset to Normal" : "Minimal"}
+            {label}
           </button>
         ))}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          className="rounded-full border border-[var(--border)] px-3 py-2 text-sm font-medium"
+          onClick={() => {
+            const next = !(snapshot?.reducedInstrumentation === true);
+            void selectReducedInstrumentation(next)
+              .then(() => reload())
+              .then(() =>
+                setStatus(
+                  next
+                    ? "Reduced instrumentation on."
+                    : "Standard instrumentation on.",
+                ),
+              )
+              .catch(() => setStatus("Could not change instrumentation."));
+          }}
+        >
+          {snapshot?.reducedInstrumentation
+            ? "Use standard instrumentation"
+            : "Use reduced instrumentation"}
+        </button>
+        {snapshot?.appliedMode === "bare" ||
+        snapshot?.appliedMode === "shell" ||
+        snapshot?.appliedMode === "chrome" ? (
+          <button
+            type="button"
+            className="rounded-full border border-[var(--border)] px-3 py-2 text-sm font-medium"
+            onClick={() => navigate(Paths.iosStabilityStructure)}
+          >
+            Open active structural control
+          </button>
+        ) : null}
       </div>
       <pre className="max-h-[50vh] overflow-auto whitespace-pre-wrap rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 text-[11px] leading-4">
         {report || "Loading diagnostic history…"}

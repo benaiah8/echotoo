@@ -41,7 +41,10 @@ export default function AppFloatingChrome() {
   const linksPage =
     pathname === Paths.links || pathname === Paths.supportEchoToo;
   const landingPage = isWebLandingPath(pathname);
-  const hideAppChrome = linksPage || landingPage;
+  const structuralHarness =
+    __ECHOTOO_IOS_STABILITY_DIAGNOSTICS__ &&
+    pathname === Paths.iosStabilityStructure;
+  const hideAppChrome = linksPage || landingPage || structuralHarness;
 
   return (
     <>
@@ -139,7 +142,8 @@ export default function AppFloatingChrome() {
       {!hideAppChrome ? <MobileWebInstallBanner /> : null}
       {!hideAppChrome ? <InstallAppButton /> : null}
       {__ECHOTOO_IOS_STABILITY_DIAGNOSTICS__ &&
-      pathname !== Paths.iosStabilityDiagnostics ? (
+      pathname !== Paths.iosStabilityDiagnostics &&
+      pathname !== Paths.iosStabilityStructure ? (
         <button
           type="button"
           className="fixed bottom-[calc(84px+env(safe-area-inset-bottom,0px))] left-3 z-[10060] rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[11px] font-medium text-[var(--text)]"

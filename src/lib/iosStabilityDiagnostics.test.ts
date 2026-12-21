@@ -81,6 +81,11 @@ describe("iOS stability diagnostics", () => {
     expect(report).toContain("does not report a public termination reason");
     expect(report).toContain("selectedMode: normal");
     expect(report).toContain("appliedMode: normal");
+    expect(report).toContain("selectedControl: normal");
+    expect(report).toContain("appliedControl: normal");
+    expect(report).toContain("controlOutcomes:");
+    expect(report).toContain("currentTest:");
+    expect(report).toContain("historicalEvents:");
     expect(report).toContain("Negative means the finger moved left");
     expect(report).toContain("sampled scroll velocity is an estimate");
     expect(report).toContain("not WebContent process memory");
@@ -101,6 +106,21 @@ describe("iOS stability diagnostics", () => {
     await restarted.setIsolationMode({ mode: "video" });
     const migrated = await restarted.getSnapshot();
     expect(migrated.selectedMode).toBe("normal");
+    await restarted.setIsolationMode({ mode: "bare" });
+    await restarted.confirmIsolationMode({ mode: "bare" });
+    const structural = await new EchoStabilityDiagnosticsWeb().getSnapshot();
+    expect(structural.selectedMode).toBe("bare");
+    expect(structural.appliedMode).toBe("bare");
+    expect(structural.appliedControl).toBe("bare");
+    await restarted.setIsolationMode({ mode: "shell" });
+    await restarted.confirmIsolationMode({ mode: "chrome" });
+    const chrome = await restarted.getSnapshot();
+    expect(chrome.selectedMode).toBe("shell");
+    expect(chrome.appliedMode).toBe("chrome");
+    await restarted.setReducedInstrumentation({ enabled: true });
+    expect((await restarted.getSnapshot()).reducedInstrumentation).toBe(true);
+    await restarted.setIsolationMode({ mode: "normal" });
+    await restarted.confirmIsolationMode({ mode: "normal" });
     await restarted.clear();
     const afterClear = await restarted.getSnapshot();
     expect(afterClear.selectedMode).toBe("normal");
@@ -165,7 +185,40 @@ describe("iOS stability diagnostics", () => {
       'data-home-minimal-rail="true"',
     );
     expect(read("src/pages/internal/IosStabilityDiagnosticsPage.tsx")).toContain(
-      "Minimal",
+      "D Minimal Home",
+    );
+    expect(read("src/pages/internal/IosStabilityDiagnosticsPage.tsx")).toContain(
+      "A Bare overflow",
+    );
+    expect(read("src/pages/internal/IosStructuralScrollHarness.tsx")).toContain(
+      'data-structural-control="bare"',
+    );
+    expect(read("src/pages/internal/IosStructuralScrollHarness.tsx")).toContain(
+      "RetainedShellControl",
+    );
+    expect(read("src/pages/internal/IosStructuralScrollHarness.tsx")).toContain(
+      'withChrome={false}',
+    );
+    expect(read("src/pages/internal/IosStructuralScrollHarness.tsx")).toContain(
+      "data-ios-frost",
+    );
+    expect(read("src/pages/internal/IosStructuralScrollHarness.tsx")).not.toContain(
+      "HomePage",
+    );
+    expect(read("src/pages/internal/IosStructuralScrollHarness.tsx")).not.toContain(
+      "PersistentTabContainer",
+    );
+    expect(read("src/router/AppRouter.tsx")).toContain(
+      "holdTabsForStructuralControl",
+    );
+    expect(read("src/router/AppRouter.tsx")).toContain(
+      "iosStabilityStructure",
+    );
+    expect(read("src/router/AppRouter.tsx")).toContain(
+      "path={Paths.iosStabilityStructure}",
+    );
+    expect(read("src/router/AppRouter.tsx")).toContain(
+      "<IosStructuralScrollHarness />",
     );
     expect(read("src/pages/internal/IosStabilityDiagnosticsPage.tsx")).not.toContain(
       '"video"',
@@ -187,7 +240,13 @@ describe("iOS stability diagnostics", () => {
     ).toContain("CFBooleanGetTypeID");
     expect(
       read("ios/App/App/plugins/EchoStabilityDiagnostics/EchoStabilityStore.swift"),
-    ).toContain('case "minimal"');
+    ).toContain('case "minimal", "bare", "shell", "chrome"');
+    expect(
+      read("ios/App/App/plugins/EchoStabilityDiagnostics/EchoStabilityStore.swift"),
+    ).toContain("appliedControl");
+    expect(
+      read("ios/App/App/plugins/EchoStabilityDiagnostics/EchoStabilityStore.swift"),
+    ).toContain("controlOutcomes");
     expect(read("src/router/AppRouter.tsx")).not.toMatch(
       /iosStabilityDiagnostics[\s\S]{0,180}RequireAuthRoute/,
     );

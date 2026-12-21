@@ -1,15 +1,29 @@
 // src/router/AppRouter.tsx
-import { lazy, Suspense, type ComponentType, type LazyExoticComponent } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useState,
+  type ComponentType,
+  type LazyExoticComponent,
+} from "react";
 import {
   Routes,
   Route,
   Navigate,
   useLocation,
+  useNavigate,
   type Location,
 } from "react-router-dom";
 import { Paths, isMessagesConversationPath, isCreateFlowPath } from "./Paths";
 import { RequireAuthRoute } from "./RequireAuthRoute";
 import { RequireReviewerRoute } from "./RequireReviewerRoute";
+import {
+  getAppliedIsolationMode,
+  isStructuralIsolationMode,
+  isolationModeReady,
+  onIsolationModeReady,
+} from "../lib/iosStabilityDiagnostics";
 import { ADMIN_MANAGEMENT_ENABLED } from "../lib/featureFlags";
 // [PHASE 2 TESTING] Temporarily using new version for testing
 // OLD: import { PersistentTabContainer } from "./PersistentTabContainer";
@@ -71,6 +85,41 @@ const AdministratorsPage =
 const IosStabilityDiagnosticsPage = __ECHOTOO_IOS_STABILITY_DIAGNOSTICS__
   ? lazy(() => import("../pages/internal/IosStabilityDiagnosticsPage"))
   : null;
+const IosStructuralScrollHarness = __ECHOTOO_IOS_STABILITY_DIAGNOSTICS__
+  ? lazy(() => import("../pages/internal/IosStructuralScrollHarness"))
+  : null;
+
+function useDiagnosticIsolationState(): {
+  ready: boolean;
+  structural: boolean;
+} {
+  const [ready, setReady] = useState(isolationModeReady);
+  const [mode, setMode] = useState(getAppliedIsolationMode);
+  useEffect(
+    () =>
+      onIsolationModeReady(() => {
+        setMode(getAppliedIsolationMode());
+        setReady(true);
+      }),
+    [],
+  );
+  return {
+    ready,
+    structural: ready && isStructuralIsolationMode(mode),
+  };
+}
+
+function StructuralControlRestore({ structural }: { structural: boolean }) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (!structural) return;
+    if (location.pathname === Paths.iosStabilityDiagnostics) return;
+    if (location.pathname === Paths.iosStabilityStructure) return;
+    navigate(Paths.iosStabilityStructure, { replace: true });
+  }, [location.pathname, navigate, structural]);
+  return null;
+}
 
 function AdminManagementDisabledRoute() {
   return (
@@ -213,6 +262,10 @@ export default function AppRouter({
   const showLanding = isWebLandingPath(location.pathname);
   const isCreateRoute = isCreateFlowPath(location.pathname);
   const isMainTabPath = isTabPath(mainRoutesLocation.pathname);
+  const diagnosticIsolation = useDiagnosticIsolationState();
+  const holdTabsForStructuralControl =
+    __ECHOTOO_IOS_STABILITY_DIAGNOSTICS__ &&
+    (!diagnosticIsolation.ready || diagnosticIsolation.structural);
 
   const showConversationOverlay =
     isConversationRoute || (isDetailRoute && backgroundIsConversation);
@@ -236,8 +289,13 @@ export default function AppRouter({
         Create must NOT use effectiveBackground: that would rewrite mainRoutesLocation
         and unmount the /create/* Routes tree.
       */}
+      {IosStructuralScrollHarness ? (
+        <StructuralControlRestore structural={diagnosticIsolation.structural} />
+      ) : null}
+
       {contentReady &&
         !showLanding &&
+        !holdTabsForStructuralControl &&
         (isTabRoute || !!effectiveBackground || isCreateRoute) && (
         <PersistentTabContainer
           backgroundPath={effectiveBackground?.pathname}
@@ -417,6 +475,16 @@ export default function AppRouter({
             element={
               <Suspense fallback={null}>
                 <IosStabilityDiagnosticsPage />
+              </Suspense>
+            }
+          />
+        ) : null}
+        {IosStructuralScrollHarness ? (
+          <Route
+            path={Paths.iosStabilityStructure}
+            element={
+              <Suspense fallback={null}>
+                <IosStructuralScrollHarness />
               </Suspense>
             }
           />

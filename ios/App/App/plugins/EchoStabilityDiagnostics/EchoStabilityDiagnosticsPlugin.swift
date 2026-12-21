@@ -10,6 +10,7 @@ public class EchoStabilityDiagnosticsPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "getSnapshot", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setIsolationMode", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "confirmIsolationMode", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setReducedInstrumentation", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "clear", returnType: CAPPluginReturnPromise),
     ]
 
@@ -32,6 +33,12 @@ public class EchoStabilityDiagnosticsPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func confirmIsolationMode(_ call: CAPPluginCall) {
         let mode = call.getString("mode") ?? "normal"
         EchoStabilityStore.shared.confirmMode(mode)
+        call.resolve()
+    }
+
+    @objc func setReducedInstrumentation(_ call: CAPPluginCall) {
+        let enabled = call.getBool("enabled") ?? false
+        EchoStabilityStore.shared.setReducedInstrumentation(enabled)
         call.resolve()
     }
 
