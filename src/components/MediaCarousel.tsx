@@ -27,6 +27,10 @@ import DiagnosticStaticMediaFrame from "./DiagnosticStaticMediaFrame";
 import PostMediaPager from "./PostMediaPager";
 import { shouldUseCorrectedListMedia } from "../lib/correctedListMedia";
 import { postMediaPagerShouldAdmitSlide } from "../lib/postMediaPager";
+import {
+  getAppliedIsolationMode,
+  isBoundedMediaResidencyIsolationMode,
+} from "../lib/iosStabilityDiagnostics";
 
 type Props = {
   images: string[];
@@ -101,6 +105,9 @@ export default function MediaCarousel({
   listSurface = false,
 }: Props) {
   const homeMinimal = useHomeMinimalPresentation();
+  const boundedResidency =
+    listSurface &&
+    isBoundedMediaResidencyIsolationMode(getAppliedIsolationMode());
   const swiperRef = useRef<SwiperType | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [index, setIndex] = useState(0);
@@ -327,6 +334,7 @@ export default function MediaCarousel({
             viewportWidth={800}
             rootMargin="400px"
             priority={isPrioritySlide}
+            boundedResidency={boundedResidency}
             onError={() => handleImageError(originalIndex)}
             onNaturalSize={
               applyMultiContentFrame
@@ -633,6 +641,7 @@ export default function MediaCarousel({
                       viewportWidth={800}
                       rootMargin="400px"
                       priority={isPrioritySlide}
+                      boundedResidency={boundedResidency}
                       onError={() => handleImageError(originalIndex)}
                       onNaturalSize={
                         applyMultiContentFrame

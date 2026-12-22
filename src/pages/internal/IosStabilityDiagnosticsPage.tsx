@@ -20,6 +20,15 @@ const CHECKPOINT =
 
 const ACTIVE_CONTROLS: Array<[IsolationMode, string]> = [
   ["corrected-feed-media", "Corrected Feed Media"],
+  [
+    "corrected-feed-media-key-details-simplified",
+    "Corrected Feed Media — Key Details Simplified",
+  ],
+  ["corrected-feed-media-staged-append", "Corrected Feed Media — Staged Append"],
+  [
+    "corrected-feed-media-bounded-residency",
+    "Corrected Feed Media — Bounded Media Residency",
+  ],
   ["original-swiper-feed", "Original Swiper Feed"],
   ["normal", "Reset to Normal"],
 ];

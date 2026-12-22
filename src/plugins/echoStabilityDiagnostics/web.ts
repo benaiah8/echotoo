@@ -26,6 +26,9 @@ function safeMode(mode: string | undefined): string {
     mode === "no-swiper" ||
     mode === "no-key-details-scroller" ||
     mode === "corrected-feed-media" ||
+    mode === "corrected-feed-media-key-details-simplified" ||
+    mode === "corrected-feed-media-staged-append" ||
+    mode === "corrected-feed-media-bounded-residency" ||
     mode === "original-swiper-feed" ||
     mode === "bare" ||
     mode === "shell" ||

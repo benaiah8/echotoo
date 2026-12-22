@@ -75,6 +75,9 @@ describe("list media track retirement boundary (source)", () => {
     const minimalFn = diagnostics.slice(minimalStart, minimalEnd);
     expect(minimalFn).toContain("no-key-details-scroller");
     expect(minimalFn).not.toContain("corrected-feed-media");
+    expect(minimalFn).not.toContain("corrected-feed-media-key-details-simplified");
+    expect(minimalFn).not.toContain("corrected-feed-media-staged-append");
+    expect(minimalFn).not.toContain("corrected-feed-media-bounded-residency");
     expect(minimalFn).not.toContain("original-swiper-feed");
     expect(selector).toContain('=== "original-swiper-feed"');
     expect(selector).not.toContain("isNativeIosApp");

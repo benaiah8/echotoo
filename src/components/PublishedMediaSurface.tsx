@@ -58,6 +58,10 @@ import DiagnosticStaticMediaFrame from "./DiagnosticStaticMediaFrame";
 import PostMediaPager from "./PostMediaPager";
 import { shouldUseCorrectedListMedia } from "../lib/correctedListMedia";
 import { postMediaPagerShouldAdmitSlide } from "../lib/postMediaPager";
+import {
+  getAppliedIsolationMode,
+  isBoundedMediaResidencyIsolationMode,
+} from "../lib/iosStabilityDiagnostics";
 
 export type PublishedMediaSurfaceMode = "detail" | "feed" | "profile";
 
@@ -254,6 +258,9 @@ function PublishedMediaListSurface({
   const [ownsPlayback, setOwnsPlayback] = useState(false);
   const [ownsWarm, setOwnsWarm] = useState(false);
   const homeMinimal = useHomeMinimalPresentation();
+  const boundedResidency = isBoundedMediaResidencyIsolationMode(
+    getAppliedIsolationMode(),
+  );
   const [visibilityEpoch, setVisibilityEpoch] = useState(() =>
     getPublishedListVisibilityEpoch(),
   );
@@ -877,6 +884,7 @@ function PublishedMediaListSurface({
             viewportWidth={800}
             rootMargin="200px"
             priority={active || prepareAdjacent}
+            boundedResidency={boundedResidency}
             onNaturalSize={
               multiMedia
                 ? (w, h) => reportImageNaturalSize(item.key, w, h)
@@ -905,6 +913,7 @@ function PublishedMediaListSurface({
               viewportWidth={800}
               rootMargin="200px"
               priority={prepareAdjacent}
+              boundedResidency={boundedResidency}
             />
           ) : (
             <div className="h-full w-full bg-black" />
@@ -1234,6 +1243,7 @@ function PublishedMediaListSurface({
                       viewportWidth={800}
                       rootMargin="200px"
                       priority={i === 0 || i === index}
+                      boundedResidency={boundedResidency}
                       onNaturalSize={
                         multiMedia
                           ? (w, h) => reportImageNaturalSize(item.key, w, h)

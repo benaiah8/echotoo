@@ -29,6 +29,13 @@ import {
   onIsolationModeReady,
 } from "../../lib/iosStabilityDiagnostics";
 import { useHomeMinimalPresentation } from "../../lib/homeMinimalPresentation";
+import {
+  boundedMediaReleaseDistancePx,
+  distanceOutsideViewportPx,
+  retainedHostAllowsMediaRelease,
+  shouldAdmitBoundedMedia,
+  shouldReleaseBoundedMedia,
+} from "../../lib/boundedMediaResidency";
 
 export type ProgressiveImageLayout = "fill" | "natural";
 
@@ -40,6 +47,11 @@ interface ProgressiveImageProps {
   rootMargin?: string;
   /** When true, load immediately without waiting for IntersectionObserver */
   priority?: boolean;
+  /**
+   * Diagnostic list-media residency. Ordinary callers omit this.
+   * When true, admitted sources may release beyond two viewports.
+   */
+  boundedResidency?: boolean;
   /**
    * fill (default): absolute children + minHeight 200px.
    * natural: intrinsic ratio — final image in normal flow (published single-image).
@@ -191,6 +203,7 @@ function ProgressiveRemoteImage({
   viewportWidth = 400,
   rootMargin = "200px",
   priority = false,
+  boundedResidency = false,
   layout = "fill",
   fit = "cover",
   fillMinHeight = "200px",
@@ -222,6 +235,7 @@ function ProgressiveRemoteImage({
     () =>
       isolationModeReady() &&
       !suppressHomeMedia &&
+      !boundedResidency &&
       (!!priority || lowReadyInitial || highReadyInitial),
   );
   const imgRef = useRef<HTMLImageElement | null>(null);
@@ -230,6 +244,35 @@ function ProgressiveRemoteImage({
   const onErrorRef = useRef(onError);
   onLoadRef.current = onLoad;
   onErrorRef.current = onError;
+
+  const readContainerDistancePx = () => {
+    const el = containerRef.current;
+    if (!el || typeof window === "undefined") return Number.POSITIVE_INFINITY;
+    const rect = el.getBoundingClientRect();
+    return distanceOutsideViewportPx({
+      top: rect.top,
+      bottom: rect.bottom,
+      viewportHeight: window.innerHeight,
+    });
+  };
+
+  const restoreReadyFlags = () => {
+    const highReady = isProgressiveImageUrlReady(optimizedUrl);
+    const lowReady = highReady || isProgressiveImageUrlReady(lowQualityUrl);
+    setHighQualityLoaded(highReady);
+    setLowQualityLoaded(lowReady);
+  };
+
+  const admitSources = () => {
+    restoreReadyFlags();
+    setShouldLoad(true);
+  };
+
+  const releaseSources = () => {
+    setShouldLoad(false);
+    setHighQualityLoaded(false);
+    setLowQualityLoaded(false);
+  };
 
   // URL / variant change: adopt readiness for the new resolved URLs (never keep stale paint).
   useEffect(() => {
@@ -243,38 +286,113 @@ function ProgressiveRemoteImage({
       setLowQualityLoaded(false);
       return;
     }
-    if (modeReady && (priority || lowReady || highReady)) {
+    if (!modeReady) return;
+    if (boundedResidency) {
+      const distancePx = readContainerDistancePx();
+      if (
+        shouldAdmitBoundedMedia({
+          distancePx,
+          viewportHeight: typeof window !== "undefined" ? window.innerHeight : 0,
+          rootMarginPx: 200,
+        }) &&
+        (priority || lowReady || highReady)
+      ) {
+        setShouldLoad(true);
+      }
+      return;
+    }
+    if (priority || lowReady || highReady) {
       setShouldLoad(true);
     }
-  }, [optimizedUrl, lowQualityUrl, priority, modeReady, suppressHomeMedia]);
+  }, [
+    optimizedUrl,
+    lowQualityUrl,
+    priority,
+    modeReady,
+    suppressHomeMedia,
+    boundedResidency,
+  ]);
 
   useEffect(() => onIsolationModeReady(() => setModeReady(true)), []);
 
   useEffect(() => {
     if (suppressHomeMedia) return;
-    if (modeReady && priority && !shouldLoad) setShouldLoad(true);
-  }, [priority, shouldLoad, modeReady, suppressHomeMedia]);
+    if (!(modeReady && priority && !shouldLoad)) return;
+    if (!boundedResidency) {
+      setShouldLoad(true);
+      return;
+    }
+    if (
+      shouldAdmitBoundedMedia({
+        distancePx: readContainerDistancePx(),
+        viewportHeight: typeof window !== "undefined" ? window.innerHeight : 0,
+        rootMarginPx: 200,
+      })
+    ) {
+      admitSources();
+    }
+  }, [priority, shouldLoad, modeReady, suppressHomeMedia, boundedResidency]);
 
   useEffect(() => {
-    if (suppressHomeMedia || !modeReady || !containerRef.current || shouldLoad) return;
+    if (suppressHomeMedia || !modeReady || !containerRef.current) return;
+    if (!boundedResidency && shouldLoad) return;
 
+    const viewportHeight =
+      typeof window !== "undefined" ? window.innerHeight : 0;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting) {
-          setShouldLoad(true);
-          observer.disconnect();
+        const entry = entries[0];
+        if (!entry) return;
+        if (!boundedResidency) {
+          if (entry.isIntersecting) {
+            setShouldLoad(true);
+            observer.disconnect();
+          }
+          return;
+        }
+        const distancePx = distanceOutsideViewportPx({
+          top: entry.boundingClientRect.top,
+          bottom: entry.boundingClientRect.bottom,
+          viewportHeight:
+            typeof window !== "undefined" ? window.innerHeight : viewportHeight,
+        });
+        if (
+          shouldAdmitBoundedMedia({
+            distancePx,
+            viewportHeight:
+              typeof window !== "undefined" ? window.innerHeight : viewportHeight,
+            rootMarginPx: 200,
+          })
+        ) {
+          admitSources();
+          return;
+        }
+        if (
+          shouldReleaseBoundedMedia({
+            distancePx,
+            viewportHeight:
+              typeof window !== "undefined" ? window.innerHeight : viewportHeight,
+            online:
+              typeof navigator === "undefined" ? true : navigator.onLine !== false,
+            hostVisible: retainedHostAllowsMediaRelease(containerRef.current),
+            currentlyAdmitted: shouldLoad,
+          })
+        ) {
+          releaseSources();
         }
       },
       {
         root: null,
-        rootMargin,
+        rootMargin: boundedResidency
+          ? `${boundedMediaReleaseDistancePx(viewportHeight)}px 0px`
+          : rootMargin,
         threshold: 0.01,
       },
     );
 
     observer.observe(containerRef.current);
     return () => observer.disconnect();
-  }, [rootMargin, shouldLoad, modeReady, suppressHomeMedia]);
+  }, [rootMargin, shouldLoad, modeReady, suppressHomeMedia, boundedResidency]);
 
   useEffect(() => {
     if (suppressHomeMedia || !shouldLoad || lowQualityLoaded) return;

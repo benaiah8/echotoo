@@ -13,6 +13,7 @@ import {
   __setHomeFeedStagedPresentForTests,
   isHomeFeedStagedPresentationEnabled,
   isTabActivationWorkReady,
+  planHomeFeedContinuationAppendChunks,
   planHomeFeedPresentationChunks,
   scheduleAfterAnimationFrames,
   shouldApplyStagedItemsAppend,
@@ -35,6 +36,12 @@ describe("progressiveFeedStagedPresentation", () => {
     expect(sizes.reduce((a, b) => a + b, 0)).toBe(15);
     expect(sizes.length).toBeLessThanOrEqual(HOME_FEED_STAGED_MAX_CHUNKS);
     expect(sizes[0]).toBe(HOME_FEED_STAGED_FIRST_CHUNK);
+  });
+
+  it("plans diagnostic continuation append as three-Post chunks", () => {
+    expect(planHomeFeedContinuationAppendChunks(15)).toEqual([3, 3, 3, 3, 3]);
+    expect(planHomeFeedContinuationAppendChunks(4)).toEqual([3, 1]);
+    expect(planHomeFeedContinuationAppendChunks(0)).toEqual([]);
   });
 
   it("2. small pages stay single-chunk", () => {

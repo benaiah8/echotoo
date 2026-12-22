@@ -173,6 +173,33 @@ describe("iOS stability diagnostics", () => {
     expect((await new EchoStabilityDiagnosticsWeb().getSnapshot()).appliedMode).toBe(
       "corrected-feed-media",
     );
+    await restarted.setIsolationMode({
+      mode: "corrected-feed-media-key-details-simplified",
+    });
+    await restarted.confirmIsolationMode({
+      mode: "corrected-feed-media-key-details-simplified",
+    });
+    expect((await new EchoStabilityDiagnosticsWeb().getSnapshot()).appliedMode).toBe(
+      "corrected-feed-media-key-details-simplified",
+    );
+    await restarted.setIsolationMode({
+      mode: "corrected-feed-media-staged-append",
+    });
+    await restarted.confirmIsolationMode({
+      mode: "corrected-feed-media-staged-append",
+    });
+    expect((await new EchoStabilityDiagnosticsWeb().getSnapshot()).appliedMode).toBe(
+      "corrected-feed-media-staged-append",
+    );
+    await restarted.setIsolationMode({
+      mode: "corrected-feed-media-bounded-residency",
+    });
+    await restarted.confirmIsolationMode({
+      mode: "corrected-feed-media-bounded-residency",
+    });
+    expect((await new EchoStabilityDiagnosticsWeb().getSnapshot()).appliedMode).toBe(
+      "corrected-feed-media-bounded-residency",
+    );
     await restarted.setIsolationMode({ mode: "original-swiper-feed" });
     await restarted.confirmIsolationMode({ mode: "original-swiper-feed" });
     expect((await new EchoStabilityDiagnosticsWeb().getSnapshot()).appliedMode).toBe(
@@ -355,7 +382,7 @@ describe("iOS stability diagnostics", () => {
     expect(
       read("ios/App/App/plugins/EchoStabilityDiagnostics/EchoStabilityStore.swift"),
     ).toContain(
-      'case "minimal", "minimal-rails-off", "minimal-post-observers-off", "minimal-top-bar-off", "minimal-all-off", "host-inert", "home-route-inert", "progressive-inert", "all-off-inner-scroll", "inert-cards", "flat-posts", "no-swiper", "no-key-details-scroller", "corrected-feed-media", "original-swiper-feed", "bare", "shell", "chrome"',
+      'case "minimal", "minimal-rails-off", "minimal-post-observers-off", "minimal-top-bar-off", "minimal-all-off", "host-inert", "home-route-inert", "progressive-inert", "all-off-inner-scroll", "inert-cards", "flat-posts", "no-swiper", "no-key-details-scroller", "corrected-feed-media", "corrected-feed-media-key-details-simplified", "corrected-feed-media-staged-append", "corrected-feed-media-bounded-residency", "original-swiper-feed", "bare", "shell", "chrome"',
     );
     expect(
       read("ios/App/App/plugins/EchoStabilityDiagnostics/EchoStabilityStore.swift"),

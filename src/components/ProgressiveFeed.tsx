@@ -49,7 +49,9 @@ import {
   IOS_STABILITY_DIAGNOSTICS_ENABLED,
   getAppliedIsolationMode,
   isMinimalMediaIsolationMode,
+  isStagedAppendIsolationMode,
   isolationModeReady,
+  noteFeedPopulationSnapshot,
   noteFeedStability,
   onIsolationModeReady,
   sampleMountedMedia,
@@ -156,6 +158,7 @@ import {
   type HomeFeedStagedPendingCommit,
   isHomeFeedStagedPresentationEnabled,
   isTabActivationWorkReady,
+  planHomeFeedContinuationAppendChunks,
   planHomeFeedPresentationChunks,
   scheduleAfterAnimationFrames,
   armStagedPresentationFinalEpoch,
@@ -802,6 +805,7 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
   const stagedSettlementRef = useRef<
     | (StagedPresentationSettlement & {
         loadGeneration: number;
+        continuation: boolean;
         onSettled: (committed: T[]) => void;
       })
     | null
@@ -1182,6 +1186,21 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
       deferred: media.deferred,
       nativeIos: media.nativeIos,
     });
+    const populationRoot =
+      tabId === "home" && typeof document !== "undefined"
+        ? document.querySelector('[data-tab="home"]')
+        : (containerRef.current ??
+          (typeof document !== "undefined"
+            ? document.querySelector(`[data-tab="${tabId}"]`)
+            : null));
+    noteFeedPopulationSnapshot(populationRoot, {
+      feed: tabId,
+      mounted: items.length,
+      settled: true,
+      source: settlement.continuation
+        ? "continuation_commit"
+        : "initial_commit",
+    });
   }, [items, presentationEpoch, logId, tabId]);
 
   // Phase 3A (DEV): page append commit + paint opportunity after batch setItems.
@@ -1351,26 +1370,11 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
             (typeof document !== "undefined"
               ? document.querySelector(`[data-tab="${tabId}"]`)
               : null));
-      const media = sampleMountedMedia(root);
-      noteFeedStability({
+      noteFeedPopulationSnapshot(root, {
         feed: tabId,
         mounted: items.length,
         settled: true,
         source: "initial_commit",
-        images: media.images,
-        videos: media.videos,
-        players: media.players,
-        eager: media.eager,
-        deferred: media.deferred,
-        nativeIos: media.nativeIos,
-        maxNaturalWidth: media.maxNaturalWidth,
-        maxNaturalHeight: media.maxNaturalHeight,
-        loaded: media.loaded,
-        railImages: media.railImages,
-        decodedPixels: media.decodedPixels,
-        decodedBytesEstimate: media.decodedPixels * 4,
-        appliedMode: getAppliedIsolationMode(),
-        geometryApprox: media.geometryApprox,
       });
     });
     return () => cancelAnimationFrame(frame);
@@ -1406,24 +1410,11 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
         return;
       }
       decodedResourceNotedRef.current = true;
-      noteFeedStability({
+      noteFeedPopulationSnapshot(root, {
         feed: tabId,
         mounted: items.length,
         settled: true,
         source: "decoded_ready",
-        images: media.images,
-        loaded: media.loaded,
-        videos: media.videos,
-        players: media.players,
-        railImages: media.railImages,
-        eager: media.eager,
-        deferred: media.deferred,
-        maxNaturalWidth: media.maxNaturalWidth,
-        maxNaturalHeight: media.maxNaturalHeight,
-        decodedPixels: media.decodedPixels,
-        decodedBytesEstimate: media.decodedPixels * 4,
-        appliedMode: getAppliedIsolationMode(),
-        geometryApprox: media.geometryApprox,
       });
     };
     timer = setTimeout(capture, 250);
@@ -2081,6 +2072,7 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
       loadGeneration: number;
       attemptId?: string;
       offset?: number;
+      continuation?: boolean;
       releaseLease: () => void;
       onPresentationSettled?: (committedItems: T[]) => void;
     }) => {
@@ -2089,6 +2081,7 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
         loadGeneration,
         attemptId,
         offset,
+        continuation = false,
         releaseLease,
         onPresentationSettled,
       } = opts;
@@ -2173,6 +2166,7 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
           stagedSettlementRef.current = {
             ...beginStagedPresentationSettlement(token),
             loadGeneration,
+            continuation,
             onSettled: onPresentationSettled,
           };
           armFinalCommit(token);
@@ -2180,7 +2174,11 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
         return;
       }
 
-      const sizes = planHomeFeedPresentationChunks(pageItems.length);
+      const sizes =
+        continuation &&
+        isStagedAppendIsolationMode(getAppliedIsolationMode())
+          ? planHomeFeedContinuationAppendChunks(pageItems.length)
+          : planHomeFeedPresentationChunks(pageItems.length);
       const chunks = sliceItemsIntoPresentationChunks(pageItems, sizes);
       const token = ++stagedSessionTokenRef.current;
       stagedPresentingRef.current = true;
@@ -2196,6 +2194,7 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
       stagedSettlementRef.current = {
         ...beginStagedPresentationSettlement(token),
         loadGeneration,
+        continuation,
         onSettled: (committed) => {
           onPresentationSettled?.(committed);
         },
@@ -3307,6 +3306,7 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
           loadGeneration,
           attemptId,
           offset: oldOffset,
+          continuation: true,
           releaseLease: () => {
             if (
               releaseFeedLoadingLeaseIfOwner(

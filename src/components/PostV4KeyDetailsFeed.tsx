@@ -55,6 +55,8 @@ export default function PostV4KeyDetailsFeed({ values, className = "" }: Props) 
         ref={scrollerRef}
         className={`flex min-h-0 min-w-0 items-center gap-1.5 overflow-x-auto overflow-y-hidden overscroll-x-contain ${RAIL_HIDE_SCROLLBAR}`}
         aria-label="Key details"
+        data-key-details-scroller="true"
+        data-key-details-observer="true"
       >
         {values.map((value, index) => (
           <FeedKeyDetailChip key={`${index}-${value}`} value={value} />

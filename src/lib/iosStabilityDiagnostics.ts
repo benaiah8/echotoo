@@ -56,6 +56,9 @@ export type IsolationMode =
   | "no-swiper"
   | "no-key-details-scroller"
   | "corrected-feed-media"
+  | "corrected-feed-media-key-details-simplified"
+  | "corrected-feed-media-staged-append"
+  | "corrected-feed-media-bounded-residency"
   | "original-swiper-feed"
   | "bare"
   | "shell"
@@ -117,7 +120,57 @@ export function isNoSwiperIsolationMode(mode: string | undefined): boolean {
 export function isNoKeyDetailsScrollerIsolationMode(
   mode: string | undefined,
 ): boolean {
-  return mode === "flat-posts" || mode === "no-key-details-scroller";
+  return (
+    mode === "flat-posts" ||
+    mode === "no-key-details-scroller" ||
+    mode === "corrected-feed-media-key-details-simplified"
+  );
+}
+
+export function isCorrectedFeedMediaFamilyIsolationMode(
+  mode: string | undefined,
+): boolean {
+  return (
+    mode === "corrected-feed-media" ||
+    mode === "corrected-feed-media-key-details-simplified" ||
+    mode === "corrected-feed-media-staged-append" ||
+    mode === "corrected-feed-media-bounded-residency" ||
+    mode === "normal"
+  );
+}
+
+export function isKeyDetailsSimplifiedIsolationMode(
+  mode: string | undefined,
+): boolean {
+  return mode === "corrected-feed-media-key-details-simplified";
+}
+
+export function isStagedAppendIsolationMode(
+  mode: string | undefined,
+): boolean {
+  return mode === "corrected-feed-media-staged-append";
+}
+
+export function isBoundedMediaResidencyIsolationMode(
+  mode: string | undefined,
+): boolean {
+  return mode === "corrected-feed-media-bounded-residency";
+}
+
+export function appliedMediaResidencyMode(
+  mode: string | undefined = getAppliedIsolationMode(),
+): "pager-adjacent-admit" | "bounded-viewport-release" {
+  return isBoundedMediaResidencyIsolationMode(mode)
+    ? "bounded-viewport-release"
+    : "pager-adjacent-admit";
+}
+
+export function appliedContinuationStagedPresentationMode(
+  mode: string | undefined = getAppliedIsolationMode(),
+): "home-default" | "continuation-three" {
+  return isStagedAppendIsolationMode(mode)
+    ? "continuation-three"
+    : "home-default";
 }
 
 export function isSharedPostIsolationMode(mode: string | undefined): boolean {
@@ -198,6 +251,9 @@ function safeIsolationMode(mode: string | undefined): IsolationMode {
     mode === "no-swiper" ||
     mode === "no-key-details-scroller" ||
     mode === "corrected-feed-media" ||
+    mode === "corrected-feed-media-key-details-simplified" ||
+    mode === "corrected-feed-media-staged-append" ||
+    mode === "corrected-feed-media-bounded-residency" ||
     mode === "original-swiper-feed" ||
     mode === "bare" ||
     mode === "shell" ||
@@ -363,6 +419,7 @@ export function sampleMountedMedia(root: Element | null): {
   maxNaturalWidth: number;
   maxNaturalHeight: number;
   loaded: number;
+  sourced: number;
   railImages: number;
   decodedPixels: number;
   geometryApprox: number;
@@ -377,6 +434,7 @@ export function sampleMountedMedia(root: Element | null): {
     maxNaturalWidth: 0,
     maxNaturalHeight: 0,
     loaded: 0,
+    sourced: 0,
     railImages: 0,
     decodedPixels: 0,
     geometryApprox: 0,
@@ -386,12 +444,15 @@ export function sampleMountedMedia(root: Element | null): {
   let eager = 0;
   let deferred = 0;
   let loaded = 0;
+  let sourced = 0;
   let maxNaturalWidth = 0;
   let maxNaturalHeight = 0;
   let decodedPixels = 0;
   images.forEach((image) => {
     if (image.getAttribute("loading") === "lazy") deferred += 1;
     else eager += 1;
+    const src = image.getAttribute("src");
+    if (src && src.trim() !== "") sourced += 1;
     if (image.naturalWidth > 0 && image.naturalHeight > 0) {
       loaded += 1;
       decodedPixels += image.naturalWidth * image.naturalHeight;
@@ -412,6 +473,7 @@ export function sampleMountedMedia(root: Element | null): {
     maxNaturalWidth,
     maxNaturalHeight,
     loaded,
+    sourced,
     railImages: root.querySelectorAll("[data-hangout-rail-card-shell] img").length,
     decodedPixels,
     geometryApprox: root.querySelectorAll('[data-home-minimal-geometry="approx"]')
@@ -445,6 +507,7 @@ export function sampleHomeSubsystemAdmission(root: Element | null): {
   listVideoPlayers: number;
   listImages: number;
   keyDetailsScrollers: number;
+  keyDetailsObservers: number;
   keyDetailsFlat: number;
   staticMediaFrames: number;
   horizontalOverflow: number;
@@ -477,6 +540,7 @@ export function sampleHomeSubsystemAdmission(root: Element | null): {
     listVideoPlayers: 0,
     listImages: 0,
     keyDetailsScrollers: 0,
+    keyDetailsObservers: 0,
     keyDetailsFlat: 0,
     staticMediaFrames: 0,
     horizontalOverflow: 0,
@@ -517,7 +581,10 @@ export function sampleHomeSubsystemAdmission(root: Element | null): {
       "[data-published-media-surface] img, [data-media-carousel-root] img",
     ).length,
     keyDetailsScrollers: root.querySelectorAll(
-      '[aria-label="Key details"].overflow-x-auto',
+      '[data-key-details-scroller="true"]',
+    ).length,
+    keyDetailsObservers: root.querySelectorAll(
+      '[data-key-details-observer="true"]',
     ).length,
     keyDetailsFlat: root.querySelectorAll("[data-key-details-flat]").length,
     staticMediaFrames: root.querySelectorAll("[data-diagnostic-static-media]")
@@ -540,6 +607,9 @@ export function noteHomeSubsystemAdmission(
       appliedMode: getAppliedIsolationMode(),
       appliedControl: getAppliedIsolationMode(),
       listMediaImplementation: appliedListMediaImplementation(),
+      mediaResidencyMode: appliedMediaResidencyMode(),
+      continuationStagedPresentationMode:
+        appliedContinuationStagedPresentationMode(),
       ...admission,
     },
     true,
@@ -563,6 +633,7 @@ export function notePostMediaPager(detail: {
       settledIndex: detail.settledIndex,
       visibleAgrees: detail.visibleAgrees,
       pagerCount: detail.pagerCount,
+      pagerSlideCount: detail.pagerCount,
       listMediaImplementation: appliedListMediaImplementation(),
     },
     false,
@@ -635,7 +706,19 @@ export function noteFeedStability(detail: {
   maxNaturalWidth?: number;
   maxNaturalHeight?: number;
   loaded?: number;
+  sourced?: number;
   railImages?: number;
+  mountedPosts?: number;
+  postMediaPagers?: number;
+  listSwiperRoots?: number;
+  directSingleMediaFrames?: number;
+  keyDetailsScrollers?: number;
+  keyDetailsObservers?: number;
+  keyDetailsFlat?: number;
+  listImages?: number;
+  listVideoPlayers?: number;
+  mediaResidencyMode?: string;
+  continuationStagedPresentationMode?: string;
   decodedPixels?: number;
   decodedBytesEstimate?: number;
   appliedMode?: string;
@@ -656,6 +739,56 @@ export function noteFeedStability(detail: {
 
 export function readLastFeedSummary(): string {
   return lastFeedSummary;
+}
+
+/** Bounded population snapshot. Counts DOM nodes; decoded pixels are not process memory. */
+export function noteFeedPopulationSnapshot(
+  root: Element | null,
+  detail: {
+    feed: string;
+    mounted?: number;
+    source: string;
+    settled?: boolean;
+    continuation?: "start" | "complete";
+  },
+): void {
+  if (!enabled()) return;
+  const media = sampleMountedMedia(root);
+  const admission = sampleHomeSubsystemAdmission(root);
+  noteFeedStability({
+    feed: detail.feed,
+    mounted: detail.mounted ?? admission.mountedPosts,
+    settled: detail.settled ?? true,
+    source: detail.source,
+    continuation: detail.continuation,
+    images: media.images,
+    videos: media.videos,
+    players: media.players,
+    eager: media.eager,
+    deferred: media.deferred,
+    nativeIos: media.nativeIos,
+    maxNaturalWidth: media.maxNaturalWidth,
+    maxNaturalHeight: media.maxNaturalHeight,
+    loaded: media.loaded,
+    sourced: media.sourced,
+    railImages: media.railImages,
+    decodedPixels: media.decodedPixels,
+    decodedBytesEstimate: media.decodedPixels * 4,
+    appliedMode: getAppliedIsolationMode(),
+    geometryApprox: media.geometryApprox,
+    mountedPosts: admission.mountedPosts,
+    postMediaPagers: admission.postMediaPagers,
+    listSwiperRoots: admission.listSwiperRoots,
+    directSingleMediaFrames: admission.directSingleMediaFrames,
+    keyDetailsScrollers: admission.keyDetailsScrollers,
+    keyDetailsObservers: admission.keyDetailsObservers,
+    keyDetailsFlat: admission.keyDetailsFlat,
+    listImages: admission.listImages,
+    listVideoPlayers: admission.listVideoPlayers,
+    mediaResidencyMode: appliedMediaResidencyMode(),
+    continuationStagedPresentationMode:
+      appliedContinuationStagedPresentationMode(),
+  });
 }
 
 type ScrollSession = {
@@ -779,26 +912,11 @@ export function noteScrollSample(
 }
 
 export function noteHomeReturnResources(root: Element | null, mounted: number): void {
-  if (!enabled()) return;
-  const media = sampleMountedMedia(root);
-  noteFeedStability({
+  noteFeedPopulationSnapshot(root, {
     feed: "home",
     mounted,
     settled: true,
     source: "home_return",
-    images: media.images,
-    loaded: media.loaded,
-    videos: media.videos,
-    players: media.players,
-    railImages: media.railImages,
-    eager: media.eager,
-    deferred: media.deferred,
-    maxNaturalWidth: media.maxNaturalWidth,
-    maxNaturalHeight: media.maxNaturalHeight,
-    decodedPixels: media.decodedPixels,
-    decodedBytesEstimate: media.decodedPixels * 4,
-    appliedMode: appliedIsolationMode,
-    geometryApprox: media.geometryApprox,
   });
 }
 
@@ -929,12 +1047,16 @@ export function formatStabilityReport(input: {
     `flatPosts: ${isFlatPostsIsolationMode(input.snapshot.appliedMode || "normal")}`,
     `noSwiper: ${isNoSwiperIsolationMode(input.snapshot.appliedMode || "normal")}`,
     `noKeyDetailsScroller: ${isNoKeyDetailsScrollerIsolationMode(input.snapshot.appliedMode || "normal")}`,
-    `correctedFeedMedia: ${(input.snapshot.appliedMode || "normal") === "corrected-feed-media" || (input.snapshot.appliedMode || "normal") === "normal"}`,
+    `correctedFeedMedia: ${isCorrectedFeedMediaFamilyIsolationMode(input.snapshot.appliedMode || "normal")}`,
+    `keyDetailsSimplified: ${isKeyDetailsSimplifiedIsolationMode(input.snapshot.appliedMode || "normal")}`,
+    `stagedAppend: ${isStagedAppendIsolationMode(input.snapshot.appliedMode || "normal")}`,
+    `boundedMediaResidency: ${isBoundedMediaResidencyIsolationMode(input.snapshot.appliedMode || "normal")}`,
     `originalSwiperFeed: ${(input.snapshot.appliedMode || "normal") === "original-swiper-feed"}`,
     `listMediaImplementation: ${appliedListMediaImplementation()}`,
     `manualPostMediaCarousels: true`,
     `imageCarouselAutoplay: false`,
-    `mediaResidencyMode: pager-adjacent-admit`,
+    `mediaResidencyMode: ${appliedMediaResidencyMode(input.snapshot.appliedMode || "normal")}`,
+    `continuationStagedPresentationMode: ${appliedContinuationStagedPresentationMode(input.snapshot.appliedMode || "normal")}`,
     `osVersion: ${input.snapshot.osVersion || "unknown"}`,
     `deviceModel: ${input.snapshot.deviceModel || "unknown"}`,
     `activeSurface: ${input.snapshot.lastTab || "unknown"}/${input.snapshot.lastFeed || "unknown"}`,
@@ -959,6 +1081,10 @@ export function formatStabilityReport(input: {
     `lastHomeSubsystem: ${lastEventSummary(input.snapshot.events, "home_subsystem")}`,
     "note: sampled scroll velocity is an estimate from scrollTop and time, not native compositor velocity.",
     "note: DOM image counts and decoded-pixel estimates are not WebContent process memory.",
+    "note: eager/deferred counts use the loading attribute, not actual admission timing.",
+    "note: post_media_pager.pagerCount is the interacted pager slide count, not the mounted pager total.",
+    "note: home_subsystem init/mode_ready can sample before Posts mount; use settled population snapshots for pager counts.",
+    "note: Key Details Simplified clips overflowing chips as a temporary experimental limitation.",
     "note: Minimal mode approximates card geometry from existing layout metadata and does not load images to measure them.",
     `activeTabGesture: ${getTabSlide()?.phase ?? "none"}`,
     "note: dx is finger displacement. Negative means the finger moved left.",

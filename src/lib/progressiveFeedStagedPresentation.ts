@@ -92,6 +92,26 @@ export function planHomeFeedPresentationChunks(
   return sizes;
 }
 
+/**
+ * Diagnostic continuation staging: three Posts per presentation commit.
+ * Reuses the same settlement pump; only chunk sizes change.
+ * Initial Home pages keep {@link planHomeFeedPresentationChunks}.
+ */
+export const HOME_FEED_STAGED_APPEND_CHUNK = 3;
+
+export function planHomeFeedContinuationAppendChunks(total: number): number[] {
+  const n = Math.max(0, Math.floor(total));
+  if (n === 0) return [];
+  const sizes: number[] = [];
+  let left = n;
+  while (left > 0) {
+    const size = Math.min(HOME_FEED_STAGED_APPEND_CHUNK, left);
+    sizes.push(size);
+    left -= size;
+  }
+  return sizes;
+}
+
 /** Slice `items` into ordered chunks from `planHomeFeedPresentationChunks`. */
 export function sliceItemsIntoPresentationChunks<T>(
   items: T[],

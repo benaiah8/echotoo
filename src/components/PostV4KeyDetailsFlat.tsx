@@ -19,6 +19,7 @@ export default function PostV4KeyDetailsFlat({
   return (
     <div
       data-key-details-flat="true"
+      data-key-details-experimental-clip="true"
       className={`relative min-w-0 overflow-hidden ${className}`.trim()}
       aria-label="Key details"
     >

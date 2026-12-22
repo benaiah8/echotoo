@@ -66,6 +66,9 @@ describe("list media track lifecycle contracts", () => {
     const sharedFn = diagnostics.slice(sharedStart, sharedEnd);
     expect(sharedFn).toContain("no-key-details-scroller");
     expect(sharedFn).not.toContain("corrected-feed-media");
+    expect(sharedFn).not.toContain("corrected-feed-media-key-details-simplified");
+    expect(sharedFn).not.toContain("corrected-feed-media-staged-append");
+    expect(sharedFn).not.toContain("corrected-feed-media-bounded-residency");
     expect(sharedFn).not.toContain("original-swiper-feed");
   });
 

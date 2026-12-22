@@ -99,6 +99,7 @@ import { tabTransitionNoteRetainedRender } from "../lib/tabTransitionDebug";
 import { nextProfileHeaderHiddenFromScroll } from "../lib/profileHeaderScrollChrome";
 import { retainedPaneElement, retainedPaneScrollTop } from "../lib/tabSwipe";
 import {
+  noteFeedPopulationSnapshot,
   noteHomeSubsystemAdmission,
   noteScrollSample,
 } from "../lib/iosStabilityDiagnostics";
@@ -344,6 +345,18 @@ function OwnProfilePage() {
   const [showInfoModal, setShowInfoModal] = useState(false);
   const pendingAuthAfterWelcomeCloseRef = useRef(false);
   const [isReportReviewer, setIsReportReviewer] = useState(false);
+
+  useEffect(() => {
+    if (!__ECHOTOO_IOS_STABILITY_DIAGNOSTICS__) return;
+    if (!isProfileTabVisible) return;
+    const pane = retainedPaneElement("profile");
+    noteHomeSubsystemAdmission(pane, "profile_feed_activation");
+    noteFeedPopulationSnapshot(pane, {
+      feed: "profile",
+      settled: true,
+      source: "profile_feed_activation",
+    });
+  }, [isProfileTabVisible]);
 
   // Get viewer ID
   useEffect(() => {
