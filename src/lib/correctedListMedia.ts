@@ -1,43 +1,38 @@
 /**
  * Authoritative selector for scrolling-list Post media.
- * Native iOS uses the corrected track. Android and ordinary web keep Swiper.
- * Diagnostic Original Swiper Feed is the only iOS rollback during acceptance.
+ * Ordinary iOS, Android, and web use the shared native pager.
+ * Diagnostic Original Swiper Feed is the only rollback during acceptance.
  */
-
-import { Capacitor } from "@capacitor/core";
 
 let testOverride: boolean | null = null;
 let isolationModeReader: (() => string) | null = null;
+let diagnosticsEnabledReader: (() => boolean) | null = null;
 
 /** Wired once from iosStabilityDiagnostics to avoid a circular import. */
 export function registerCorrectedListMediaIsolationReader(
   reader: () => string,
+  diagnosticsEnabled?: () => boolean,
 ): void {
   isolationModeReader = reader;
-}
-
-export function isNativeIosApp(): boolean {
-  try {
-    return Capacitor.isNativePlatform() && Capacitor.getPlatform() === "ios";
-  } catch {
-    return false;
-  }
+  if (diagnosticsEnabled) diagnosticsEnabledReader = diagnosticsEnabled;
 }
 
 export function shouldUseCorrectedListMedia(): boolean {
   if (testOverride !== null) return testOverride;
-  if (!isNativeIosApp()) return false;
-  if (isolationModeReader?.() === "original-swiper-feed") {
+  if (
+    diagnosticsEnabledReader?.() === true &&
+    isolationModeReader?.() === "original-swiper-feed"
+  ) {
     return false;
   }
   return true;
 }
 
 export function appliedListMediaImplementation():
-  | "corrected"
+  | "pager"
   | "swiper"
   | "diagnostic-static" {
-  if (shouldUseCorrectedListMedia()) return "corrected";
+  if (shouldUseCorrectedListMedia()) return "pager";
   return "swiper";
 }
 

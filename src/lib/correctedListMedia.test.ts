@@ -13,7 +13,7 @@ describe("correctedListMedia", () => {
   it("uses the test override for platform-independent component tests", () => {
     __setCorrectedListMediaForTests(true);
     expect(shouldUseCorrectedListMedia()).toBe(true);
-    expect(appliedListMediaImplementation()).toBe("corrected");
+    expect(appliedListMediaImplementation()).toBe("pager");
     __setCorrectedListMediaForTests(false);
     expect(shouldUseCorrectedListMedia()).toBe(false);
     expect(appliedListMediaImplementation()).toBe("swiper");

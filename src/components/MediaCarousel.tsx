@@ -8,7 +8,6 @@ import {
   useSyncExternalStore,
 } from "react";
 import { Swiper, SwiperSlide } from "swiper/react";
-import { Autoplay } from "swiper/modules";
 import type { Swiper as SwiperType } from "swiper";
 import "swiper/swiper.css";
 import { imgUrlPublic } from "../lib/img";
@@ -25,9 +24,9 @@ import ProgressiveImage from "./ui/ProgressiveImage";
 import { useHomeMinimalPresentation } from "../lib/homeMinimalPresentation";
 import MediaGalleryLightbox from "./MediaGalleryLightbox";
 import DiagnosticStaticMediaFrame from "./DiagnosticStaticMediaFrame";
-import ListMediaTrack from "./ListMediaTrack";
+import PostMediaPager from "./PostMediaPager";
 import { shouldUseCorrectedListMedia } from "../lib/correctedListMedia";
-import { nextListMediaAutoplayIndex } from "../lib/listMediaTrackGesture";
+import { postMediaPagerShouldAdmitSlide } from "../lib/postMediaPager";
 
 type Props = {
   images: string[];
@@ -80,8 +79,6 @@ type Props = {
 
 type SlideItem = { src: string; originalIndex: number };
 
-const AUTOPLAY_DELAY_MS = 3000;
-
 /** Inline slides: no Swiper Zoom (feed scroll + pinch stay sane); lightbox keeps Zoom. */
 const SLIDE_INNER =
   "media-carousel-slide-inner h-full w-full max-h-full grid place-items-center";
@@ -92,7 +89,7 @@ export default function MediaCarousel({
   className = "",
   fit = "cover",
   enableLightbox = false,
-  autoplay = false,
+  autoplay: _autoplay = false,
   interactiveDots = true,
   showDots = true,
   hostVisible = true,
@@ -147,16 +144,10 @@ export default function MediaCarousel({
 
   const slideCount = slideItems.length;
   const useCorrectedListMedia = listSurface && shouldUseCorrectedListMedia();
-  const shouldAutoplay = autoplay && slideCount > 1 && homeMinimal.swiperEnabled;
-  /** Swiper loop needs enough duplicates; 2-slide autoplay uses rewind instead (no loop warnings). */
-  const slideshowLoop = shouldAutoplay && slideCount >= 3;
-  const slideshowRewind = shouldAutoplay && slideCount === 2;
+  /** Owner-approved: ordinary Post image carousels are manual only. */
+  const slideshowLoop = false;
+  const slideshowRewind = false;
   const multiSlide = slideCount > 1;
-
-  const inlineSwiperModules = useMemo(
-    () => (shouldAutoplay ? [Autoplay] : []),
-    [shouldAutoplay]
-  );
 
   const syncInlineIndex = useCallback(
     (swiper: SwiperType) => {
@@ -264,153 +255,15 @@ export default function MediaCarousel({
     }, 150);
   }, []);
 
-  const [swiperReady, setSwiperReady] = useState(false);
-  const [autoplayStopped, setAutoplayStopped] = useState(false);
   const gestureMovedRef = useRef(false);
-  /** Suspends autoplay ticks for the whole pointer/settle session. */
-  const interactionLockedRef = useRef(false);
-  const [interactionLockEpoch, setInteractionLockEpoch] = useState(0);
-  const [inViewport, setInViewport] = useState(false);
-  const [docVisible, setDocVisible] = useState(() =>
-    typeof document !== "undefined"
-      ? document.visibilityState === "visible"
-      : true
-  );
-
-  useEffect(() => {
-    if (!shouldAutoplay) setSwiperReady(false);
-  }, [shouldAutoplay]);
-
-  useEffect(() => {
-    const onVis = () =>
-      setDocVisible(
-        typeof document !== "undefined" &&
-          document.visibilityState === "visible"
-      );
-    document.addEventListener("visibilitychange", onVis);
-    onVis();
-    return () => document.removeEventListener("visibilitychange", onVis);
-  }, []);
-
-  const swiperModeKey = shouldAutoplay
-    ? slideshowLoop
-      ? "loop"
-      : slideshowRewind
-      ? "rew2"
-      : "ap"
-    : "man";
-
-  const swiperInstanceKey = `${swiperModeKey}-${slideCount}`;
+  const admittedSlideKeysRef = useRef<Set<number>>(new Set());
+  const swiperInstanceKey = `man-${slideCount}`;
 
   useEffect(() => {
     setIndex(0);
-    setAutoplayStopped(false);
   }, [swiperInstanceKey]);
 
-  useEffect(() => {
-    setInViewport(false);
-  }, [swiperInstanceKey]);
-
-  const allowPlayback =
-    shouldAutoplay &&
-    hostVisible &&
-    hostEligible &&
-    !obscuredByOverlay &&
-    docVisible &&
-    inViewport;
-
-  useEffect(() => {
-    if (!shouldAutoplay || !swiperReady) return;
-    const swiper = swiperRef.current;
-    if (!swiper?.autoplay) return;
-    if (allowPlayback) swiper.autoplay.start();
-    else swiper.autoplay.stop();
-  }, [allowPlayback, shouldAutoplay, swiperReady, swiperInstanceKey]);
-
-  // Autoplay viewport IO only while the list host is eligible (registered +
-  // hostVisible) and no obscuring overlay covers the feed. Clear inViewport on
-  // tear-down so reactivation waits for a fresh IO/rAF measure.
-  useEffect(() => {
-    if (
-      !hostVisible ||
-      !hostEligible ||
-      obscuredByOverlay ||
-      !shouldAutoplay ||
-      !containerRef.current ||
-      (!useCorrectedListMedia && !swiperReady)
-    ) {
-      setInViewport(false);
-      return;
-    }
-    const el = containerRef.current;
-
-    const syncFromRect = () => {
-      const rect = el.getBoundingClientRect();
-      const near = rect.top < window.innerHeight + 50 && rect.bottom > -50;
-      setInViewport(near);
-    };
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const e = entries[0];
-        setInViewport(!!e?.isIntersecting);
-      },
-      { root: null, rootMargin: "50px", threshold: 0.01 }
-    );
-    observer.observe(el);
-    requestAnimationFrame(syncFromRect);
-
-    return () => {
-      observer.disconnect();
-      setInViewport(false);
-    };
-  }, [
-    hostVisible,
-    hostEligible,
-    obscuredByOverlay,
-    shouldAutoplay,
-    swiperReady,
-    swiperInstanceKey,
-    useCorrectedListMedia,
-  ]);
-
-  const nonAutoplayRewind = !shouldAutoplay && multiSlide;
-  const correctedWrap = slideshowLoop
-    ? "loop"
-    : slideshowRewind || nonAutoplayRewind
-      ? "rewind"
-      : "none";
-
-  useEffect(() => {
-    if (!useCorrectedListMedia || !allowPlayback || autoplayStopped) return;
-    if (interactionLockedRef.current) return;
-    const timer = window.setTimeout(() => {
-      if (interactionLockedRef.current || autoplayStopped) return;
-      setIndex((prev) => {
-        const next = nextListMediaAutoplayIndex({
-          currentIndex: prev,
-          count: slideCount,
-          wrap: correctedWrap,
-        });
-        if (next !== prev) {
-          const original = slideItems[next]?.originalIndex ?? next;
-          onActiveIndexChange?.(original);
-        }
-        return next;
-      });
-    }, AUTOPLAY_DELAY_MS);
-    return () => window.clearTimeout(timer);
-  }, [
-    allowPlayback,
-    autoplayStopped,
-    correctedWrap,
-    index,
-    interactionLockEpoch,
-    onActiveIndexChange,
-    slideCount,
-    slideItems,
-    useCorrectedListMedia,
-  ]);
+  const nonAutoplayRewind = false;
 
   if (!homeMinimal.swiperEnabled) {
     return (
@@ -426,7 +279,7 @@ export default function MediaCarousel({
     prepareAdjacent = false,
   ) => {
     const imageUrl = imgUrlPublic(src);
-    const isPrioritySlide = active || prepareAdjacent || slideIdx === index;
+    const isPrioritySlide = active || prepareAdjacent;
     const inner = (
       <div
         className={
@@ -523,10 +376,13 @@ export default function MediaCarousel({
           className={`${frame} ${className}`}
           style={frameStyle}
           data-media-carousel-root
-          data-list-media-impl="corrected"
+          data-list-media-impl="pager"
           data-media-carousel-single={singleImageNatural ? "true" : undefined}
           data-media-carousel-multi={multiSlideFrame ? "true" : undefined}
           data-list-media-single={slideCount === 1 ? "true" : undefined}
+          onPointerDown={() => {
+            gestureMovedRef.current = false;
+          }}
           onClickCapture={(event) => {
             if (!gestureMovedRef.current) return;
             event.preventDefault();
@@ -537,36 +393,43 @@ export default function MediaCarousel({
           {slideCount === 1 && onlySlide ? (
             renderLegacySlide(onlySlide.src, onlySlide.originalIndex, 0, true)
           ) : slideCount > 1 ? (
-            <ListMediaTrack
+            <PostMediaPager
               count={slideCount}
               index={index}
-              wrap={correctedWrap}
-              thresholdPx={12}
               hostVisible={hostVisible && hostEligible && !obscuredByOverlay}
               onIndexChange={(next) => {
                 setIndex(next);
                 const original = slideItems[next]?.originalIndex ?? next;
                 onActiveIndexChange?.(original);
               }}
-              onPointerSessionStart={() => {
-                gestureMovedRef.current = false;
-              }}
-              onInteractionLockChange={(locked) => {
-                interactionLockedRef.current = locked;
-                setInteractionLockEpoch((value) => value + 1);
-              }}
-              onGestureMoved={() => {
+              onUserScrollMoved={() => {
                 gestureMovedRef.current = true;
-                setAutoplayStopped(true);
               }}
-              renderSlot={(logicalIndex, role, options) => {
+              renderSlide={(logicalIndex, options) => {
                 const slide = slideItems[logicalIndex];
                 if (!slide) return null;
+                const alreadyAdmitted = admittedSlideKeysRef.current.has(
+                  slide.originalIndex,
+                );
+                const admit = postMediaPagerShouldAdmitSlide({
+                  prepare: options.prepare,
+                  active: options.active,
+                  alreadyAdmitted,
+                });
+                if (admit) admittedSlideKeysRef.current.add(slide.originalIndex);
+                if (!admit) {
+                  return (
+                    <div
+                      className="min-w-full h-full bg-[var(--surface)]"
+                      data-post-media-admitted="false"
+                    />
+                  );
+                }
                 return renderLegacySlide(
                   slide.src,
                   slide.originalIndex,
                   logicalIndex,
-                  role === "current",
+                  options.active,
                   options.prepare,
                 );
               }}
@@ -636,21 +499,9 @@ export default function MediaCarousel({
       >
         <Swiper
           key={swiperInstanceKey}
-          modules={inlineSwiperModules}
-          autoplay={
-            shouldAutoplay
-              ? {
-                  delay: AUTOPLAY_DELAY_MS,
-                  pauseOnMouseEnter: false,
-                  disableOnInteraction: true,
-                }
-              : false
-          }
+          autoplay={false}
           onSwiper={(swiper) => {
             swiperRef.current = swiper;
-            if (shouldAutoplay) {
-              setSwiperReady(true);
-            }
           }}
           onSlideChange={syncInlineIndex}
           onRealIndexChange={syncInlineIndex}

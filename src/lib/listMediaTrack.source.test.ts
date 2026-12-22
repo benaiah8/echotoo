@@ -8,43 +8,28 @@ function read(rel: string): string {
   return readFileSync(path.join(root, rel), "utf8");
 }
 
-describe("list media track correction (source)", () => {
-  it("routes iOS list surfaces through the corrected track and keeps detail on Swiper", () => {
+describe("list media track retirement boundary (source)", () => {
+  it("routes ordinary list surfaces through the native pager and keeps detail on Swiper", () => {
     const surface = read("src/components/PublishedMediaSurface.tsx");
     const carousel = read("src/components/MediaCarousel.tsx");
-    const track = read("src/components/ListMediaTrack.tsx");
     const post = read("src/components/Post.tsx");
     const tabSwipe = read("src/lib/tabSwipe.ts");
 
     expect(surface).toContain("shouldUseCorrectedListMedia()");
-    expect(surface).toContain("<ListMediaTrack");
-    expect(surface).toContain('data-list-media-impl="corrected"');
-    expect(surface).toContain('data-list-media-single={slideCount === 1 ? "true"');
+    expect(surface).toContain("<PostMediaPager");
+    expect(surface).toContain('data-list-media-impl="pager"');
+    expect(surface).not.toContain("<ListMediaTrack");
     expect(surface).toContain("mode === \"detail\"");
     expect(surface).toContain("<PublishedMediaCarousel");
     expect(carousel).toContain("listSurface && shouldUseCorrectedListMedia()");
-    expect(carousel).toContain("<ListMediaTrack");
-    expect(carousel).toContain("nextListMediaAutoplayIndex");
+    expect(carousel).toContain("<PostMediaPager");
+    expect(carousel).not.toContain("<ListMediaTrack");
     expect(post).toContain("listSurface");
-    expect(track).toContain('data-list-media-track="true"');
-    expect(track).toContain('data-horizontal-gesture="true"');
-    expect(track).toContain('touchAction: "pan-y"');
-    expect(track).toContain("onTransitionEnd");
-    expect(track).toContain("LIST_MEDIA_TRACK_SETTLE_FALLBACK_MS");
-    expect(track).toContain("phaseRef.current === \"settling\"");
-    expect(track).toContain("onInteractionLockChange");
-    expect(track).toContain("prepareAdjacent");
-    expect(track).toContain("data-list-media-viewport");
-    expect(track).not.toContain("swiper");
-    expect(track).not.toContain("document.addEventListener");
-    expect(carousel).toContain("interactionLockedRef");
-    expect(carousel).toContain("onInteractionLockChange");
-    expect(surface).toContain("onPointerSessionStart");
-    expect(tabSwipe).toContain("[data-list-media-track]");
-    expect(tabSwipe).not.toContain('data-list-media-track].swiper');
+    expect(tabSwipe).toContain("[data-post-media-pager]");
+    expect(tabSwipe).toContain(".overflow-x-auto");
   });
 
-  it("keeps detail and lightbox Swiper consumers off the list correction path", () => {
+  it("keeps detail and lightbox Swiper consumers off the list pager path", () => {
     expect(read("src/components/detail/PublishedMediaCarousel.tsx")).toContain(
       'from "swiper/react"',
     );
@@ -71,7 +56,7 @@ describe("list media track correction (source)", () => {
     );
   });
 
-  it("exposes full-media corrected versus original Swiper diagnostics", () => {
+  it("exposes full-media pager versus original Swiper diagnostics", () => {
     const page = read("src/pages/internal/IosStabilityDiagnosticsPage.tsx");
     const diagnostics = read("src/lib/iosStabilityDiagnostics.ts");
     const selector = read("src/lib/correctedListMedia.ts");
@@ -79,6 +64,7 @@ describe("list media track correction (source)", () => {
     expect(page).toContain('["original-swiper-feed", "Original Swiper Feed"]');
     expect(diagnostics).toContain('"corrected-feed-media"');
     expect(diagnostics).toContain('"original-swiper-feed"');
+    expect(diagnostics).toContain("postMediaPagers");
     const minimalStart = diagnostics.indexOf(
       "export function isMinimalMediaIsolationMode",
     );
@@ -91,6 +77,6 @@ describe("list media track correction (source)", () => {
     expect(minimalFn).not.toContain("corrected-feed-media");
     expect(minimalFn).not.toContain("original-swiper-feed");
     expect(selector).toContain('=== "original-swiper-feed"');
-    expect(selector).toContain("isNativeIosApp");
+    expect(selector).not.toContain("isNativeIosApp");
   });
 });

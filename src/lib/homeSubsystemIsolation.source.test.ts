@@ -148,8 +148,8 @@ describe("Home subsystem isolation controls", () => {
     expect(diagnostics).toContain("listSwiperRoots");
     expect(page).toContain("Corrected Feed Media");
     expect(page).toContain("Original Swiper Feed");
-    expect(read("src/components/ListMediaTrack.tsx")).toContain(
-      "data-list-media-track",
+    expect(read("src/components/PostMediaPager.tsx")).toContain(
+      "data-post-media-pager",
     );
   });
 });

@@ -212,8 +212,9 @@ export function getAppliedIsolationMode(): IsolationMode {
   return IOS_STABILITY_DIAGNOSTICS_ENABLED ? appliedIsolationMode : "normal";
 }
 
-registerCorrectedListMediaIsolationReader(() =>
-  IOS_STABILITY_DIAGNOSTICS_ENABLED ? getAppliedIsolationMode() : "normal",
+registerCorrectedListMediaIsolationReader(
+  () => (IOS_STABILITY_DIAGNOSTICS_ENABLED ? getAppliedIsolationMode() : "normal"),
+  () => IOS_STABILITY_DIAGNOSTICS_ENABLED,
 );
 
 export function isolationModeReady(): boolean {
@@ -437,7 +438,8 @@ export function sampleHomeSubsystemAdmission(root: Element | null): {
   swiperRoots: number;
   listSwiperRoots: number;
   directSingleMediaFrames: number;
-  listMediaTracks: number;
+    listMediaTracks: number;
+    postMediaPagers: number;
   publishedMediaSurfaces: number;
   legacyMediaCarousels: number;
   listVideoPlayers: number;
@@ -469,6 +471,7 @@ export function sampleHomeSubsystemAdmission(root: Element | null): {
     listSwiperRoots: 0,
     directSingleMediaFrames: 0,
     listMediaTracks: 0,
+    postMediaPagers: 0,
     publishedMediaSurfaces: 0,
     legacyMediaCarousels: 0,
     listVideoPlayers: 0,
@@ -502,6 +505,7 @@ export function sampleHomeSubsystemAdmission(root: Element | null): {
       '[data-list-media-single="true"]',
     ).length,
     listMediaTracks: root.querySelectorAll("[data-list-media-track]").length,
+    postMediaPagers: root.querySelectorAll("[data-post-media-pager]").length,
     publishedMediaSurfaces: root.querySelectorAll("[data-published-media-surface]")
       .length,
     legacyMediaCarousels: root.querySelectorAll("[data-media-carousel-root]")
@@ -539,6 +543,29 @@ export function noteHomeSubsystemAdmission(
       ...admission,
     },
     true,
+  );
+}
+
+/** One compact summary per settled native pager movement. No URLs or post ids. */
+export function notePostMediaPager(detail: {
+  source: string;
+  requestedIndex: number;
+  settledIndex: number;
+  visibleAgrees: boolean;
+  pagerCount: number;
+}): void {
+  if (!enabled()) return;
+  noteStability(
+    "post_media_pager",
+    {
+      source: detail.source,
+      requestedIndex: detail.requestedIndex,
+      settledIndex: detail.settledIndex,
+      visibleAgrees: detail.visibleAgrees,
+      pagerCount: detail.pagerCount,
+      listMediaImplementation: appliedListMediaImplementation(),
+    },
+    false,
   );
 }
 
@@ -905,6 +932,9 @@ export function formatStabilityReport(input: {
     `correctedFeedMedia: ${(input.snapshot.appliedMode || "normal") === "corrected-feed-media" || (input.snapshot.appliedMode || "normal") === "normal"}`,
     `originalSwiperFeed: ${(input.snapshot.appliedMode || "normal") === "original-swiper-feed"}`,
     `listMediaImplementation: ${appliedListMediaImplementation()}`,
+    `manualPostMediaCarousels: true`,
+    `imageCarouselAutoplay: false`,
+    `mediaResidencyMode: pager-adjacent-admit`,
     `osVersion: ${input.snapshot.osVersion || "unknown"}`,
     `deviceModel: ${input.snapshot.deviceModel || "unknown"}`,
     `activeSurface: ${input.snapshot.lastTab || "unknown"}/${input.snapshot.lastFeed || "unknown"}`,
@@ -924,6 +954,7 @@ export function formatStabilityReport(input: {
     `lastScrollStarted: ${lastEventSummary(input.snapshot.events, "scroll_started")}`,
     `lastScroll: ${lastEventSummary(input.snapshot.events, "scroll_session")}`,
     `lastListMediaGesture: ${lastEventSummary(input.snapshot.events, "list_media_gesture")}`,
+    `lastPostMediaPager: ${lastEventSummary(input.snapshot.events, "post_media_pager")}`,
     `lastGeometry: ${lastEventSummary(input.snapshot.events, "control_geometry")}`,
     `lastHomeSubsystem: ${lastEventSummary(input.snapshot.events, "home_subsystem")}`,
     "note: sampled scroll velocity is an estimate from scrollTop and time, not native compositor velocity.",

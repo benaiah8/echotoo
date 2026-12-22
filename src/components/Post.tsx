@@ -1125,7 +1125,7 @@ function Post({
             <MediaCarousel
               images={images}
               maxHeight="40vh"
-              autoplay={images.length > 1}
+              autoplay={false}
               hostVisible={slideshowHostVisible}
               listVideoHostId={listVideoHostId}
               framePolicy="stable-list"

@@ -55,8 +55,9 @@ import PublishedMediaCarousel from "./detail/PublishedMediaCarousel";
 import PublishedVideoPlayer from "./detail/PublishedVideoPlayer";
 import { useHomeMinimalPresentation } from "../lib/homeMinimalPresentation";
 import DiagnosticStaticMediaFrame from "./DiagnosticStaticMediaFrame";
-import ListMediaTrack from "./ListMediaTrack";
+import PostMediaPager from "./PostMediaPager";
 import { shouldUseCorrectedListMedia } from "../lib/correctedListMedia";
+import { postMediaPagerShouldAdmitSlide } from "../lib/postMediaPager";
 
 export type PublishedMediaSurfaceMode = "detail" | "feed" | "profile";
 
@@ -223,6 +224,7 @@ function PublishedMediaListSurface({
   const swiperRef = useRef<SwiperType | null>(null);
   const swipeStartIndexRef = useRef(0);
   const gestureMovedRef = useRef(false);
+  const admittedMediaKeysRef = useRef<Set<string>>(new Set());
   const releaseRef = useRef<(() => void) | null>(null);
   const warmReleaseRef = useRef<(() => void) | null>(null);
   /** Imperative pause from active list player (one revoke → one pause). */
@@ -874,7 +876,7 @@ function PublishedMediaListSurface({
             }
             viewportWidth={800}
             rootMargin="200px"
-            priority={active || prepareAdjacent || i === 0}
+            priority={active || prepareAdjacent}
             onNaturalSize={
               multiMedia
                 ? (w, h) => reportImageNaturalSize(item.key, w, h)
@@ -902,6 +904,7 @@ function PublishedMediaListSurface({
               className="pointer-events-none h-full w-full max-h-full max-w-full select-none"
               viewportWidth={800}
               rootMargin="200px"
+              priority={prepareAdjacent}
             />
           ) : (
             <div className="h-full w-full bg-black" />
@@ -1013,7 +1016,7 @@ function PublishedMediaListSurface({
         className={className}
         data-published-media-surface
         data-published-media-mode={mode}
-        data-list-media-impl="corrected"
+        data-list-media-impl="pager"
         data-published-video-only={videoOnly ? "true" : undefined}
         data-published-single-image={singleImage ? "true" : undefined}
         data-published-multi-media={multiMedia ? "true" : undefined}
@@ -1045,24 +1048,27 @@ function PublishedMediaListSurface({
               {renderPublishedListItem(onlyItem, 0, true)}
             </div>
           ) : (
-            <ListMediaTrack
+            <PostMediaPager
               count={slideCount}
               index={index}
-              wrap="none"
-              thresholdPx={MIXED_HERO_SWIPE_THRESHOLD_PX}
               hostVisible={hostVisible}
               intrinsicHeight={intrinsicHeightFrame}
               onIndexChange={setIndex}
-              onPointerSessionStart={() => {
-                gestureMovedRef.current = false;
-                swipeStartIndexRef.current = index;
-              }}
-              onGestureMoved={() => {
+              onUserScrollMoved={() => {
                 gestureMovedRef.current = true;
               }}
-              renderSlot={(logicalIndex, role, options) => {
+              renderSlide={(logicalIndex, options) => {
                 const item = mediaItems[logicalIndex];
                 if (!item) return null;
+                const alreadyAdmitted = admittedMediaKeysRef.current.has(
+                  item.key,
+                );
+                const admit = postMediaPagerShouldAdmitSlide({
+                  prepare: options.prepare,
+                  active: options.active,
+                  alreadyAdmitted,
+                });
+                if (admit) admittedMediaKeysRef.current.add(item.key);
                 return (
                   <div
                     key={item.key}
@@ -1071,13 +1077,16 @@ function PublishedMediaListSurface({
                         ? "flex w-full items-center justify-center bg-black"
                         : "flex h-full w-full items-center justify-center bg-black"
                     }
+                    data-post-media-admitted={admit ? "true" : "false"}
                   >
-                    {renderPublishedListItem(
-                      item,
-                      logicalIndex,
-                      role === "current",
-                      options.prepare && item.kind === "image",
-                    )}
+                    {admit
+                      ? renderPublishedListItem(
+                          item,
+                          logicalIndex,
+                          options.active,
+                          options.prepare,
+                        )
+                      : null}
                   </div>
                 );
               }}

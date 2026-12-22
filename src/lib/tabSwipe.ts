@@ -428,7 +428,7 @@ export function tabSwipeTranslateX(
 }
 
 const HORIZONTAL_OWNER =
-  'input, textarea, select, [contenteditable="true"], [role="dialog"], [aria-modal="true"], [data-horizontal-gesture], [data-list-media-track], [data-people-discover-photo-swipe], [data-people-deck-carousel-host], .swiper, .overflow-x-auto, .touch-pan-x';
+  'input, textarea, select, [contenteditable="true"], [role="dialog"], [aria-modal="true"], [data-horizontal-gesture], [data-list-media-track], [data-post-media-pager], [data-people-discover-photo-swipe], [data-people-deck-carousel-host], .swiper, .overflow-x-auto, .touch-pan-x';
 
 export type TabSwipeScrollerSample = {
   touchAction: string;

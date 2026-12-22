@@ -200,10 +200,11 @@ export default function ListMediaTrack({
       snap: ListMediaTrackSnap;
       committedIndex: number;
       settleFallback?: boolean;
+      axis?: ListMediaTrackAxis;
     }) => {
       noteListMediaGesture({
         outcome: params.outcome,
-        axis: axisRef.current,
+        axis: params.axis ?? axisRef.current,
         phase: phaseRef.current,
         startIndex: settleStartIndexRef.current,
         intendedDestination: pendingDestinationRef.current,
@@ -236,6 +237,7 @@ export default function ListMediaTrack({
       const snap = pendingSnapRef.current;
       const destination = pendingDestinationRef.current;
       const startIndex = settleStartIndexRef.current;
+      const axis = axisRef.current;
       clearGestureOrigin();
       setPhase("idle");
       setTrackPromotion(false);
@@ -248,6 +250,7 @@ export default function ListMediaTrack({
           snap: "stay",
           committedIndex: startIndex,
           settleFallback: fromFallback,
+          axis,
         });
         return;
       }
@@ -260,6 +263,7 @@ export default function ListMediaTrack({
         snap,
         committedIndex: destination,
         settleFallback: fromFallback,
+        axis,
       });
     },
     [
@@ -494,10 +498,12 @@ export default function ListMediaTrack({
       axisRef.current === "undecided"
         ? resolveListMediaTrackAxis(dx, dy)
         : axisRef.current;
+    const startIndex = indexRef.current;
     originRef.current = null;
 
     if (cancelled || axis !== "horizontal") {
-      axisRef.current = "undecided";
+      settleStartIndexRef.current = startIndex;
+      pendingDestinationRef.current = startIndex;
       setPhase("idle");
       setTrackPromotion(false);
       setInteractionLock(false);
@@ -505,8 +511,10 @@ export default function ListMediaTrack({
       reportGesture({
         outcome: cancelled ? "cancel" : "yield",
         snap: "stay",
-        committedIndex: indexRef.current,
+        committedIndex: startIndex,
+        axis,
       });
+      axisRef.current = "undecided";
       return;
     }
 
@@ -548,6 +556,9 @@ export default function ListMediaTrack({
         if (!originRef.current || originRef.current.id !== event.pointerId) {
           return;
         }
+        // Ignore bubbled child capture transfer; cancel only if this owner lost capture.
+        if (event.target !== event.currentTarget) return;
+        if (event.currentTarget.hasPointerCapture?.(event.pointerId)) return;
         endGesture(event, true, true);
       }}
     >

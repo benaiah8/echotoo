@@ -34,34 +34,16 @@ describe("MediaCarousel hostVisible autoplay IO (source)", () => {
     expect(carousel).toContain("hostVisible = true");
   });
 
-  it("gates autoplay IntersectionObserver on hostVisible, hostEligible, and !obscured", () => {
-    expect(carousel).toContain("new IntersectionObserver");
-    expect(carousel).toContain("!hostEligible");
-    expect(carousel).toContain("obscuredByOverlay");
-    expect(carousel).toContain("hostEligible,");
-    expect(carousel).toContain("obscuredByOverlay,");
-    expect(carousel).toContain("shouldAutoplay,");
-    expect(carousel).toContain("return () => {");
-    expect(carousel).toContain("observer.disconnect()");
-  });
-
-  it("preserves autoplay playback gate and thresholds with hostEligible + obscuring", () => {
-    expect(carousel).toContain("hostVisible &&");
-    expect(carousel).toContain("hostEligible &&");
-    expect(carousel).toContain("!obscuredByOverlay &&");
-    expect(carousel).toContain("docVisible &&");
-    expect(carousel).toContain("inViewport");
-    expect(carousel).toContain('rootMargin: "50px"');
-    expect(carousel).toContain("threshold: 0.01");
-    expect(carousel).toContain("swiper.autoplay.start()");
-    expect(carousel).toContain("swiper.autoplay.stop()");
+  it("keeps list pager eligibility gated by hostVisible, hostEligible, and overlay", () => {
+    expect(carousel).toContain("hostVisible && hostEligible && !obscuredByOverlay");
+    expect(carousel).toContain("<PostMediaPager");
+    expect(carousel).toContain("autoplay={false}");
+    expect(carousel).not.toContain("swiper.autoplay.start()");
+    expect(carousel).not.toContain("AUTOPLAY_DELAY_MS");
   });
 
   it("does not clear slide index on host visibility changes", () => {
-    // Index reset remains tied to swiper instance key only.
-    expect(carousel).toMatch(
-      /setIndex\(0\);\s*setAutoplayStopped\(false\);\s*\}, \[swiperInstanceKey\]\);/,
-    );
+    expect(carousel).toMatch(/setIndex\(0\);\s*\}, \[swiperInstanceKey\]\);/);
     expect(carousel).not.toMatch(/setIndex\(0\);\s*\}, \[hostVisible/);
     expect(carousel).not.toMatch(/hostEligible[\s\S]{0,80}setIndex\(0\)/);
     expect(carousel).not.toMatch(/hostVisible[\s\S]{0,80}setIndex\(0\)/);
@@ -71,7 +53,7 @@ describe("MediaCarousel hostVisible autoplay IO (source)", () => {
     expect(post).toContain("<MediaCarousel");
     expect(post).toContain("hostVisible={slideshowHostVisible}");
     expect(post).toContain("listVideoHostId={listVideoHostId}");
-    expect(post).toContain("autoplay={images.length > 1}");
+    expect(post).toContain("autoplay={false}");
   });
 
   it("subscribes to host registry + obscuring without ownership or ProgressiveFeed edits", () => {
@@ -86,13 +68,8 @@ describe("MediaCarousel hostVisible autoplay IO (source)", () => {
       /React\.memo\(Post[\s\S]{0,2500}slideshowHostVisible/,
     );
     expect(carousel).not.toContain("ProgressiveFeed");
-    const ioBlock = carousel.slice(
-      carousel.indexOf("Autoplay viewport IO only while"),
-      carousel.indexOf("const nonAutoplayRewind"),
-    );
-    expect(ioBlock).not.toContain("setTimeout");
-    expect(ioBlock).not.toContain("setInterval");
-    expect(ioBlock).not.toContain("preloadImages");
+    expect(carousel).not.toContain("setInterval");
+    expect(carousel).not.toContain("preloadImages");
   });
 
   it("Detail/Create MediaCarousel callers omit listVideoHostId; autoplay stays off", () => {
