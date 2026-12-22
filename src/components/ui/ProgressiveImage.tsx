@@ -221,6 +221,8 @@ function ProgressiveRemoteImage({
     src,
     viewportWidth,
   );
+  const sameSourceProgression =
+    Boolean(optimizedUrl) && lowQualityUrl === optimizedUrl;
 
   const highReadyInitial = isProgressiveImageUrlReady(optimizedUrl);
   const lowReadyInitial =
@@ -395,6 +397,7 @@ function ProgressiveRemoteImage({
   }, [rootMargin, shouldLoad, modeReady, suppressHomeMedia, boundedResidency]);
 
   useEffect(() => {
+    if (sameSourceProgression) return;
     if (suppressHomeMedia || !shouldLoad || lowQualityLoaded) return;
     if (!lowQualityUrl) return;
 
@@ -420,22 +423,37 @@ function ProgressiveRemoteImage({
       img.onload = null;
       img.onerror = null;
     };
-  }, [shouldLoad, lowQualityUrl, lowQualityLoaded, suppressHomeMedia]);
+  }, [
+    shouldLoad,
+    lowQualityUrl,
+    lowQualityLoaded,
+    suppressHomeMedia,
+    sameSourceProgression,
+  ]);
 
   useEffect(() => {
-    if (suppressHomeMedia || !lowQualityLoaded || highQualityLoaded) return;
+    if (suppressHomeMedia || highQualityLoaded) return;
     if (!optimizedUrl) return;
+    if (sameSourceProgression) {
+      if (!shouldLoad) return;
+    } else if (!lowQualityLoaded) {
+      return;
+    }
 
     if (
-      shouldSkipPrefetching() ||
-      getConnectionType() === "2g" ||
-      getConnectionType() === "slow-2g"
+      !sameSourceProgression &&
+      (shouldSkipPrefetching() ||
+        getConnectionType() === "2g" ||
+        getConnectionType() === "slow-2g")
     ) {
       // Stay on LQ for this mount — do not mark HQ URL ready.
       setHighQualityLoaded(true);
       onLoadRef.current?.();
       return;
     }
+
+    // Same-source presentation uses the displayed <img> as the only prepare.
+    if (sameSourceProgression) return;
 
     let cancelled = false;
     const img = new Image();
@@ -461,10 +479,12 @@ function ProgressiveRemoteImage({
       img.onerror = null;
     };
   }, [
+    shouldLoad,
     lowQualityLoaded,
     optimizedUrl,
     highQualityLoaded,
     suppressHomeMedia,
+    sameSourceProgression,
   ]);
 
   if (!publicUrl) {
@@ -528,24 +548,31 @@ function ProgressiveRemoteImage({
   }
 
   if (natural) {
-    const flowSrc = highQualityLoaded
-      ? optimizedUrl
-      : lowQualityLoaded
-        ? lowQualityUrl
-        : "";
+    const flowSrc = sameSourceProgression
+      ? shouldLoad
+        ? optimizedUrl
+        : ""
+      : highQualityLoaded
+        ? optimizedUrl
+        : lowQualityLoaded
+          ? lowQualityUrl
+          : "";
     return (
       <div
         ref={containerRef}
         className={`relative w-full overflow-hidden ${className}`}
         data-progressive-layout="natural"
-        data-progressive-ready={highQualityLoaded ? "high" : lowQualityLoaded ? "low" : "none"}
+        data-progressive-same-source={sameSourceProgression ? "true" : "false"}
+        data-progressive-ready={
+          highQualityLoaded ? "high" : lowQualityLoaded ? "low" : "none"
+        }
         style={
           knownNaturalRatio != null
             ? { width: "100%", aspectRatio: `${knownNaturalRatio}` }
             : { width: "100%" }
         }
       >
-        {!flowSrc ? (
+        {sameSourceProgression && !highQualityLoaded ? (
           <div
             className="w-full animate-pulse bg-[var(--surface-2)]"
             style={
@@ -558,12 +585,30 @@ function ProgressiveRemoteImage({
               knownNaturalRatio != null ? "known-ratio" : "square"
             }
           />
-        ) : (
+        ) : null}
+        {!flowSrc && !sameSourceProgression ? (
+          <div
+            className="w-full animate-pulse bg-[var(--surface-2)]"
+            style={
+              knownNaturalRatio != null
+                ? { aspectRatio: `${knownNaturalRatio}` }
+                : { aspectRatio: "1 / 1" }
+            }
+            aria-hidden
+            data-progressive-placeholder={
+              knownNaturalRatio != null ? "known-ratio" : "square"
+            }
+          />
+        ) : flowSrc ? (
           <img
             ref={imgRef}
             src={flowSrc}
             alt={alt}
-            className="block h-auto w-full object-contain"
+            className={
+              sameSourceProgression && !highQualityLoaded
+                ? "absolute inset-0 h-full w-full object-contain opacity-0"
+                : "block h-auto w-full object-contain"
+            }
             draggable={false}
             onLoad={(e) => {
               if (flowSrc === optimizedUrl) {
@@ -572,14 +617,20 @@ function ProgressiveRemoteImage({
                 rememberProgressiveImageUrlReady(lowQualityUrl);
               }
               reportNaturalSize(e.currentTarget, src, onNaturalSize);
-              if (highQualityLoaded) onLoadRef.current?.();
+              if (sameSourceProgression) {
+                setLowQualityLoaded(true);
+                setHighQualityLoaded(true);
+                onLoadRef.current?.();
+              } else if (highQualityLoaded) {
+                onLoadRef.current?.();
+              }
             }}
             onError={
               flowSrc === optimizedUrl ? handleDisplayedHighError : onError
             }
           />
-        )}
-        {lowQualityLoaded && !highQualityLoaded ? (
+        ) : null}
+        {!sameSourceProgression && lowQualityLoaded && !highQualityLoaded ? (
           <img
             src={lowQualityUrl}
             alt=""
@@ -601,40 +652,71 @@ function ProgressiveRemoteImage({
       }
       data-progressive-layout="fill"
       data-progressive-fit={fit}
-      data-progressive-ready={highQualityLoaded ? "high" : lowQualityLoaded ? "low" : "none"}
+      data-progressive-same-source={sameSourceProgression ? "true" : "false"}
+      data-progressive-ready={
+        highQualityLoaded ? "high" : lowQualityLoaded ? "low" : "none"
+      }
     >
-      {lowQualityLoaded && !highQualityLoaded && (
-        <img
-          ref={imgRef}
-          src={lowQualityUrl}
-          alt={alt}
-          className={`absolute inset-0 h-full w-full ${fitClass} opacity-100 transition-opacity duration-300 blur-sm`}
-          style={{
-            filter: "blur(10px)",
-            transform: "scale(1.1)",
-          }}
-          onLoad={() => {
-            rememberProgressiveImageUrlReady(lowQualityUrl);
-          }}
-        />
-      )}
+      {sameSourceProgression ? (
+        <>
+          {shouldLoad ? (
+            <img
+              ref={imgRef}
+              src={optimizedUrl}
+              alt={alt}
+              className={`absolute inset-0 h-full w-full ${fitClass} transition-opacity duration-300 ${
+                highQualityLoaded ? "opacity-100" : "opacity-0"
+              }`}
+              onLoad={(e) => {
+                rememberProgressiveImageUrlReady(optimizedUrl);
+                reportNaturalSize(e.currentTarget, src, onNaturalSize);
+                setLowQualityLoaded(true);
+                setHighQualityLoaded(true);
+                onLoadRef.current?.();
+              }}
+              onError={handleDisplayedHighError}
+            />
+          ) : null}
+          {!highQualityLoaded ? (
+            <div className="absolute inset-0 animate-pulse bg-[var(--surface-2)]" />
+          ) : null}
+        </>
+      ) : (
+        <>
+          {lowQualityLoaded && !highQualityLoaded && (
+            <img
+              ref={imgRef}
+              src={lowQualityUrl}
+              alt={alt}
+              className={`absolute inset-0 h-full w-full ${fitClass} opacity-100 transition-opacity duration-300 blur-sm`}
+              style={{
+                filter: "blur(10px)",
+                transform: "scale(1.1)",
+              }}
+              onLoad={() => {
+                rememberProgressiveImageUrlReady(lowQualityUrl);
+              }}
+            />
+          )}
 
-      {highQualityLoaded && (
-        <img
-          src={optimizedUrl}
-          alt={alt}
-          className={`absolute inset-0 h-full w-full ${fitClass} transition-opacity duration-300 opacity-100`}
-          onLoad={(e) => {
-            rememberProgressiveImageUrlReady(optimizedUrl);
-            reportNaturalSize(e.currentTarget, src, onNaturalSize);
-            onLoadRef.current?.();
-          }}
-          onError={handleDisplayedHighError}
-        />
-      )}
+          {highQualityLoaded && (
+            <img
+              src={optimizedUrl}
+              alt={alt}
+              className={`absolute inset-0 h-full w-full ${fitClass} transition-opacity duration-300 opacity-100`}
+              onLoad={(e) => {
+                rememberProgressiveImageUrlReady(optimizedUrl);
+                reportNaturalSize(e.currentTarget, src, onNaturalSize);
+                onLoadRef.current?.();
+              }}
+              onError={handleDisplayedHighError}
+            />
+          )}
 
-      {!lowQualityLoaded && (
-        <div className="absolute inset-0 animate-pulse bg-[var(--surface-2)]" />
+          {!lowQualityLoaded && (
+            <div className="absolute inset-0 animate-pulse bg-[var(--surface-2)]" />
+          )}
+        </>
       )}
     </div>
   );
