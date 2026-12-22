@@ -49,6 +49,7 @@ import {
 } from "../lib/drafts";
 import { buildCreateFinalizeUrl } from "../lib/draftEntryGate";
 import RailCardImageBackdrop from "./RailCardImageBackdrop";
+import { useRailCardMediaAdmitted } from "../lib/railMediaAdmissionContext";
 import useAuthActionGate from "../hooks/useAuthActionGate";
 import { useIsReportReviewer } from "../hooks/useIsReportReviewer";
 
@@ -243,6 +244,7 @@ export default function Hangout({
   ]);
 
   const railCoverUrl = useMemo(() => getRailCardCoverUrl(post), [post]);
+  const admitRailMedia = useRailCardMediaAdmitted();
   const showRailCover = Boolean(railCoverUrl && !railImageFailed);
 
   const railLabelClassName = useMemo(
@@ -521,6 +523,7 @@ export default function Hangout({
           <RailCardImageBackdrop
             coverUrl={railCoverUrl}
             onImageError={handleRailImageError}
+            admitMedia={admitRailMedia}
           />
         )}
 
@@ -687,9 +690,6 @@ export default function Hangout({
         <div
           className="relative z-10 flex flex-col"
           data-hangout-rail-card-body
-          style={
-            homeMinimal.suppress ? undefined : { transform: "translateZ(0)" }
-          }
         >
           {/* Date / priority strip — fixed row height for pill vs plain posted-age */}
           <div className={RAIL_LABEL_ROW_CLASS}>

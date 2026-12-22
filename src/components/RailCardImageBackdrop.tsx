@@ -1,6 +1,10 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 import { getBestImageUrl } from "../lib/imageOptimization";
 import { useHomeMinimalPresentation } from "../lib/homeMinimalPresentation";
+import {
+  noteRailMediaSourceReadmit,
+  noteRailMediaSourceRelease,
+} from "../lib/railMediaAdmission";
 
 type Props = {
   coverUrl: string;
@@ -11,6 +15,11 @@ type Props = {
    */
   compact?: boolean;
   className?: string;
+  /**
+   * When false, keep card geometry and scrim without assigning an image source.
+   * Compact message cards ignore this and stay admitted.
+   */
+  admitMedia?: boolean;
 };
 
 /** Full-bleed cover + frosted scrim for rail cards; image shows through blurred overlay. */
@@ -19,14 +28,25 @@ export default function RailCardImageBackdrop({
   onImageError,
   compact = false,
   className,
+  admitMedia = true,
 }: Props) {
   const src = getBestImageUrl(coverUrl, compact ? 160 : 240);
   const homeMinimal = useHomeMinimalPresentation();
+  const admitted = compact || admitMedia;
+  const previouslyAdmittedRef = useRef(admitted);
 
   useEffect(() => {
     if (homeMinimal.suppress) return;
     if (!src) onImageError?.();
   }, [src, onImageError, homeMinimal.suppress]);
+
+  useEffect(() => {
+    if (compact) return;
+    const wasAdmitted = previouslyAdmittedRef.current;
+    previouslyAdmittedRef.current = admitted;
+    if (wasAdmitted && !admitted) noteRailMediaSourceRelease();
+    if (!wasAdmitted && admitted) noteRailMediaSourceReadmit();
+  }, [admitted, compact]);
 
   if (homeMinimal.suppress) {
     return (
@@ -39,6 +59,30 @@ export default function RailCardImageBackdrop({
   }
 
   if (!src) return null;
+
+  if (!admitted) {
+    return (
+      <>
+        <div
+          aria-hidden
+          className={`pointer-events-none absolute inset-0 z-0 overflow-hidden rounded-[inherit] bg-[var(--surface-2)] ${className ?? ""}`.trim()}
+          data-rail-media-admitted="false"
+        />
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 z-[1] rounded-[inherit]"
+          style={{ background: "var(--rail-card-image-scrim)" }}
+        />
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 z-[2] rounded-[inherit] bg-[var(--glass-bg)] backdrop-blur-[var(--glass-blur)]"
+          style={{
+            WebkitBackdropFilter: "blur(var(--glass-blur))",
+          }}
+        />
+      </>
+    );
+  }
 
   if (compact) {
     return (
@@ -82,6 +126,7 @@ export default function RailCardImageBackdrop({
           className="absolute inset-0 h-full w-full min-h-full min-w-full object-cover object-center"
           loading="eager"
           decoding="async"
+          data-rail-media-admitted="true"
           onError={() => onImageError?.()}
         />
       </div>

@@ -16,6 +16,7 @@
 import React, {
   useState,
   useEffect,
+  useLayoutEffect,
   useRef,
   useCallback,
   useMemo,
@@ -49,6 +50,16 @@ import {
 } from "../lib/progressiveFeedErrorCopy";
 import { loadGenerationStillOwns } from "../lib/homeFeedRecovery";
 import { useHomeFeedHostVisible } from "../lib/homeFeedHostVisible";
+import {
+  RAIL_MEDIA_FALLBACK_STRIDE_PX,
+  RAIL_MEDIA_VERTICAL_ROOT_MARGIN_PX,
+  railMediaHorizontalWindow,
+  type RailMediaWindow,
+} from "../lib/railMediaAdmission";
+import {
+  RailCardIndexProvider,
+  RailMediaAdmissionProvider,
+} from "../lib/railMediaAdmissionContext";
 
 export interface ProgressiveHorizontalRailProps<T> {
   // Data loading
@@ -138,6 +149,11 @@ export default function ProgressiveHorizontalRail<T extends { id: string; author
   const feedHostVisible = useHomeFeedHostVisible();
   const effectiveVisible =
     feedHostVisible !== null ? feedHostVisible : isVisible;
+  const [railNearViewport, setRailNearViewport] = useState(true);
+  const [mediaWindow, setMediaWindow] = useState<RailMediaWindow>({
+    start: 0,
+    end: 8,
+  });
 
   // [FIX] Only use initialItems prop for initial state
   // Do NOT call getCachedItems() during render - it causes re-render loops
@@ -243,6 +259,25 @@ export default function ProgressiveHorizontalRail<T extends { id: string; author
   // Refs
   const internalContainerRef = useRef<HTMLDivElement>(null);
   const containerRef = externalContainerRef || internalContainerRef;
+
+  const updateMediaWindow = useCallback(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const firstShell = container.querySelector(
+      "[data-hangout-rail-card-shell]",
+    ) as HTMLElement | null;
+    const stride =
+      firstShell?.parentElement?.offsetWidth || RAIL_MEDIA_FALLBACK_STRIDE_PX;
+    const next = railMediaHorizontalWindow({
+      scrollLeft: container.scrollLeft,
+      containerWidth: container.clientWidth,
+      stridePx: stride + 12,
+      itemCount: itemsRef.current.length,
+    });
+    setMediaWindow((prev) =>
+      prev.start === next.start && prev.end === next.end ? prev : next,
+    );
+  }, [containerRef]);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const loadingRef = useRef(false);
   const offsetRef = useRef(initialOffset); // Initialize with calculated offset
@@ -251,6 +286,43 @@ export default function ProgressiveHorizontalRail<T extends { id: string; author
   const aliveRef = useRef(true);
   const isVisibleRef = useRef(effectiveVisible);
   isVisibleRef.current = effectiveVisible;
+
+  useLayoutEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const updateNear = () => {
+      const rect = container.getBoundingClientRect();
+      const margin = RAIL_MEDIA_VERTICAL_ROOT_MARGIN_PX;
+      const near =
+        rect.bottom >= -margin &&
+        rect.top <= (window.innerHeight || 0) + margin;
+      setRailNearViewport((prev) => (prev === near ? prev : near));
+    };
+    updateNear();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        setRailNearViewport(entry.isIntersecting);
+      },
+      {
+        root: null,
+        rootMargin: `${RAIL_MEDIA_VERTICAL_ROOT_MARGIN_PX}px 0px`,
+        threshold: 0,
+      },
+    );
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [containerRef, items.length, isLoadingMore]);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    updateMediaWindow();
+    const onScroll = () => updateMediaWindow();
+    container.addEventListener("scroll", onScroll, { passive: true });
+    return () => container.removeEventListener("scroll", onScroll);
+  }, [containerRef, items.length, updateMediaWindow]);
 
   useEffect(() => {
     aliveRef.current = true;
@@ -783,20 +855,29 @@ export default function ProgressiveHorizontalRail<T extends { id: string; author
     return (
       <div
         ref={containerRef as React.RefObject<HTMLDivElement>}
-        className="overflow-x-auto scroll-hide pt-2 pb-4"
-        data-home-event-rail="true"
-      >
-        <div className="flex gap-3 w-max rail-pad">{emptyComponent}</div>
-      </div>
-    );
-  }
+      className="overflow-x-auto scroll-hide pt-2 pb-4"
+      data-home-event-rail="true"
+      data-rail-media-near={railNearViewport ? "true" : "false"}
+    >
+      <div className="flex gap-3 w-max rail-pad">{emptyComponent}</div>
+    </div>
+  );
+}
 
   return (
     <div
       ref={containerRef as React.RefObject<HTMLDivElement>}
       className="overflow-x-auto scroll-hide pt-2 pb-4"
       data-home-event-rail="true"
+      data-rail-media-near={railNearViewport ? "true" : "false"}
     >
+      <RailMediaAdmissionProvider
+        value={{
+          hostVisible: effectiveVisible,
+          railNearViewport,
+          window: mediaWindow,
+        }}
+      >
       <div className="flex gap-3 w-max rail-pad">
         {/* [ENHANCEMENT: Empty State] Show empty card as first item when filteredCount === 0 */}
         {filteredCount === 0 &&
@@ -822,7 +903,9 @@ export default function ProgressiveHorizontalRail<T extends { id: string; author
           return (
             <React.Fragment key={item.id}>
               <div className={`shrink-0 ${railItemShellClass(item.id)}`}>
-                {rendered}
+                <RailCardIndexProvider index={index}>
+                  {rendered}
+                </RailCardIndexProvider>
               </div>
               {shouldShowSeparator && (
                 <div
@@ -849,6 +932,7 @@ export default function ProgressiveHorizontalRail<T extends { id: string; author
           />
         )}
       </div>
+      </RailMediaAdmissionProvider>
     </div>
   );
 }
