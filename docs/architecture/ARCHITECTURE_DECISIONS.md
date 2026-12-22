@@ -523,6 +523,22 @@ The Build 76 diagnostic candidate keeps Corrected Feed Media as the full-functio
 
 Obsolete list Swiper branches, `ListMediaTrack`, and Original Swiper Feed remain recoverable until pager acceptance. Detail, fullscreen, Create, and DM still use Swiper. iOS is not stable until physical acceptance of Normal Home and the matched comparisons.
 
+## Native memory-limit termination and direct-object media ownership
+
+Build 76 is not accepted. Independent USB evidence recorded a WebContent `jetsam` per-process-limit termination. The reported ActiveHard limit was 2048 MB and the footprint at termination was 2,128,210 KB. Resident and JavaScript figures around the earlier warning were far smaller than physical footprint. That gap supports investigating decoded images and compositor resources. It does not assign every byte to a named allocation. The 2 GB allowance is specific to the observed process and device.
+
+EchoToo keeps the existing cost architecture: compress and resize on the device, upload one stored object, and serve that public object directly. Post, Event, and Experience uploads still use `prepareImageForUpload(file, "post")` with a 1600 px long edge. Web quality remains WebP 0.74 or JPEG 0.78. Capacitor quality remains WebP 0.77 or JPEG 0.80. No extra stored variants, paid render transforms, or new media-processing infrastructure are part of this milestone.
+
+An uncommitted candidate that rewrote list and rail URLs to Supabase `/storage/v1/render/image/public` or Cloudinary delivery transforms was withdrawn. Ordinary feed, rail, and detail images again use the stored public object URL. Pre-existing Cloudinary low-quality URL rewriting inside `ProgressiveImage` remains only for Cloudinary hosts, where a distinct smaller URL already exists.
+
+For Supabase public objects, `getLowQualityUrl` returns the same URL as the high-quality source. The previous path prepared that URL with a separate `Image()`, then mounted a blurred placeholder `img` of the same resource, then mounted the high-quality `img`. Identical URLs are not treated as proof of two independent decoded bitmaps. The corrected path uses one displayed image and the existing skeleton until that image is ready. Genuine Cloudinary low-to-high progression is unchanged.
+
+Home Event rails still mount every loaded card. Cover sources are now admitted only while the rail is near the vertical viewport and the card is inside a horizontal window with a three-card buffer. One rail-level observer and the existing rail scroller decide admission. Distant cards keep their geometry, caption, and glass fill without an image `src`. Compact message-card backdrops stay admitted. The nested rail-body `translateZ(0)` remains removed. The shell keeps `translateZ(0)`, `isolate`, and clipping because those styles were part of the earlier iOS caption and blank-card correction. Distant cards keep that shell promotion; a lifecycle toggle was not applied without physical caption evidence.
+
+Bounded residency stays diagnostic. It did not prevent the Build 76 termination, and ordinary production still keeps admitted Post image sources for the mount lifetime. Releasing distant Post sources, prepared pager slides, or hidden retained Home images was not established as safe in this milestone: reverse scrolling, offline preservation, and request churn remain unproven, and clearing `src` does not guarantee native reclamation. List video ownership remains one active player and one warm player, released when the list host hides.
+
+Lightweight diagnostic snapshots now record sourced versus withheld rail covers, near versus distant rails, same-source duplicate presentation, list image sources, rail release and re-admission counts, and the `direct-object-v1` delivery policy. Those DOM figures are not WebContent memory. Desktop browser checks are not iOS footprint measurements. iOS remains unaccepted until a physical USB comparison against Build 76 shows a lower peak footprint, no per-process-limit termination, and no unexpected reload.
+
 ## App Store compliance backlog
 
 Age rating notices for Shared Location and Dating and Relationships must be completed before the next public app update. Review actual geographic and social discovery behavior, and keep user-generated content and messaging declarations truthful. China mainland distribution stays deferred unless explicitly authorized: do not submit the Security Assessment or AIGC declarations without verification. This pass does not change geographic release gates or app availability.

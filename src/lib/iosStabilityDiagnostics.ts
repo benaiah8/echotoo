@@ -14,6 +14,7 @@ import {
 import { readActiveSocialAttentionSubscriptions } from "./social/socialActionAttention";
 import { readDocumentBootMarker } from "./documentBootMarker";
 import { getTabSlide } from "./tabSlideSession";
+import { readRailMediaAdmissionCounters } from "./railMediaAdmission";
 
 export const IOS_STABILITY_DIAGNOSTICS_ENABLED =
   typeof __ECHOTOO_IOS_STABILITY_DIAGNOSTICS__ !== "undefined" &&
@@ -421,6 +422,16 @@ export function sampleMountedMedia(root: Element | null): {
   loaded: number;
   sourced: number;
   railImages: number;
+  railSourcedImages: number;
+  railWithheldImages: number;
+  railInstances: number;
+  nearRails: number;
+  distantRails: number;
+  sameSourceDuplicatePresentation: number;
+  listSourcedImages: number;
+  releasedRailSources: number;
+  readmittedRailSources: number;
+  imageDeliveryPolicy: string;
   decodedPixels: number;
   geometryApprox: number;
 } {
@@ -436,6 +447,16 @@ export function sampleMountedMedia(root: Element | null): {
     loaded: 0,
     sourced: 0,
     railImages: 0,
+    railSourcedImages: 0,
+    railWithheldImages: 0,
+    railInstances: 0,
+    nearRails: 0,
+    distantRails: 0,
+    sameSourceDuplicatePresentation: 0,
+    listSourcedImages: 0,
+    releasedRailSources: 0,
+    readmittedRailSources: 0,
+    imageDeliveryPolicy: "direct-object-v1",
     decodedPixels: 0,
     geometryApprox: 0,
   };
@@ -461,6 +482,35 @@ export function sampleMountedMedia(root: Element | null): {
     if (image.naturalHeight > maxNaturalHeight) maxNaturalHeight = image.naturalHeight;
   });
   const videos = root.querySelectorAll("video").length;
+  const railShells = root.querySelectorAll("[data-hangout-rail-card-shell]");
+  let railSourcedImages = 0;
+  let railWithheldImages = 0;
+  railShells.forEach((shell) => {
+    const admitted = shell.querySelector('[data-rail-media-admitted="true"]');
+    const withheld = shell.querySelector('[data-rail-media-admitted="false"]');
+    const src = admitted?.getAttribute("src");
+    if (src && src.trim() !== "") railSourcedImages += 1;
+    else if (withheld) railWithheldImages += 1;
+  });
+  const rails = root.querySelectorAll("[data-home-event-rail]");
+  let nearRails = 0;
+  let distantRails = 0;
+  rails.forEach((rail) => {
+    if (rail.getAttribute("data-rail-media-near") === "false") distantRails += 1;
+    else nearRails += 1;
+  });
+  let sameSourceDuplicatePresentation = 0;
+  root.querySelectorAll('[data-progressive-same-source="true"]').forEach((node) => {
+    if (node.querySelectorAll("img").length > 1) {
+      sameSourceDuplicatePresentation += 1;
+    }
+  });
+  let listSourcedImages = 0;
+  root.querySelectorAll("[data-progressive-layout] img").forEach((image) => {
+    const src = image.getAttribute("src");
+    if (src && src.trim() !== "") listSourcedImages += 1;
+  });
+  const railCounters = readRailMediaAdmissionCounters();
   return {
     images: images.length,
     videos,
@@ -475,6 +525,16 @@ export function sampleMountedMedia(root: Element | null): {
     loaded,
     sourced,
     railImages: root.querySelectorAll("[data-hangout-rail-card-shell] img").length,
+    railSourcedImages,
+    railWithheldImages,
+    railInstances: rails.length,
+    nearRails,
+    distantRails,
+    sameSourceDuplicatePresentation,
+    listSourcedImages,
+    releasedRailSources: railCounters.released,
+    readmittedRailSources: railCounters.readmitted,
+    imageDeliveryPolicy: "direct-object-v1",
     decodedPixels,
     geometryApprox: root.querySelectorAll('[data-home-minimal-geometry="approx"]')
       .length,
@@ -708,6 +768,16 @@ export function noteFeedStability(detail: {
   loaded?: number;
   sourced?: number;
   railImages?: number;
+  railSourcedImages?: number;
+  railWithheldImages?: number;
+  railInstances?: number;
+  nearRails?: number;
+  distantRails?: number;
+  sameSourceDuplicatePresentation?: number;
+  listSourcedImages?: number;
+  releasedRailSources?: number;
+  readmittedRailSources?: number;
+  imageDeliveryPolicy?: string;
   mountedPosts?: number;
   postMediaPagers?: number;
   listSwiperRoots?: number;
@@ -772,6 +842,16 @@ export function noteFeedPopulationSnapshot(
     loaded: media.loaded,
     sourced: media.sourced,
     railImages: media.railImages,
+    railSourcedImages: media.railSourcedImages,
+    railWithheldImages: media.railWithheldImages,
+    railInstances: media.railInstances,
+    nearRails: media.nearRails,
+    distantRails: media.distantRails,
+    sameSourceDuplicatePresentation: media.sameSourceDuplicatePresentation,
+    listSourcedImages: media.listSourcedImages,
+    releasedRailSources: media.releasedRailSources,
+    readmittedRailSources: media.readmittedRailSources,
+    imageDeliveryPolicy: media.imageDeliveryPolicy,
     decodedPixels: media.decodedPixels,
     decodedBytesEstimate: media.decodedPixels * 4,
     appliedMode: getAppliedIsolationMode(),
@@ -1056,6 +1136,7 @@ export function formatStabilityReport(input: {
     `manualPostMediaCarousels: true`,
     `imageCarouselAutoplay: false`,
     `mediaResidencyMode: ${appliedMediaResidencyMode(input.snapshot.appliedMode || "normal")}`,
+    `imageDeliveryPolicy: direct-object-v1`,
     `continuationStagedPresentationMode: ${appliedContinuationStagedPresentationMode(input.snapshot.appliedMode || "normal")}`,
     `osVersion: ${input.snapshot.osVersion || "unknown"}`,
     `deviceModel: ${input.snapshot.deviceModel || "unknown"}`,
