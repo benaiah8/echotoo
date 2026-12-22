@@ -509,6 +509,20 @@ Post Details keeps its working Swiper carousel, with image autoplay disabled. Fu
 
 Local Chromium harness paging moved real rendered slides and kept index, visible media, and labels in agreement, including reverse paging, a two-item pager, idle non-advance, and subsequent vertical pane scroll. Cursor browser tools could not issue a physical touch drag from the image child. Local WebKit was not installed. Desktop Chromium does not prove iOS WKWebView stability. iOS is not stable until physical acceptance of manual paging and subsequent vertical scrolling.
 
+## iOS Build 75 remaining terminations and Build 76 matched controls
+
+Native Build 75 (`e819674`) is not accepted. The shared `PostMediaPager` recorded manual settled index changes with `visibleAgrees: true`. Five WebContent terminations remained: two in Normal and three in Corrected Feed Media. The three retained detailed sequences followed continuation to 30 or 45 Posts. No prune occurred. Each retained snapshot had one video and one player. Eager/deferred counts are DOM `loading` attributes. Decoded-pixel estimates and native app footprint are not WebContent memory. Do not infer an OS termination reason from those figures.
+
+Build 75 `postMediaPagers=0` at initial Home `init`/`mode_ready` boundaries sampled before Posts mounted. Later `post_media_pager.pagerCount` is the interacted pager’s slide count, not the mounted pager total.
+
+Home continuation already uses staged presentation `[3, 6, 6]` for a 15-Post page. Settled 30- and 45-Post snapshots are post-settlement populations, not proof of a one-shot 15-Post mount.
+
+Key Details still mounts an `overflow-x-auto` scroller, passive scroll listener, ResizeObserver, measurements, and fade state whenever values exist, including when chips fit. That infrastructure was not permanently simplified in this candidate, so the ordinary baseline stays attributable. Caption and comment `… more` measurement, Like/Save/comment-count visibility observers, author prefetch, activities fallback, social attention, ProgressiveImage admission, pager adjacent prepare, and published video warm/active ownership remain legitimate or previously corrected work. They were not mixed into the experimental modes.
+
+The Build 76 diagnostic candidate keeps Corrected Feed Media as the full-functionality baseline and adds three independent controls: Key Details Simplified, which keeps chip content and clips overflow as a temporary experimental limitation; Staged Append, which presents continuation pages in three-Post chunks through the existing settlement pump; and Bounded Media Residency, which admits list images within about one viewport and may release sources beyond about two viewports while online and while the retained host is visible. Offline sessions keep admitted sources. Rails, detail media, People, feed capacity, prune threshold, and the native pager stay unchanged. Ordinary production does not enable these diagnostic policies.
+
+Obsolete list Swiper branches, `ListMediaTrack`, and Original Swiper Feed remain recoverable until pager acceptance. Detail, fullscreen, Create, and DM still use Swiper. iOS is not stable until physical acceptance of Normal Home and the matched comparisons.
+
 ## App Store compliance backlog
 
 Age rating notices for Shared Location and Dating and Relationships must be completed before the next public app update. Review actual geographic and social discovery behavior, and keep user-generated content and messaging declarations truthful. China mainland distribution stays deferred unless explicitly authorized: do not submit the Security Assessment or AIGC declarations without verification. This pass does not change geographic release gates or app availability.
