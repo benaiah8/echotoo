@@ -43,7 +43,8 @@ Largest tables by total size: `spatial_ref_sys` 7.1 MB, `usage_ingest_dedupe` 5.
 
 - Retained tabs avoid remounting Home, People, Messages, and Profile.
 - Ordinary scrolling Post lists no longer start detached list-card `preloadImages` work. Mounted media owns source admission. Build 78 Reference can restore the legacy path for diagnosis only.
-- Ordinary list wrappers rest without identity translate. Ordinary list media admits nearby sources, may prepare a directional window ahead, and releases distant sources beyond about three viewports. Hidden retained hosts release those list sources while online.
+- Ordinary list wrappers rest without identity translate or a resting transition. Ordinary list media admits nearby sources, may prepare a directional window ahead, and releases distant sources beyond about three viewports. Hidden retained hosts release those list sources while online.
+- Ordinary Post shells use `content-visibility: auto`. Never-seen items use a 36rem fallback. After a near-viewport layout, the shell remembers its occupied height. This is a rendering bound, not a feed virtualizer.
 - Document Scroll Home and Full Media Residency remain diagnostic. Local DOM source counts and CSS measurements are not iOS WebContent footprint.
 - Staged presentation reveals an accepted page in chunks. Rollback flags above restore a single paint.
 - Discover no-growth pauses automatic `loadMore` while `hasMore` is still true, after a bounded retry (`PEOPLE_DISCOVER_NO_GROWTH_RETRY_MAX`).

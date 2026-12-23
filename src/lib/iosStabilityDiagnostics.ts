@@ -907,8 +907,14 @@ export function noteFeedStability(detail: {
   wrapperTransformPolicy?: string;
   admissionQueueDepth?: number;
   activePreparations?: number;
+  admissionGranted?: number;
+  admissionSettled?: number;
+  admissionLoaded?: number;
+  admissionFailed?: number;
+  admissionCanceled?: number;
   admissionDeduped?: number;
   admissionDropped?: number;
+  admissionMaxActive?: number;
   domNodes?: number;
 }): void {
   lastFeedSummary = `${detail.feed}:${detail.mounted ?? 0}`;
@@ -985,8 +991,14 @@ export function noteFeedPopulationSnapshot(
       : "opacity-rest",
     admissionQueueDepth: readListMediaAdmissionStats().queueDepth,
     activePreparations: readListMediaAdmissionStats().activePreparations,
+    admissionGranted: readListMediaAdmissionStats().granted,
+    admissionSettled: readListMediaAdmissionStats().settled,
+    admissionLoaded: readListMediaAdmissionStats().loaded,
+    admissionFailed: readListMediaAdmissionStats().failed,
+    admissionCanceled: readListMediaAdmissionStats().canceled,
     admissionDeduped: readListMediaAdmissionStats().deduped,
     admissionDropped: readListMediaAdmissionStats().dropped,
+    admissionMaxActive: readListMediaAdmissionStats().maxActive,
     domNodes: root ? root.querySelectorAll("*").length : 0,
     geometryApprox: media.geometryApprox,
     mountedPosts: admission.mountedPosts,
@@ -1358,6 +1370,14 @@ export function formatStabilityReport(input: {
     }`,
     `admissionQueueDepth: ${readListMediaAdmissionStats().queueDepth}`,
     `activePreparations: ${readListMediaAdmissionStats().activePreparations}`,
+    `admissionGranted: ${readListMediaAdmissionStats().granted}`,
+    `admissionSettled: ${readListMediaAdmissionStats().settled}`,
+    `admissionLoaded: ${readListMediaAdmissionStats().loaded}`,
+    `admissionFailed: ${readListMediaAdmissionStats().failed}`,
+    `admissionCanceled: ${readListMediaAdmissionStats().canceled}`,
+    `admissionDropped: ${readListMediaAdmissionStats().dropped}`,
+    `admissionDeduped: ${readListMediaAdmissionStats().deduped}`,
+    `admissionMaxActive: ${readListMediaAdmissionStats().maxActive}`,
     `imageDeliveryPolicy: direct-object-v1`,
     `continuationStagedPresentationMode: ${appliedContinuationStagedPresentationMode(input.snapshot.appliedMode || "normal")}`,
     `osVersion: ${input.snapshot.osVersion || "unknown"}`,
