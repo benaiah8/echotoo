@@ -60,6 +60,11 @@ import {
   RailCardIndexProvider,
   RailMediaAdmissionProvider,
 } from "../lib/railMediaAdmissionContext";
+import { getAppliedIsolationMode } from "../lib/iosStabilityDiagnostics";
+import {
+  listItemPresentationClass,
+  listWrapperUsesRestingTransform,
+} from "../lib/listItemPresentationClass";
 
 export interface ProgressiveHorizontalRailProps<T> {
   // Data loading
@@ -435,13 +440,12 @@ export default function ProgressiveHorizontalRail<T extends { id: string; author
 
   const railItemShellClass = useCallback(
     (id: string) =>
-      [
-        "overflow-visible transition-[opacity,transform] ease-out",
-        "duration-[280ms]",
-        exitingPostIds.has(id)
-          ? "opacity-0 -translate-y-1 pointer-events-none will-change-[opacity,transform]"
-          : "opacity-100 translate-y-0",
-      ].join(" "),
+      listItemPresentationClass({
+        exiting: exitingPostIds.has(id),
+        restingTransform: listWrapperUsesRestingTransform(
+          getAppliedIsolationMode(),
+        ),
+      }),
     [exitingPostIds]
   );
 

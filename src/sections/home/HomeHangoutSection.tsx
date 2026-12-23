@@ -9,6 +9,11 @@ import Hangout from "../../components/Hangout";
 import HangoutRailCardSkeleton from "../../components/skeletons/HangoutRailCardSkeleton";
 import { type BatchLoadResult } from "../../types/legacy";
 import ProgressiveHorizontalRail from "../../components/ProgressiveHorizontalRail";
+import { getAppliedIsolationMode } from "../../lib/iosStabilityDiagnostics";
+import {
+  listItemPresentationClass,
+  listWrapperUsesRestingTransform,
+} from "../../lib/listItemPresentationClass";
 
 /** Some feeds include extra fields; make them optional here */
 type FeedItemExtended = FeedItem & {
@@ -227,13 +232,13 @@ function HomeHangoutSection({
 
   const railItemShellClass = useCallback(
     (id: string) =>
-      [
-        "shrink-0 overflow-visible transition-[opacity,transform] ease-out",
-        "duration-[280ms]",
-        exitingPostIds.has(id)
-          ? "opacity-0 -translate-y-1 pointer-events-none will-change-[opacity,transform]"
-          : "opacity-100 translate-y-0",
-      ].join(" "),
+      listItemPresentationClass({
+        exiting: exitingPostIds.has(id),
+        restingTransform: listWrapperUsesRestingTransform(
+          getAppliedIsolationMode(),
+        ),
+        extra: "shrink-0",
+      }),
     [exitingPostIds]
   );
 

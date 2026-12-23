@@ -56,6 +56,10 @@ import {
   onIsolationModeReady,
   sampleMountedMedia,
 } from "../lib/iosStabilityDiagnostics";
+import {
+  listItemPresentationClass,
+  listWrapperUsesRestingTransform,
+} from "../lib/listItemPresentationClass";
 import { inferHasMoreAfterPage } from "../lib/homeFeedPagination";
 import {
   getHomeFeedItemPresentationKey,
@@ -4751,13 +4755,13 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
 
   const feedItemShellClass = useCallback(
     (id: string) =>
-      [
-        "feed-item overflow-visible transition-[opacity,transform] ease-out",
-        "duration-[280ms]",
-        exitingPostIds.has(id)
-          ? "opacity-0 -translate-y-1 pointer-events-none will-change-[opacity,transform]"
-          : "opacity-100 translate-y-0",
-      ].join(" "),
+      listItemPresentationClass({
+        exiting: exitingPostIds.has(id),
+        restingTransform: listWrapperUsesRestingTransform(
+          getAppliedIsolationMode(),
+        ),
+        extra: "feed-item",
+      }),
     [exitingPostIds]
   );
 

@@ -6,6 +6,11 @@ import { onPostChanged, onPostDeleted } from "../../lib/postEvents";
 import { onBlockStatusChanged } from "../../lib/blockStatusCache";
 import { applyPostPatch } from "../../lib/applyPostPatch";
 import { getPostDeleteExitDurationMs } from "../../lib/postDeleteExitAnimation";
+import { getAppliedIsolationMode } from "../../lib/iosStabilityDiagnostics";
+import {
+  listItemPresentationClass,
+  listWrapperUsesRestingTransform,
+} from "../../lib/listItemPresentationClass";
 
 type Props = {
   recentItems: FeedItem[];
@@ -125,13 +130,13 @@ export default function HomeHorizontalRail({
 
   const railItemShellClass = useCallback(
     (id: string) =>
-      [
-        "shrink-0 overflow-visible transition-[opacity,transform] ease-out",
-        "duration-[280ms]",
-        exitingPostIds.has(id)
-          ? "opacity-0 -translate-y-1 pointer-events-none will-change-[opacity,transform]"
-          : "opacity-100 translate-y-0",
-      ].join(" "),
+      listItemPresentationClass({
+        exiting: exitingPostIds.has(id),
+        restingTransform: listWrapperUsesRestingTransform(
+          getAppliedIsolationMode(),
+        ),
+        extra: "shrink-0",
+      }),
     [exitingPostIds]
   );
 
