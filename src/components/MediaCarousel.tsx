@@ -27,11 +27,11 @@ import DiagnosticStaticMediaFrame from "./DiagnosticStaticMediaFrame";
 import PostMediaPager from "./PostMediaPager";
 import { shouldUseCorrectedListMedia } from "../lib/correctedListMedia";
 import { postMediaPagerShouldAdmitSlide } from "../lib/postMediaPager";
+import { getAppliedIsolationMode } from "../lib/iosStabilityDiagnostics";
 import {
-  getAppliedIsolationMode,
-  isFullMediaResidencyIsolationMode,
-  isListMediaResidencyIsolationMode,
-} from "../lib/iosStabilityDiagnostics";
+  listMediaReleasesDistantPagerSlides,
+  listMediaUsesBoundedResidency,
+} from "../lib/boundedMediaResidency";
 
 type Props = {
   images: string[];
@@ -107,11 +107,10 @@ export default function MediaCarousel({
 }: Props) {
   const homeMinimal = useHomeMinimalPresentation();
   const boundedResidency =
-    listSurface &&
-    isListMediaResidencyIsolationMode(getAppliedIsolationMode());
+    listSurface && listMediaUsesBoundedResidency(getAppliedIsolationMode());
   const releaseDistantPagerSlides =
     listSurface &&
-    isFullMediaResidencyIsolationMode(getAppliedIsolationMode());
+    listMediaReleasesDistantPagerSlides(getAppliedIsolationMode());
   const swiperRef = useRef<SwiperType | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [index, setIndex] = useState(0);
@@ -430,6 +429,7 @@ export default function MediaCarousel({
                   releaseDistant: releaseDistantPagerSlides,
                 });
                 if (admit) admittedSlideKeysRef.current.add(slide.originalIndex);
+                else admittedSlideKeysRef.current.delete(slide.originalIndex);
                 if (!admit) {
                   return (
                     <div

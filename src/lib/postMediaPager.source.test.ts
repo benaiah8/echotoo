@@ -39,7 +39,7 @@ describe("shared native Post media pager (source)", () => {
       'from "swiper/react"',
     );
     expect(read("src/lib/iosStabilityDiagnostics.ts")).toContain(
-      "pager-adjacent-admit",
+      "production-viewport-release",
     );
     expect(read("src/lib/iosStabilityDiagnostics.ts")).toContain(
       "bounded-viewport-release",

@@ -52,7 +52,8 @@ describe("Post legacy image shell + media invariants", () => {
     expect(post).toContain(
       "!hasPublishedManifest && (imagesLoading || showImageSkeleton)",
     );
-    expect(post).toContain("aspect-square w-full animate-pulse");
+    expect(post).toContain("aspect-square w-full bg-[var(--text)]/5");
+    expect(post).toContain("mediaPlaceholderPulseClass");
     expect(post).not.toMatch(
       /imagesLoading \|\| showImageSkeleton\)[\s\S]{0,200}aspect-video/,
     );

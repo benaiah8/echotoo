@@ -9,6 +9,10 @@ import {
   shouldReleaseBoundedMedia,
   mediaVerticalScrollRoot,
   shouldReleaseFullMedia,
+  shouldAdmitProductionMedia,
+  shouldReleaseProductionMedia,
+  listMediaUsesBoundedResidency,
+  PRODUCTION_MEDIA_RELEASE_VIEWPORTS,
 } from "./boundedMediaResidency";
 
 describe("boundedMediaResidency", () => {
@@ -54,9 +58,12 @@ describe("boundedMediaResidency", () => {
   });
 
   it("keeps full residency independent and releases hidden hosts", () => {
-    expect(mediaResidencyPolicy("normal")).toBe("sticky");
+    expect(mediaResidencyPolicy("normal")).toBe("production");
+    expect(mediaResidencyPolicy("build-78-reference")).toBe("sticky");
     expect(mediaResidencyPolicy("full-media-residency")).toBe("full");
-    expect(mediaResidencyPolicy("static-media-load-states")).toBe("sticky");
+    expect(mediaResidencyPolicy("static-media-load-states")).toBe("production");
+    expect(listMediaUsesBoundedResidency("normal")).toBe(true);
+    expect(listMediaUsesBoundedResidency("build-78-reference")).toBe(false);
     expect(FULL_MEDIA_RELEASE_VIEWPORTS).toBe(1.5);
     expect(
       shouldReleaseFullMedia({
@@ -89,6 +96,67 @@ describe("boundedMediaResidency", () => {
 
   it("observes residency against the nearest overflow scroller", () => {
     expect(mediaVerticalScrollRoot(null)).toBe(null);
+  });
+
+  it("uses conservative production admission, direction, and release", () => {
+    expect(PRODUCTION_MEDIA_RELEASE_VIEWPORTS).toBe(3);
+    expect(
+      shouldAdmitProductionMedia({
+        distancePx: 900,
+        viewportHeight: 800,
+        ahead: false,
+      }),
+    ).toBe(true);
+    expect(
+      shouldAdmitProductionMedia({
+        distancePx: 1800,
+        viewportHeight: 800,
+        ahead: false,
+      }),
+    ).toBe(false);
+    expect(
+      shouldAdmitProductionMedia({
+        distancePx: 1800,
+        viewportHeight: 800,
+        ahead: true,
+      }),
+    ).toBe(true);
+    expect(
+      shouldReleaseProductionMedia({
+        distancePx: 2000,
+        viewportHeight: 800,
+        online: true,
+        hostPresented: true,
+        currentlyAdmitted: true,
+      }),
+    ).toBe(false);
+    expect(
+      shouldReleaseProductionMedia({
+        distancePx: 2500,
+        viewportHeight: 800,
+        online: true,
+        hostPresented: true,
+        currentlyAdmitted: true,
+      }),
+    ).toBe(true);
+    expect(
+      shouldReleaseProductionMedia({
+        distancePx: 0,
+        viewportHeight: 800,
+        online: true,
+        hostPresented: false,
+        currentlyAdmitted: true,
+      }),
+    ).toBe(true);
+    expect(
+      shouldReleaseProductionMedia({
+        distancePx: 2500,
+        viewportHeight: 800,
+        online: false,
+        hostPresented: true,
+        currentlyAdmitted: true,
+      }),
+    ).toBe(false);
   });
 
   it("does not release while offline or while the retained host is hidden", () => {

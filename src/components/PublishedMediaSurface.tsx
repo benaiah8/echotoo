@@ -58,11 +58,11 @@ import DiagnosticStaticMediaFrame from "./DiagnosticStaticMediaFrame";
 import PostMediaPager from "./PostMediaPager";
 import { shouldUseCorrectedListMedia } from "../lib/correctedListMedia";
 import { postMediaPagerShouldAdmitSlide } from "../lib/postMediaPager";
+import { getAppliedIsolationMode } from "../lib/iosStabilityDiagnostics";
 import {
-  getAppliedIsolationMode,
-  isFullMediaResidencyIsolationMode,
-  isListMediaResidencyIsolationMode,
-} from "../lib/iosStabilityDiagnostics";
+  listMediaReleasesDistantPagerSlides,
+  listMediaUsesBoundedResidency,
+} from "../lib/boundedMediaResidency";
 
 export type PublishedMediaSurfaceMode = "detail" | "feed" | "profile";
 
@@ -259,10 +259,10 @@ function PublishedMediaListSurface({
   const [ownsPlayback, setOwnsPlayback] = useState(false);
   const [ownsWarm, setOwnsWarm] = useState(false);
   const homeMinimal = useHomeMinimalPresentation();
-  const boundedResidency = isListMediaResidencyIsolationMode(
+  const boundedResidency = listMediaUsesBoundedResidency(
     getAppliedIsolationMode(),
   );
-  const releaseDistantPagerSlides = isFullMediaResidencyIsolationMode(
+  const releaseDistantPagerSlides = listMediaReleasesDistantPagerSlides(
     getAppliedIsolationMode(),
   );
   const [visibilityEpoch, setVisibilityEpoch] = useState(() =>
@@ -1083,6 +1083,7 @@ function PublishedMediaListSurface({
                   releaseDistant: releaseDistantPagerSlides,
                 });
                 if (admit) admittedMediaKeysRef.current.add(item.key);
+                else admittedMediaKeysRef.current.delete(item.key);
                 return (
                   <div
                     key={item.key}
