@@ -323,6 +323,9 @@ jobs:
           bs["DEVELOPMENT_TEAM"] = team_id
           bs["CODE_SIGN_IDENTITY"] = "Apple Distribution"
           bs["PROVISIONING_PROFILE_SPECIFIER"] = profile_name
+          # Diagnostic TestFlight only: scope inspectability to the App target Release config.
+          # A command-line SWIFT_ACTIVE_COMPILATION_CONDITIONS would leak into SwiftPM packages (Run #79).
+          bs["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] = "$(inherited) ECHOTOO_WKWEBVIEW_INSPECTABLE"
 
           project.save
           puts "Patched App / Release: Manual, DEVELOPMENT_TEAM, Apple Distribution, PROVISIONING_PROFILE_SPECIFIER (profile name not logged)."
@@ -349,8 +352,7 @@ jobs:
             CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER}" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
             CODE_SIGN_STYLE=Manual \
-            CODE_SIGN_IDENTITY="Apple Distribution" \
-            SWIFT_ACTIVE_COMPILATION_CONDITIONS="ECHOTOO_WKWEBVIEW_INSPECTABLE"
+            CODE_SIGN_IDENTITY="Apple Distribution"
 
       - name: Verify archived app version (non-secret)
         run: |
