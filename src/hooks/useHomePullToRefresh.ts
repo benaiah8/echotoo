@@ -12,6 +12,7 @@ export type HomePullToRefreshUi = {
   pullProgress: number;
   pullPx: number;
   isRefreshing: boolean;
+  beginExternalRefresh: () => boolean;
 };
 
 export type UseHomePullToRefreshOptions = {
@@ -54,6 +55,7 @@ export function useHomePullToRefresh(
 
   const [pullPx, setPullPx] = useState(0);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const isRefreshingRef = useRef(false);
   const pullPxRef = useRef(0);
   pullPxRef.current = pullPx;
 
@@ -79,6 +81,7 @@ export function useHomePullToRefresh(
   const endRefreshingUi = () => {
     clearRefreshingHoldTimer();
     awaitCommitPromiseRef.current = false;
+    isRefreshingRef.current = false;
     setIsRefreshing(false);
     setPullPx(0);
   };
@@ -88,9 +91,21 @@ export function useHomePullToRefresh(
     refreshingHoldTimerRef.current = window.setTimeout(() => {
       refreshingHoldTimerRef.current = null;
       awaitCommitPromiseRef.current = false;
+      isRefreshingRef.current = false;
       setIsRefreshing(false);
       setPullPx(0);
     }, REFRESHING_HOLD_MS);
+  };
+
+  const beginExternalRefresh = () => {
+    if (!enabled || isRefreshingRef.current) return false;
+    clearRefreshingHoldTimer();
+    isRefreshingRef.current = true;
+    setIsRefreshing(true);
+    const hold = 44;
+    pullPxRef.current = hold;
+    setPullPx(hold);
+    return true;
   };
 
   const readScrollTop = () => getScrollTopRef.current();
@@ -228,6 +243,7 @@ export function useHomePullToRefresh(
       }
       lastCommitRef.current = now;
       clearRefreshingHoldTimer();
+      isRefreshingRef.current = true;
       setIsRefreshing(true);
       const hold = Math.min(px, 44);
       pullPxRef.current = hold;
@@ -265,5 +281,5 @@ export function useHomePullToRefresh(
 
   const pullProgress = Math.min(1, pullPx / COMMIT_DAMPED_PX);
 
-  return { pullPx, pullProgress, isRefreshing };
+  return { pullPx, pullProgress, isRefreshing, beginExternalRefresh };
 }

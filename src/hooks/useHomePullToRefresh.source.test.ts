@@ -18,4 +18,10 @@ describe("useHomePullToRefresh promise-aware commit", () => {
       "Promise-aware commits own the hold; ignore epoch until that settles"
     );
   });
+
+  it("lets an external Home refresh reuse the same refreshing indicator", () => {
+    const src = read("src/hooks/useHomePullToRefresh.ts");
+    expect(src).toContain("beginExternalRefresh");
+    expect(src).toContain("if (!enabled || isRefreshingRef.current) return false");
+  });
 });

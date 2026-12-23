@@ -1078,6 +1078,8 @@ function HomePage() {
 
   /** Bumps when user taps Home while already on home — remounts rail; default-All posts replace in place */
   const [homeRefreshEpoch, setHomeRefreshEpoch] = useState(0);
+  const beginHomeRefreshIndicatorRef = useRef<() => boolean>(() => false);
+  const homeTabRefreshActiveRef = useRef(false);
   /** In-place Home feed soft refresh (filtered resume past the display TTL) */
   const [homeFeedSoftRefreshEpoch, setHomeFeedSoftRefreshEpoch] = useState(1);
   /** Empty-error automatic recovery. Manual Retry does not use this. */
@@ -1288,11 +1290,19 @@ function HomePage() {
         return;
       }
       const detail = (e as CustomEvent<HomeTabRefreshDetail>).detail;
+      if (
+        detail?.source === "home-tab" &&
+        (homeTabRefreshActiveRef.current || homeReplaceInFlightRef.current)
+      ) {
+        return;
+      }
       const currentlyDefaultAll = isTrueDefaultAllVerticalFeed(
         browseFilterCtx
       );
       if (detail?.source === "home-tab") {
         clearAllHomeFilters();
+        homeTabRefreshActiveRef.current = true;
+        beginHomeRefreshIndicatorRef.current();
       }
       const rotateUnseen =
         detail?.source === "home-tab" || currentlyDefaultAll;
@@ -1312,7 +1322,11 @@ function HomePage() {
       });
       setHomeRefreshEpoch((n) => n + 1);
       if (rotateUnseen) {
-        void runUnseenHomeReplacement();
+        void runUnseenHomeReplacement().finally(() => {
+          homeTabRefreshActiveRef.current = false;
+        });
+      } else {
+        homeTabRefreshActiveRef.current = false;
       }
     };
     window.addEventListener(HOME_TAB_REFRESH_EVENT, onRefreshRequest);
@@ -1467,6 +1481,7 @@ function HomePage() {
     pullPx,
     pullProgress,
     isRefreshing: ptrRefreshing,
+    beginExternalRefresh: beginHomeRefreshIndicator,
   } = useHomePullToRefresh({
     enabled:
       isHomeTabActive &&
@@ -1483,6 +1498,7 @@ function HomePage() {
     refreshEpoch: homeRefreshEpoch,
     getScrollTop: () => retainedPaneScrollTop("home"),
   });
+  beginHomeRefreshIndicatorRef.current = beginHomeRefreshIndicator;
 
   /**
    * DEV-only: start Home reload-scroll ownership observation (no behavior change).
