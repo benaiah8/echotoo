@@ -241,7 +241,7 @@ export default defineConfig({
     // Check builds land inside the repo. Watching them makes Tailwind attach
     // hashed assets to src/index.css, which 404 after the folder is removed.
     watch: {
-      ignored: ["**/dist-check-*/**"],
+      ignored: ["**/dist-check-*/**", "**/graphify-out/**"],
     },
   },
   // Avoid two React copies (would break Context — e.g. useCreateChooser always null → crash before fix).
