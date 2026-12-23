@@ -86,7 +86,7 @@ describe("Build 79 diagnostic configurations", () => {
     expect(read("src/components/ProgressiveFeed.tsx")).not.toContain(
       "opacity-100 translate-y-0",
     );
-    expect(read("src/lib/listItemPresentationClass.ts")).toContain(
+    expect(read("src/lib/listItemPresentationClass.ts")).not.toContain(
       "transition-opacity",
     );
     expect(read("src/components/Hangout.tsx")).toContain('translateZ(0)');

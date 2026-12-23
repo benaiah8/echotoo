@@ -5,26 +5,29 @@ import {
 } from "./listItemPresentationClass";
 
 describe("list item presentation class", () => {
-  it("keeps ordinary resting wrappers free of translate and will-change", () => {
+  it("keeps ordinary resting wrappers free of translate, transition, and will-change", () => {
     const resting = listItemPresentationClass({
       exiting: false,
       restingTransform: false,
       extra: "feed-item",
     });
-    expect(resting).toContain("transition-opacity");
     expect(resting).toContain("opacity-100");
+    expect(resting).not.toContain("transition");
     expect(resting).not.toContain("translate");
     expect(resting).not.toContain("will-change");
     expect(resting).not.toContain("transform");
+    expect(resting).not.toContain("duration-");
   });
 
-  it("applies translate only during the exit animation", () => {
+  it("applies translate and transition only during the exit animation", () => {
     const exiting = listItemPresentationClass({
       exiting: true,
       restingTransform: false,
     });
     expect(exiting).toContain("-translate-y-1");
+    expect(exiting).toContain("transition-[opacity,transform]");
     expect(exiting).toContain("will-change-[opacity,transform]");
+    expect(exiting).toContain("duration-[280ms]");
   });
 
   it("restores the Build 78 resting translate only for that reference mode", () => {

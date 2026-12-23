@@ -1,8 +1,9 @@
 /**
- * Resting list and rail wrappers must not carry an identity translate.
- * WebKit promotes a transformed wrapper that has composited descendants
- * (transformWithCompositedDescendants). Translate is applied only while a
- * real exit animation is running, then removed with the exiting id.
+ * Resting list and rail wrappers must not carry an identity translate or a
+ * resting transition. WebKit promotes a transformed wrapper that has
+ * composited descendants, and a resting opacity transition contributed to
+ * return-to-Home layer promotion. Translate, will-change, and the exit
+ * transition apply only while a real exit animation is running.
  * Build 78 Reference keeps the previous resting translate for attribution.
  */
 
@@ -17,10 +18,12 @@ export function listItemPresentationClass(params: {
   restingTransform: boolean;
   extra?: string;
 }): string {
-  const parts = ["overflow-visible", "ease-out", "duration-[280ms]"];
+  const parts = ["overflow-visible"];
   if (params.extra) parts.push(params.extra);
   if (params.exiting) {
     parts.push(
+      "ease-out",
+      "duration-[280ms]",
       "transition-[opacity,transform]",
       "opacity-0",
       "-translate-y-1",
@@ -29,12 +32,14 @@ export function listItemPresentationClass(params: {
     );
   } else if (params.restingTransform) {
     parts.push(
+      "ease-out",
+      "duration-[280ms]",
       "transition-[opacity,transform]",
       "opacity-100",
       "translate-y-0",
     );
   } else {
-    parts.push("transition-opacity", "opacity-100");
+    parts.push("opacity-100");
   }
   return parts.join(" ");
 }
