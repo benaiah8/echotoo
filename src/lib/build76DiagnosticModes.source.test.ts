@@ -70,6 +70,7 @@ describe("Build 76 matched diagnostic controls", () => {
     expect(image).toContain("boundedResidency");
     expect(image).toContain("shouldReleaseBoundedMedia");
     expect(surface).toContain("boundedResidency={boundedResidency}");
+    expect(surface).toContain("isListMediaResidencyIsolationMode");
     expect(carousel).toContain("listSurface &&");
     expect(carousel).toContain("boundedResidency={boundedResidency}");
   });

@@ -15,6 +15,11 @@ import { readActiveSocialAttentionSubscriptions } from "./social/socialActionAtt
 import { readDocumentBootMarker } from "./documentBootMarker";
 import { getTabSlide } from "./tabSlideSession";
 import { readRailMediaAdmissionCounters } from "./railMediaAdmission";
+import { readListCardDetachedPreloadStarts } from "./listCardDetachedPreload";
+import {
+  distanceOutsideViewportPx,
+  mediaHostIsPresented,
+} from "./boundedMediaResidency";
 
 export const IOS_STABILITY_DIAGNOSTICS_ENABLED =
   typeof __ECHOTOO_IOS_STABILITY_DIAGNOSTICS__ !== "undefined" &&
@@ -61,6 +66,10 @@ export type IsolationMode =
   | "corrected-feed-media-staged-append"
   | "corrected-feed-media-bounded-residency"
   | "original-swiper-feed"
+  | "build-78-reference"
+  | "static-media-load-states"
+  | "full-media-residency"
+  | "document-scroll-home"
   | "bare"
   | "shell"
   | "chrome";
@@ -136,6 +145,10 @@ export function isCorrectedFeedMediaFamilyIsolationMode(
     mode === "corrected-feed-media-key-details-simplified" ||
     mode === "corrected-feed-media-staged-append" ||
     mode === "corrected-feed-media-bounded-residency" ||
+    mode === "build-78-reference" ||
+    mode === "static-media-load-states" ||
+    mode === "full-media-residency" ||
+    mode === "document-scroll-home" ||
     mode === "normal"
   );
 }
@@ -158,12 +171,69 @@ export function isBoundedMediaResidencyIsolationMode(
   return mode === "corrected-feed-media-bounded-residency";
 }
 
+export function isFullMediaResidencyIsolationMode(
+  mode: string | undefined,
+): boolean {
+  return mode === "full-media-residency";
+}
+
+export function isListMediaResidencyIsolationMode(
+  mode: string | undefined,
+): boolean {
+  return (
+    isBoundedMediaResidencyIsolationMode(mode) ||
+    isFullMediaResidencyIsolationMode(mode)
+  );
+}
+
+export function isBuild78ReferenceIsolationMode(
+  mode: string | undefined,
+): boolean {
+  return mode === "build-78-reference";
+}
+
+export function isStaticMediaLoadStatesIsolationMode(
+  mode: string | undefined,
+): boolean {
+  return mode === "static-media-load-states";
+}
+
+export function isDocumentScrollHomeIsolationMode(
+  mode: string | undefined,
+): boolean {
+  return mode === "document-scroll-home";
+}
+
 export function appliedMediaResidencyMode(
   mode: string | undefined = getAppliedIsolationMode(),
-): "pager-adjacent-admit" | "bounded-viewport-release" {
+):
+  | "pager-adjacent-admit"
+  | "bounded-viewport-release"
+  | "full-viewport-release" {
+  if (isFullMediaResidencyIsolationMode(mode)) return "full-viewport-release";
   return isBoundedMediaResidencyIsolationMode(mode)
     ? "bounded-viewport-release"
     : "pager-adjacent-admit";
+}
+
+export function appliedDetachedPreloadPolicy(
+  mode: string | undefined = getAppliedIsolationMode(),
+): "legacy-list-card" | "mounted-media-owns" {
+  return isBuild78ReferenceIsolationMode(mode)
+    ? "legacy-list-card"
+    : "mounted-media-owns";
+}
+
+export function appliedMediaPlaceholderAnimationPolicy(
+  mode: string | undefined = getAppliedIsolationMode(),
+): "animated" | "static" {
+  return isStaticMediaLoadStatesIsolationMode(mode) ? "static" : "animated";
+}
+
+export function appliedHomeScrollOwnerPolicy(
+  mode: string | undefined = getAppliedIsolationMode(),
+): "retained-pane" | "document" {
+  return isDocumentScrollHomeIsolationMode(mode) ? "document" : "retained-pane";
 }
 
 export function appliedContinuationStagedPresentationMode(
@@ -256,6 +326,10 @@ function safeIsolationMode(mode: string | undefined): IsolationMode {
     mode === "corrected-feed-media-staged-append" ||
     mode === "corrected-feed-media-bounded-residency" ||
     mode === "original-swiper-feed" ||
+    mode === "build-78-reference" ||
+    mode === "static-media-load-states" ||
+    mode === "full-media-residency" ||
+    mode === "document-scroll-home" ||
     mode === "bare" ||
     mode === "shell" ||
     mode === "chrome"
@@ -350,7 +424,7 @@ function sanitizeDetail(
 ): Record<string, string | number | boolean> | undefined {
   if (!detail) return undefined;
   const out: Record<string, string | number | boolean> = {};
-  for (const [key, value] of Object.entries(detail).slice(0, 24)) {
+  for (const [key, value] of Object.entries(detail).slice(0, 48)) {
     if (SENSITIVE_KEY.test(key)) continue;
     if (typeof value === "string") out[key] = sanitizeCrashText(value).slice(0, 160);
     else if (typeof value === "number" && Number.isFinite(value)) out[key] = value;
@@ -434,6 +508,8 @@ export function sampleMountedMedia(root: Element | null): {
   imageDeliveryPolicy: string;
   decodedPixels: number;
   geometryApprox: number;
+  distantSourcedImages: number;
+  hiddenHostSourcedImages: number;
 } {
   const empty = {
     images: 0,
@@ -459,6 +535,8 @@ export function sampleMountedMedia(root: Element | null): {
     imageDeliveryPolicy: "direct-object-v1",
     decodedPixels: 0,
     geometryApprox: 0,
+    distantSourcedImages: 0,
+    hiddenHostSourcedImages: 0,
   };
   if (!enabled() || !root) return empty;
   const images = root.querySelectorAll("img");
@@ -469,11 +547,30 @@ export function sampleMountedMedia(root: Element | null): {
   let maxNaturalWidth = 0;
   let maxNaturalHeight = 0;
   let decodedPixels = 0;
+  let distantSourcedImages = 0;
+  let hiddenHostSourcedImages = 0;
+  const viewportHeight =
+    typeof window !== "undefined" ? window.innerHeight : 0;
   images.forEach((image) => {
     if (image.getAttribute("loading") === "lazy") deferred += 1;
     else eager += 1;
     const src = image.getAttribute("src");
-    if (src && src.trim() !== "") sourced += 1;
+    const hasSrc = Boolean(src && src.trim() !== "");
+    if (hasSrc) sourced += 1;
+    if (hasSrc && !mediaHostIsPresented(image)) hiddenHostSourcedImages += 1;
+    if (hasSrc && typeof window !== "undefined") {
+      const rect = image.getBoundingClientRect();
+      if (
+        distanceOutsideViewportPx({
+          top: rect.top,
+          bottom: rect.bottom,
+          viewportHeight,
+        }) >
+        viewportHeight * 1.5
+      ) {
+        distantSourcedImages += 1;
+      }
+    }
     if (image.naturalWidth > 0 && image.naturalHeight > 0) {
       loaded += 1;
       decodedPixels += image.naturalWidth * image.naturalHeight;
@@ -538,6 +635,8 @@ export function sampleMountedMedia(root: Element | null): {
     decodedPixels,
     geometryApprox: root.querySelectorAll('[data-home-minimal-geometry="approx"]')
       .length,
+    distantSourcedImages,
+    hiddenHostSourcedImages,
   };
 }
 
@@ -793,6 +892,12 @@ export function noteFeedStability(detail: {
   decodedBytesEstimate?: number;
   appliedMode?: string;
   geometryApprox?: number;
+  detachedPreloadPolicy?: string;
+  listCardDetachedPreloadStarts?: number;
+  mediaPlaceholderAnimationPolicy?: string;
+  homeScrollOwnerPolicy?: string;
+  distantSourcedImages?: number;
+  hiddenHostSourcedImages?: number;
 }): void {
   lastFeedSummary = `${detail.feed}:${detail.mounted ?? 0}`;
   if (typeof detail.mounted === "number") lastMountedPopulation = detail.mounted;
@@ -855,6 +960,12 @@ export function noteFeedPopulationSnapshot(
     decodedPixels: media.decodedPixels,
     decodedBytesEstimate: media.decodedPixels * 4,
     appliedMode: getAppliedIsolationMode(),
+    detachedPreloadPolicy: appliedDetachedPreloadPolicy(),
+    listCardDetachedPreloadStarts: readListCardDetachedPreloadStarts(),
+    mediaPlaceholderAnimationPolicy: appliedMediaPlaceholderAnimationPolicy(),
+    homeScrollOwnerPolicy: appliedHomeScrollOwnerPolicy(),
+    distantSourcedImages: media.distantSourcedImages,
+    hiddenHostSourcedImages: media.hiddenHostSourcedImages,
     geometryApprox: media.geometryApprox,
     mountedPosts: admission.mountedPosts,
     postMediaPagers: admission.postMediaPagers,
@@ -991,6 +1102,65 @@ export function noteScrollSample(
   }, SCROLL_IDLE_MS);
 }
 
+export function noteProfileSubtabChange(detail: {
+  previousSubtab: string;
+  nextSubtab: string;
+  activeProfileHost: string;
+}): void {
+  if (!enabled()) return;
+  const boot = readDocumentBootMarker();
+  noteStability(
+    "profile_subtab_change",
+    {
+      previousSubtab: detail.previousSubtab,
+      nextSubtab: detail.nextSubtab,
+      activeProfileHost: detail.activeProfileHost,
+      appliedMode: getAppliedIsolationMode(),
+      appliedControl: getAppliedIsolationMode(),
+      documentGeneration: boot?.boot ?? 0,
+      occurredAt: Date.now(),
+    },
+    true,
+  );
+}
+
+export function noteProfileMediaSettled(detail: {
+  subtab: string;
+  presentedPosts: number;
+  otherSubtabMounted: boolean;
+  homeRetained: boolean;
+}): void {
+  if (!enabled()) return;
+  const root =
+    typeof document !== "undefined"
+      ? document.querySelector('[data-tab="profile"]')
+      : null;
+  const media = sampleMountedMedia(root);
+  const admission = sampleHomeSubsystemAdmission(root);
+  const boot = readDocumentBootMarker();
+  noteStability(
+    "profile_media_settled",
+    {
+      subtab: detail.subtab,
+      presentedPosts: detail.presentedPosts,
+      sourcedPostImages: media.listSourcedImages,
+      maxNaturalWidth: media.maxNaturalWidth,
+      maxNaturalHeight: media.maxNaturalHeight,
+      pagerCount: admission.postMediaPagers,
+      videoCount: media.videos,
+      playerCount: media.players,
+      otherSubtabMounted: detail.otherSubtabMounted,
+      homeRetained: detail.homeRetained,
+      hiddenHostSourcedImages: media.hiddenHostSourcedImages,
+      distantSourcedImages: media.distantSourcedImages,
+      appliedMode: getAppliedIsolationMode(),
+      documentGeneration: boot?.boot ?? 0,
+      occurredAt: Date.now(),
+    },
+    true,
+  );
+}
+
 export function noteHomeReturnResources(root: Element | null, mounted: number): void {
   noteFeedPopulationSnapshot(root, {
     feed: "home",
@@ -1021,10 +1191,25 @@ export function startIosStabilityDiagnostics(): void {
   noteStability("react_app_mount", {}, true);
   void restoreIsolationMode();
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") {
-      noteStability("app_foreground", { tab: getTabSlide()?.from ?? "" });
-    }
+    noteStability("document_visibility", {
+      state: document.visibilityState,
+      tab: getTabSlide()?.from ?? "",
+    });
   });
+  void import("@capacitor/app")
+    .then(({ App }) => {
+      void App.addListener("appStateChange", ({ isActive }) => {
+        if (isActive) {
+          noteStability("app_foreground", {
+            source: "native",
+            tab: getTabSlide()?.from ?? "",
+          });
+        }
+      });
+    })
+    .catch(() => {
+      // Web diagnostics keep document_visibility only.
+    });
   window.addEventListener("error", (event) => {
     noteStability(
       "js_error",
@@ -1131,6 +1316,14 @@ export function formatStabilityReport(input: {
     `keyDetailsSimplified: ${isKeyDetailsSimplifiedIsolationMode(input.snapshot.appliedMode || "normal")}`,
     `stagedAppend: ${isStagedAppendIsolationMode(input.snapshot.appliedMode || "normal")}`,
     `boundedMediaResidency: ${isBoundedMediaResidencyIsolationMode(input.snapshot.appliedMode || "normal")}`,
+    `fullMediaResidency: ${isFullMediaResidencyIsolationMode(input.snapshot.appliedMode || "normal")}`,
+    `staticMediaLoadStates: ${isStaticMediaLoadStatesIsolationMode(input.snapshot.appliedMode || "normal")}`,
+    `documentScrollHome: ${isDocumentScrollHomeIsolationMode(input.snapshot.appliedMode || "normal")}`,
+    `build78Reference: ${isBuild78ReferenceIsolationMode(input.snapshot.appliedMode || "normal")}`,
+    `detachedPreloadPolicy: ${appliedDetachedPreloadPolicy(input.snapshot.appliedMode || "normal")}`,
+    `mediaPlaceholderAnimationPolicy: ${appliedMediaPlaceholderAnimationPolicy(input.snapshot.appliedMode || "normal")}`,
+    `homeScrollOwnerPolicy: ${appliedHomeScrollOwnerPolicy(input.snapshot.appliedMode || "normal")}`,
+    `listCardDetachedPreloadStarts: ${readListCardDetachedPreloadStarts()}`,
     `originalSwiperFeed: ${(input.snapshot.appliedMode || "normal") === "original-swiper-feed"}`,
     `listMediaImplementation: ${appliedListMediaImplementation()}`,
     `manualPostMediaCarousels: true`,
@@ -1151,6 +1344,9 @@ export function formatStabilityReport(input: {
     `historicalTerminationCount: ${input.snapshot.terminationCount}`,
     `droppedEvents: ${input.snapshot.droppedEvents ?? 0}`,
     `lastForeground: ${lastEventSummary(input.snapshot.events, "app_foreground")}`,
+    `lastDocumentVisibility: ${lastEventSummary(input.snapshot.events, "document_visibility")}`,
+    `lastProfileSubtab: ${lastEventSummary(input.snapshot.events, "profile_subtab_change")}`,
+    `lastProfileMedia: ${lastEventSummary(input.snapshot.events, "profile_media_settled")}`,
     `initialMedia: ${lastEventSummary(input.snapshot.events, "feed_state", "initial_commit")}`,
     `decodedMedia: ${lastEventSummary(input.snapshot.events, "feed_state", "decoded_ready")}`,
     `homeReturnMedia: ${lastEventSummary(input.snapshot.events, "feed_state", "home_return")}`,

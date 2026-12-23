@@ -200,6 +200,26 @@ describe("iOS stability diagnostics", () => {
     expect((await new EchoStabilityDiagnosticsWeb().getSnapshot()).appliedMode).toBe(
       "corrected-feed-media-bounded-residency",
     );
+    await restarted.setIsolationMode({ mode: "build-78-reference" });
+    await restarted.confirmIsolationMode({ mode: "build-78-reference" });
+    expect((await new EchoStabilityDiagnosticsWeb().getSnapshot()).appliedMode).toBe(
+      "build-78-reference",
+    );
+    await restarted.setIsolationMode({ mode: "static-media-load-states" });
+    await restarted.confirmIsolationMode({ mode: "static-media-load-states" });
+    expect((await new EchoStabilityDiagnosticsWeb().getSnapshot()).appliedMode).toBe(
+      "static-media-load-states",
+    );
+    await restarted.setIsolationMode({ mode: "full-media-residency" });
+    await restarted.confirmIsolationMode({ mode: "full-media-residency" });
+    expect((await new EchoStabilityDiagnosticsWeb().getSnapshot()).appliedMode).toBe(
+      "full-media-residency",
+    );
+    await restarted.setIsolationMode({ mode: "document-scroll-home" });
+    await restarted.confirmIsolationMode({ mode: "document-scroll-home" });
+    expect((await new EchoStabilityDiagnosticsWeb().getSnapshot()).appliedMode).toBe(
+      "document-scroll-home",
+    );
     await restarted.setIsolationMode({ mode: "original-swiper-feed" });
     await restarted.confirmIsolationMode({ mode: "original-swiper-feed" });
     expect((await new EchoStabilityDiagnosticsWeb().getSnapshot()).appliedMode).toBe(
@@ -368,7 +388,7 @@ describe("iOS stability diagnostics", () => {
     expect(read("src/index.css")).toContain("touch-action: pan-y");
     expect(read("src/pages/CreateFinalizePage.tsx")).toContain('data-vertical-scroll="true"');
     expect(read("src/pages/internal/IosStabilityDiagnosticsPage.tsx")).toContain(
-      "Reset to Normal",
+      "Corrected Baseline",
     );
     expect(
       read("ios/App/App/plugins/EchoStabilityDiagnostics/EchoStabilityStore.swift"),
@@ -382,7 +402,7 @@ describe("iOS stability diagnostics", () => {
     expect(
       read("ios/App/App/plugins/EchoStabilityDiagnostics/EchoStabilityStore.swift"),
     ).toContain(
-      'case "minimal", "minimal-rails-off", "minimal-post-observers-off", "minimal-top-bar-off", "minimal-all-off", "host-inert", "home-route-inert", "progressive-inert", "all-off-inner-scroll", "inert-cards", "flat-posts", "no-swiper", "no-key-details-scroller", "corrected-feed-media", "corrected-feed-media-key-details-simplified", "corrected-feed-media-staged-append", "corrected-feed-media-bounded-residency", "original-swiper-feed", "bare", "shell", "chrome"',
+      'case "minimal", "minimal-rails-off", "minimal-post-observers-off", "minimal-top-bar-off", "minimal-all-off", "host-inert", "home-route-inert", "progressive-inert", "all-off-inner-scroll", "inert-cards", "flat-posts", "no-swiper", "no-key-details-scroller", "corrected-feed-media", "corrected-feed-media-key-details-simplified", "corrected-feed-media-staged-append", "corrected-feed-media-bounded-residency", "original-swiper-feed", "build-78-reference", "static-media-load-states", "full-media-residency", "document-scroll-home", "bare", "shell", "chrome"',
     );
     expect(
       read("ios/App/App/plugins/EchoStabilityDiagnostics/EchoStabilityStore.swift"),

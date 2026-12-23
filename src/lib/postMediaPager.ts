@@ -56,7 +56,11 @@ export function postMediaPagerShouldAdmitSlide(params: {
   prepare: boolean;
   active: boolean;
   alreadyAdmitted: boolean;
+  releaseDistant?: boolean;
 }): boolean {
+  if (params.releaseDistant) {
+    return params.prepare || params.active;
+  }
   return params.prepare || params.active || params.alreadyAdmitted;
 }
 

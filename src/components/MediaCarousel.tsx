@@ -29,7 +29,8 @@ import { shouldUseCorrectedListMedia } from "../lib/correctedListMedia";
 import { postMediaPagerShouldAdmitSlide } from "../lib/postMediaPager";
 import {
   getAppliedIsolationMode,
-  isBoundedMediaResidencyIsolationMode,
+  isFullMediaResidencyIsolationMode,
+  isListMediaResidencyIsolationMode,
 } from "../lib/iosStabilityDiagnostics";
 
 type Props = {
@@ -107,7 +108,10 @@ export default function MediaCarousel({
   const homeMinimal = useHomeMinimalPresentation();
   const boundedResidency =
     listSurface &&
-    isBoundedMediaResidencyIsolationMode(getAppliedIsolationMode());
+    isListMediaResidencyIsolationMode(getAppliedIsolationMode());
+  const releaseDistantPagerSlides =
+    listSurface &&
+    isFullMediaResidencyIsolationMode(getAppliedIsolationMode());
   const swiperRef = useRef<SwiperType | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [index, setIndex] = useState(0);
@@ -423,6 +427,7 @@ export default function MediaCarousel({
                   prepare: options.prepare,
                   active: options.active,
                   alreadyAdmitted,
+                  releaseDistant: releaseDistantPagerSlides,
                 });
                 if (admit) admittedSlideKeysRef.current.add(slide.originalIndex);
                 if (!admit) {

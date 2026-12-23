@@ -25,6 +25,7 @@ import {
   rememberProgressiveImageUrlReady,
 } from "../../lib/progressiveImageReadinessCache";
 import {
+  getAppliedIsolationMode,
   isolationModeReady,
   onIsolationModeReady,
 } from "../../lib/iosStabilityDiagnostics";
@@ -32,10 +33,19 @@ import { useHomeMinimalPresentation } from "../../lib/homeMinimalPresentation";
 import {
   boundedMediaReleaseDistancePx,
   distanceOutsideViewportPx,
+  mediaHostIsPresented,
+  mediaReleaseViewports,
+  mediaResidencyPolicy,
+  mediaVerticalScrollRoot,
   retainedHostAllowsMediaRelease,
   shouldAdmitBoundedMedia,
   shouldReleaseBoundedMedia,
+  shouldReleaseFullMedia,
 } from "../../lib/boundedMediaResidency";
+import {
+  mediaPlaceholderPulseClass,
+  mediaReadinessOpacityClass,
+} from "../../lib/staticMediaLoadStates";
 
 export type ProgressiveImageLayout = "fill" | "natural";
 
@@ -212,8 +222,11 @@ function ProgressiveRemoteImage({
   onError,
 }: ProgressiveImageProps) {
   const natural = layout === "natural";
+  const [observedNaturalRatio, setObservedNaturalRatio] = useState<number | null>(
+    () => (layout === "natural" ? getPublishedImageAspectRatio(src) : null),
+  );
   const knownNaturalRatio = natural
-    ? getPublishedImageAspectRatio(src)
+    ? (observedNaturalRatio ?? getPublishedImageAspectRatio(src))
     : null;
   const fitClass = fit === "contain" ? "object-contain" : "object-cover";
 
@@ -232,6 +245,9 @@ function ProgressiveRemoteImage({
   const [highQualityLoaded, setHighQualityLoaded] = useState(highReadyInitial);
   const homeMinimal = useHomeMinimalPresentation();
   const suppressHomeMedia = homeMinimal.suppress;
+  const appliedMode = getAppliedIsolationMode();
+  const residencyPolicy = mediaResidencyPolicy(appliedMode);
+  const pulseClass = mediaPlaceholderPulseClass(appliedMode);
   const [modeReady, setModeReady] = useState(isolationModeReady);
   const [shouldLoad, setShouldLoad] = useState(
     () =>
@@ -250,6 +266,9 @@ function ProgressiveRemoteImage({
   const readContainerDistancePx = () => {
     const el = containerRef.current;
     if (!el || typeof window === "undefined") return Number.POSITIVE_INFINITY;
+    if (residencyPolicy === "full" && !mediaHostIsPresented(el)) {
+      return Number.POSITIVE_INFINITY;
+    }
     const rect = el.getBoundingClientRect();
     return distanceOutsideViewportPx({
       top: rect.top,
@@ -265,6 +284,16 @@ function ProgressiveRemoteImage({
     setLowQualityLoaded(lowReady);
   };
 
+  const rememberObservedNaturalRatio = (img: HTMLImageElement) => {
+    reportNaturalSize(img, src, onNaturalSize);
+    if (!natural) return;
+    const width = img.naturalWidth;
+    const height = img.naturalHeight;
+    if (width > 0 && height > 0) {
+      setObservedNaturalRatio(width / height);
+    }
+  };
+
   const admitSources = () => {
     restoreReadyFlags();
     setShouldLoad(true);
@@ -278,6 +307,9 @@ function ProgressiveRemoteImage({
 
   // URL / variant change: adopt readiness for the new resolved URLs (never keep stale paint).
   useEffect(() => {
+    setObservedNaturalRatio(
+      natural ? getPublishedImageAspectRatio(src) : null,
+    );
     const highReady = isProgressiveImageUrlReady(optimizedUrl);
     const lowReady = highReady || isProgressiveImageUrlReady(lowQualityUrl);
     setHighQualityLoaded(highReady);
@@ -307,6 +339,8 @@ function ProgressiveRemoteImage({
       setShouldLoad(true);
     }
   }, [
+    src,
+    natural,
     optimizedUrl,
     lowQualityUrl,
     priority,
@@ -352,12 +386,18 @@ function ProgressiveRemoteImage({
           }
           return;
         }
-        const distancePx = distanceOutsideViewportPx({
-          top: entry.boundingClientRect.top,
-          bottom: entry.boundingClientRect.bottom,
-          viewportHeight:
-            typeof window !== "undefined" ? window.innerHeight : viewportHeight,
-        });
+        const distancePx =
+          residencyPolicy === "full" &&
+          !mediaHostIsPresented(containerRef.current)
+            ? Number.POSITIVE_INFINITY
+            : distanceOutsideViewportPx({
+                top: entry.boundingClientRect.top,
+                bottom: entry.boundingClientRect.bottom,
+                viewportHeight:
+                  typeof window !== "undefined"
+                    ? window.innerHeight
+                    : viewportHeight,
+              });
         if (
           shouldAdmitBoundedMedia({
             distancePx,
@@ -369,32 +409,66 @@ function ProgressiveRemoteImage({
           admitSources();
           return;
         }
-        if (
-          shouldReleaseBoundedMedia({
-            distancePx,
-            viewportHeight:
-              typeof window !== "undefined" ? window.innerHeight : viewportHeight,
-            online:
-              typeof navigator === "undefined" ? true : navigator.onLine !== false,
-            hostVisible: retainedHostAllowsMediaRelease(containerRef.current),
-            currentlyAdmitted: shouldLoad,
-          })
-        ) {
+        const online =
+          typeof navigator === "undefined" ? true : navigator.onLine !== false;
+        const release =
+          residencyPolicy === "full"
+            ? shouldReleaseFullMedia({
+                distancePx,
+                viewportHeight:
+                  typeof window !== "undefined"
+                    ? window.innerHeight
+                    : viewportHeight,
+                online,
+                hostPresented: mediaHostIsPresented(containerRef.current),
+                currentlyAdmitted: shouldLoad,
+              })
+            : shouldReleaseBoundedMedia({
+                distancePx,
+                viewportHeight:
+                  typeof window !== "undefined"
+                    ? window.innerHeight
+                    : viewportHeight,
+                online,
+                hostVisible: retainedHostAllowsMediaRelease(containerRef.current),
+                currentlyAdmitted: shouldLoad,
+              });
+        if (release) {
           releaseSources();
         }
       },
       {
-        root: null,
+        root: boundedResidency
+          ? mediaVerticalScrollRoot(containerRef.current)
+          : null,
         rootMargin: boundedResidency
-          ? `${boundedMediaReleaseDistancePx(viewportHeight)}px 0px`
+          ? `${boundedMediaReleaseDistancePx(
+              viewportHeight,
+              mediaReleaseViewports(residencyPolicy),
+            )}px 0px`
           : rootMargin,
-        threshold: 0.01,
+        threshold: boundedResidency ? [0, 0.01, 0.25, 0.5, 1] : 0.01,
       },
     );
 
     observer.observe(containerRef.current);
     return () => observer.disconnect();
-  }, [rootMargin, shouldLoad, modeReady, suppressHomeMedia, boundedResidency]);
+  }, [
+    rootMargin,
+    shouldLoad,
+    modeReady,
+    suppressHomeMedia,
+    boundedResidency,
+    residencyPolicy,
+  ]);
+
+  useEffect(() => {
+    if (!boundedResidency || residencyPolicy !== "full" || !shouldLoad) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    if (!mediaHostIsPresented(containerRef.current)) {
+      releaseSources();
+    }
+  });
 
   useEffect(() => {
     if (sameSourceProgression) return;
@@ -504,8 +578,8 @@ function ProgressiveRemoteImage({
         <div
           className={
             natural
-              ? "w-full animate-pulse bg-[var(--surface-2)]"
-              : "absolute inset-0 animate-pulse bg-[var(--surface-2)]"
+              ? `w-full bg-[var(--surface-2)] ${pulseClass}`.trim()
+              : `absolute inset-0 bg-[var(--surface-2)] ${pulseClass}`.trim()
           }
           style={
             natural && knownNaturalRatio != null
@@ -574,7 +648,7 @@ function ProgressiveRemoteImage({
       >
         {sameSourceProgression && !highQualityLoaded ? (
           <div
-            className="w-full animate-pulse bg-[var(--surface-2)]"
+            className={`w-full bg-[var(--surface-2)] ${pulseClass}`.trim()}
             style={
               knownNaturalRatio != null
                 ? { aspectRatio: `${knownNaturalRatio}` }
@@ -588,7 +662,7 @@ function ProgressiveRemoteImage({
         ) : null}
         {!flowSrc && !sameSourceProgression ? (
           <div
-            className="w-full animate-pulse bg-[var(--surface-2)]"
+            className={`w-full bg-[var(--surface-2)] ${pulseClass}`.trim()}
             style={
               knownNaturalRatio != null
                 ? { aspectRatio: `${knownNaturalRatio}` }
@@ -616,7 +690,7 @@ function ProgressiveRemoteImage({
               } else if (flowSrc === lowQualityUrl) {
                 rememberProgressiveImageUrlReady(lowQualityUrl);
               }
-              reportNaturalSize(e.currentTarget, src, onNaturalSize);
+              rememberObservedNaturalRatio(e.currentTarget);
               if (sameSourceProgression) {
                 setLowQualityLoaded(true);
                 setHighQualityLoaded(true);
@@ -664,12 +738,13 @@ function ProgressiveRemoteImage({
               ref={imgRef}
               src={optimizedUrl}
               alt={alt}
-              className={`absolute inset-0 h-full w-full ${fitClass} transition-opacity duration-300 ${
-                highQualityLoaded ? "opacity-100" : "opacity-0"
-              }`}
+              className={`absolute inset-0 h-full w-full ${fitClass} ${mediaReadinessOpacityClass(
+                highQualityLoaded,
+                appliedMode,
+              )}`}
               onLoad={(e) => {
                 rememberProgressiveImageUrlReady(optimizedUrl);
-                reportNaturalSize(e.currentTarget, src, onNaturalSize);
+                rememberObservedNaturalRatio(e.currentTarget);
                 setLowQualityLoaded(true);
                 setHighQualityLoaded(true);
                 onLoadRef.current?.();
@@ -678,7 +753,9 @@ function ProgressiveRemoteImage({
             />
           ) : null}
           {!highQualityLoaded ? (
-            <div className="absolute inset-0 animate-pulse bg-[var(--surface-2)]" />
+            <div
+              className={`absolute inset-0 bg-[var(--surface-2)] ${pulseClass}`.trim()}
+            />
           ) : null}
         </>
       ) : (
@@ -688,7 +765,9 @@ function ProgressiveRemoteImage({
               ref={imgRef}
               src={lowQualityUrl}
               alt={alt}
-              className={`absolute inset-0 h-full w-full ${fitClass} opacity-100 transition-opacity duration-300 blur-sm`}
+              className={`absolute inset-0 h-full w-full ${fitClass} opacity-100 blur-sm ${
+                pulseClass ? "transition-opacity duration-300" : ""
+              }`.trim()}
               style={{
                 filter: "blur(10px)",
                 transform: "scale(1.1)",
@@ -703,10 +782,12 @@ function ProgressiveRemoteImage({
             <img
               src={optimizedUrl}
               alt={alt}
-              className={`absolute inset-0 h-full w-full ${fitClass} transition-opacity duration-300 opacity-100`}
+              className={`absolute inset-0 h-full w-full ${fitClass} opacity-100 ${
+                pulseClass ? "transition-opacity duration-300" : ""
+              }`.trim()}
               onLoad={(e) => {
                 rememberProgressiveImageUrlReady(optimizedUrl);
-                reportNaturalSize(e.currentTarget, src, onNaturalSize);
+                rememberObservedNaturalRatio(e.currentTarget);
                 onLoadRef.current?.();
               }}
               onError={handleDisplayedHighError}
@@ -714,7 +795,9 @@ function ProgressiveRemoteImage({
           )}
 
           {!lowQualityLoaded && (
-            <div className="absolute inset-0 animate-pulse bg-[var(--surface-2)]" />
+            <div
+              className={`absolute inset-0 bg-[var(--surface-2)] ${pulseClass}`.trim()}
+            />
           )}
         </>
       )}

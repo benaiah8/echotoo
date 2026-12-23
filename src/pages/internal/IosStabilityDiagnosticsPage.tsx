@@ -19,6 +19,14 @@ const CHECKPOINT =
     : "unknown";
 
 const ACTIVE_CONTROLS: Array<[IsolationMode, string]> = [
+  ["build-78-reference", "Build 78 Reference"],
+  ["normal", "Corrected Baseline"],
+  ["static-media-load-states", "Static Media Load States"],
+  ["full-media-residency", "Full Media Residency"],
+  ["document-scroll-home", "Document Scroll Home"],
+];
+
+const PREVIOUS_CONTROLS: Array<[IsolationMode, string]> = [
   ["corrected-feed-media", "Corrected Feed Media"],
   [
     "corrected-feed-media-key-details-simplified",
@@ -30,10 +38,6 @@ const ACTIVE_CONTROLS: Array<[IsolationMode, string]> = [
     "Corrected Feed Media — Bounded Media Residency",
   ],
   ["original-swiper-feed", "Original Swiper Feed"],
-  ["normal", "Reset to Normal"],
-];
-
-const PREVIOUS_CONTROLS: Array<[IsolationMode, string]> = [
   ["progressive-inert", "ProgressiveFeed — Inert Items"],
   ["inert-cards", "Inert Cards"],
   ["flat-posts", "Flat Posts"],

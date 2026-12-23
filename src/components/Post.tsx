@@ -30,6 +30,12 @@ import toast from "react-hot-toast";
 import { imgUrlPublic } from "../lib/img";
 import { prefetchProfile } from "../lib/prefetch";
 import { preloadImages } from "../lib/imageOptimization";
+import {
+  listCardDetachedPreloadEnabled,
+  noteListCardDetachedPreloadStart,
+} from "../lib/listCardDetachedPreload";
+import { getAppliedIsolationMode } from "../lib/iosStabilityDiagnostics";
+import { mediaPlaceholderPulseClass } from "../lib/staticMediaLoadStates";
 import { useHomeMinimalPresentation } from "../lib/homeMinimalPresentation";
 import { buildCarouselImages } from "../lib/carouselImages";
 import { extractV4KeyInfoValues } from "../lib/createFlowV4KeyInfo";
@@ -83,6 +89,13 @@ import {
   readBrowserLocationSnapshot,
   type PostDetailNavigateState,
 } from "../lib/postDetailNavigationState";
+
+function preloadListCardImages(urls: string[], suppress: boolean): void {
+  if (suppress) return;
+  if (!listCardDetachedPreloadEnabled(getAppliedIsolationMode())) return;
+  noteListCardDetachedPreloadStart(urls.length);
+  void preloadImages(urls).catch(() => {});
+}
 
 /** In-memory set of postIds we've attempted fallback for (avoids loops + repeat requests) */
 const fallbackAttemptedPostIds = new Set<string>();
@@ -826,7 +839,7 @@ function Post({
         setImagesLoading(true);
         setImagesWithReason(result.images, "STEP1 post.activities");
         setShowImageSkeleton(false);
-        if (!homeMinimal.suppress) preloadImages(result.images).catch(() => {});
+        preloadListCardImages(result.images, homeMinimal.suppress);
       } else {
         setImagesWithReason([], "NO_IMAGES");
         setShowImageSkeleton(false);
@@ -853,7 +866,7 @@ function Post({
       const curLen = imagesRef.current?.length ?? 0;
       if (result.images.length <= curLen) return;
       setImagesWithReason(result.images, "CACHE activities batch (late)");
-      if (!homeMinimal.suppress) preloadImages(result.images).catch(() => {});
+                    preloadListCardImages(result.images, homeMinimal.suppress);
     });
   }, [postId, homeMinimal.suppress]);
 
@@ -910,7 +923,7 @@ function Post({
                       "CACHE activities batch",
                     );
                     setShowImageSkeleton(false);
-                    if (!homeMinimal.suppress) preloadImages(result.images).catch(() => {});
+                    preloadListCardImages(result.images, homeMinimal.suppress);
                   } else {
                     setImagesWithReason([], "NO_IMAGES");
                     setShowImageSkeleton(false);
@@ -941,7 +954,7 @@ function Post({
                           "CACHE activities batch",
                         );
                         setShowImageSkeleton(false);
-                        if (!homeMinimal.suppress) preloadImages(result.images).catch(() => {});
+                        preloadListCardImages(result.images, homeMinimal.suppress);
                       } else {
                         setImagesWithReason([], "NO_IMAGES");
                         setShowImageSkeleton(false);
@@ -964,7 +977,7 @@ function Post({
                     400,
                   );
                   setImagesWithReason(result.images, "FEED first_image_url");
-                  if (!homeMinimal.suppress) preloadImages(result.images).catch(() => {});
+                  preloadListCardImages(result.images, homeMinimal.suppress);
                 } else {
                   setImagesWithReason([], "NO_IMAGES");
                 }
@@ -1023,7 +1036,7 @@ function Post({
                 if (!showImageSkeleton) setImagesLoading(true);
                 setImagesWithReason(result.images, "FALLBACK activities query");
                 setShowImageSkeleton(false);
-                if (!homeMinimal.suppress) preloadImages(result.images).catch(() => {});
+                preloadListCardImages(result.images, homeMinimal.suppress);
               } else {
                 setImagesWithReason([], "NO_IMAGES");
                 setShowImageSkeleton(false);
@@ -1098,7 +1111,9 @@ function Post({
       {/* Legacy image-only shell: no published manifest yet; waits for has_images / activity URLs before MediaCarousel. Not used for published video/mixed. */}
       {!hasPublishedManifest && (imagesLoading || showImageSkeleton) && (
         <div className="mt-3.5 overflow-hidden rounded-2xl border border-[var(--border)]">
-          <div className="aspect-square w-full animate-pulse bg-[var(--text)]/5" />
+          <div
+            className={`aspect-square w-full bg-[var(--text)]/5 ${mediaPlaceholderPulseClass(getAppliedIsolationMode())}`.trim()}
+          />
         </div>
       )}
       {hasPublishedManifest && publishedMediaItems ? (

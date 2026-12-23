@@ -231,11 +231,26 @@ function HomePage() {
   const homeScrollRootRef = useRef<HTMLElement | null>(null);
   const [homeScrollRootToken, setHomeScrollRootToken] = useState(0);
   useLayoutEffect(() => {
-    const pane = homeVerticalScrollElement() ?? retainedPaneElement("home");
-    if (homeScrollRootRef.current === pane) return;
-    homeScrollRootRef.current = pane;
-    setHomeScrollRootToken((token) => token + 1);
-  }, [homeDiagnosticIsolation.innerScroll, homeDiagnosticIsolation.ready]);
+    const syncHomeScrollRoot = () => {
+      const pane = homeVerticalScrollElement();
+      if (homeScrollRootRef.current === pane) return false;
+      homeScrollRootRef.current = pane;
+      return true;
+    };
+    if (syncHomeScrollRoot()) {
+      setHomeScrollRootToken((token) => token + 1);
+    }
+    const raf = requestAnimationFrame(() => {
+      if (syncHomeScrollRoot()) {
+        setHomeScrollRootToken((token) => token + 1);
+      }
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [
+    homeDiagnosticIsolation.innerScroll,
+    homeDiagnosticIsolation.ready,
+    homeDiagnosticIsolation.mode,
+  ]);
 
   // At top: main bar is full-width flush; scrolled: pill shape. Hysteresis prevents flicker at boundary.
   // Suspend while Home tab is display:none keep-alive so scroll work does not compete with other tabs.
@@ -257,7 +272,7 @@ function HomePage() {
     };
     // Remeasure immediately on reactivation (post scroll restore / leave).
     check();
-    const pane = retainedPaneElement("home");
+    const pane = homeVerticalScrollElement();
     const target: HTMLElement | Window = pane ?? window;
     target.addEventListener("scroll", check, { passive: true });
     return () => target.removeEventListener("scroll", check);
@@ -491,7 +506,7 @@ function HomePage() {
   const scrollDir = useScrollDirection({
     ...HOME_SCROLL_CHROME_OPTS,
     enabled: isHomeTabActive && !homeDiagnosticIsolation.topBarOff,
-    scrollElement: () => retainedPaneElement("home"),
+    scrollElement: () => homeVerticalScrollElement(),
   });
   const isHidden = scrollDir === "down";
 
@@ -1562,9 +1577,8 @@ function HomePage() {
       // Invalidate in-flight restore rAFs from a prior shell reveal (supersede).
       browseScrollRestoreGenRef.current += 1;
       const homePane = retainedPaneElement("home");
-      const homeOwner = homeVerticalScrollElement();
-      if (homePane && homePane.style.display !== "none" && homeOwner) {
-        latestScrollRef.current = homeOwner.scrollTop;
+      if (homePane && homePane.style.display !== "none") {
+        latestScrollRef.current = retainedPaneScrollTop("home");
       }
       if (!homePostSearchActiveRef.current) {
         const y = resolveHomeBrowseScrollYForLeave({
@@ -1820,10 +1834,10 @@ function HomePage() {
       latestScrollRef.current = retainedPaneScrollTop("home");
       noteHomeScrollSample(latestScrollRef.current);
     };
-    const pane = homeVerticalScrollElement() ?? retainedPaneElement("home");
+    const pane = homeVerticalScrollElement();
     const target: HTMLElement | Window = pane ?? window;
     target.addEventListener("scroll", onScroll, { passive: true });
-    if (__ECHOTOO_IOS_STABILITY_DIAGNOSTICS__ && pane) {
+    if (__ECHOTOO_IOS_STABILITY_DIAGNOSTICS__) {
       const mode = getAppliedIsolationMode();
       captureStructuralGeometry({
         root: retainedPaneElement("home"),
@@ -1833,7 +1847,9 @@ function HomePage() {
           ? "inner-scroll"
           : homeDiagnosticIsolation.topBarOff
             ? "top-bar-off"
-            : "fixed-in-pane",
+            : pane
+              ? "fixed-in-pane"
+              : "document",
         retainedPanes: 5,
         placeholders: 0,
         feedScheduling: !homeDiagnosticIsolation.routeInert,

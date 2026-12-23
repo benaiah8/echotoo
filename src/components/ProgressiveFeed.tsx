@@ -82,6 +82,18 @@ import {
   isPaneNearScrollEnd,
   isSentinelNearScrollViewport,
 } from "../lib/progressiveFeedNearEnd";
+
+/** Use a pane root only when that element actually owns vertical scrolling. */
+function progressiveFeedScrollRoot(
+  ref: React.RefObject<HTMLElement | null> | undefined,
+): HTMLElement | null {
+  const el = ref?.current ?? null;
+  if (!(el instanceof HTMLElement)) return null;
+  if (el.getAttribute("data-home-scroll-owner") === "document") return null;
+  const overflowY = window.getComputedStyle(el).overflowY;
+  if (overflowY !== "auto" && overflowY !== "scroll") return null;
+  return el;
+}
 import { onPostChanged, onPostDeleted } from "../lib/postEvents";
 import { onBlockStatusChanged } from "../lib/blockStatusCache";
 import { applyPostPatch, preserveViewerLocalFeedFields } from "../lib/applyPostPatch";
@@ -410,14 +422,21 @@ function ContinuationFooterWindow({
         second.offsetHeight - continuationSkeletonTailPx(second.offsetHeight);
       const windowHeight = first.offsetHeight + visibleSecond;
       if (windowHeight > 0) el.style.height = `${windowHeight}px`;
-      const scroller = el.closest("[data-tab]");
-      if (!(scroller instanceof HTMLElement)) return;
+      const pane = el.closest("[data-tab]");
+      const paneOwnsScroll =
+        pane instanceof HTMLElement &&
+        (getComputedStyle(pane).overflowY === "auto" ||
+          getComputedStyle(pane).overflowY === "scroll");
       const margin = parseFloat(el.style.marginBottom || "0") || 0;
-      const footerBottom =
-        el.getBoundingClientRect().bottom -
-        scroller.getBoundingClientRect().top +
-        scroller.scrollTop;
-      const gapNow = scroller.scrollHeight - footerBottom;
+      const footerBottom = paneOwnsScroll
+        ? el.getBoundingClientRect().bottom -
+          pane.getBoundingClientRect().top +
+          pane.scrollTop
+        : el.getBoundingClientRect().bottom + window.scrollY;
+      const gapNow =
+        (paneOwnsScroll
+          ? pane.scrollHeight
+          : document.documentElement.scrollHeight) - footerBottom;
       const desired = Math.round(margin - gapNow);
       el.style.marginBottom = desired < -1 ? `${desired}px` : "";
     };
@@ -971,7 +990,7 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
     const sentinel = sentinelRef.current;
     if (!sentinel) return false;
     const rect = sentinel.getBoundingClientRect();
-    const scroller = scrollRootRef?.current ?? null;
+    const scroller = progressiveFeedScrollRoot(scrollRootRef);
     if (scroller) {
       const rootRect = scroller.getBoundingClientRect();
       return isSentinelNearScrollViewport({
@@ -1948,7 +1967,7 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
         if (sentinel) {
           try {
             const rect = sentinel.getBoundingClientRect();
-            const scroller = scrollRootRef?.current ?? null;
+            const scroller = progressiveFeedScrollRoot(scrollRootRef);
             if (scroller) {
               const rootRect = scroller.getBoundingClientRect();
               bottomDistancePx = Math.round(
@@ -2033,7 +2052,7 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
     enableConnectionAware: true,
     enableScrollSpeedAware:
       Boolean(isVisible) && enableVirtualScrolling,
-    scrollElement: scrollRootRef?.current ?? null,
+    scrollElement: progressiveFeedScrollRoot(scrollRootRef),
   });
 
   // [PHASE 2.3] Determine actual pageSize (connection-aware + clamp)
@@ -2456,7 +2475,7 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
     const sentinel = sentinelRef.current;
     const sentinelRect = sentinel ? sentinel.getBoundingClientRect() : null;
     const sentinelTop = sentinelRect ? sentinelRect.top : null;
-    const scroller = scrollRootRef?.current ?? null;
+    const scroller = progressiveFeedScrollRoot(scrollRootRef);
     const viewportTop = scroller ? scroller.getBoundingClientRect().top : 0;
     const viewportBottom = scroller
       ? scroller.getBoundingClientRect().bottom
@@ -4664,7 +4683,10 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
       },
       {
         // Viewport root when no scroller is provided. Home passes the retained pane.
-        root: scrollRootRef?.current ?? externalContainerRef?.current ?? null,
+        root:
+          progressiveFeedScrollRoot(scrollRootRef) ??
+          externalContainerRef?.current ??
+          null,
         rootMargin: observerRootMargin,
         threshold,
       }
@@ -4704,7 +4726,7 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
   // viewport. When Home passes its pane, prefetch from the pane's own remaining
   // distance. Feeds without a scroll root keep the observer only.
   useEffect(() => {
-    const scroller = scrollRootRef?.current;
+    const scroller = progressiveFeedScrollRoot(scrollRootRef);
     if (!enableLazyLoading || !scroller) return;
     let requestedOffset = -1;
     const consider = () => {

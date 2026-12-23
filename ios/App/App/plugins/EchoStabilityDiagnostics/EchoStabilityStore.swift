@@ -193,7 +193,7 @@ final class EchoStabilityStore {
 
     private func allowedMode(_ mode: String) -> String {
         switch mode {
-        case "minimal", "minimal-rails-off", "minimal-post-observers-off", "minimal-top-bar-off", "minimal-all-off", "host-inert", "home-route-inert", "progressive-inert", "all-off-inner-scroll", "inert-cards", "flat-posts", "no-swiper", "no-key-details-scroller", "corrected-feed-media", "corrected-feed-media-key-details-simplified", "corrected-feed-media-staged-append", "corrected-feed-media-bounded-residency", "original-swiper-feed", "bare", "shell", "chrome":
+        case "minimal", "minimal-rails-off", "minimal-post-observers-off", "minimal-top-bar-off", "minimal-all-off", "host-inert", "home-route-inert", "progressive-inert", "all-off-inner-scroll", "inert-cards", "flat-posts", "no-swiper", "no-key-details-scroller", "corrected-feed-media", "corrected-feed-media-key-details-simplified", "corrected-feed-media-staged-append", "corrected-feed-media-bounded-residency", "original-swiper-feed", "build-78-reference", "static-media-load-states", "full-media-residency", "document-scroll-home", "bare", "shell", "chrome":
             return mode
         default:
             return "normal"
@@ -290,7 +290,7 @@ final class EchoStabilityStore {
 
     private func sanitize(_ detail: [String: Any]) -> [String: Any] {
         var out: [String: Any] = [:]
-        for (key, value) in detail.prefix(24) {
+        for (key, value) in detail.prefix(48) {
             let safeKey = String(key.prefix(32))
             let lowered = safeKey.lowercased()
             if lowered.contains("token") || lowered.contains("password") || lowered.contains("secret")

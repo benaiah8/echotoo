@@ -21,9 +21,12 @@ describe("iOS Home scroll and Event rail card paint", () => {
 
   it("keeps tab panes as contained overflow scrollers", () => {
     const tabs = read("src/router/PersistentTabContainer.new.tsx");
-    expect(tabs).toContain('overflowY: "auto"');
-    expect(tabs).toContain('overscrollBehavior: "contain"');
-    expect(tabs).toContain('WebkitOverflowScrolling: "touch"');
+    expect(tabs).toContain('overflowY: documentHomePane');
+    expect(tabs).toContain(': "auto"');
+    expect(tabs).toContain('overscrollBehavior: documentHomePane ? "auto" : "contain"');
+    expect(tabs).toContain(
+      'WebkitOverflowScrolling: documentHomePane ? undefined : "touch"',
+    );
     expect(tabs).toContain('touchAction: "pan-y"');
     expect(read("src/index.css")).toContain('[data-people-feed-list="true"]');
     expect(read("src/index.css")).toContain('[data-people-duo-immersive="true"]');

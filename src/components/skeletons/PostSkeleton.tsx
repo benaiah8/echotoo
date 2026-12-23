@@ -1,4 +1,8 @@
+import { getAppliedIsolationMode } from "../../lib/iosStabilityDiagnostics";
+import { mediaPlaceholderPulseClass } from "../../lib/staticMediaLoadStates";
+
 export default function PostSkeleton() {
+  const mediaPulse = mediaPlaceholderPulseClass(getAppliedIsolationMode());
   return (
     <article className="w-full border-t border-[var(--border)] px-0 py-3">
       <div className="flex gap-3">
@@ -24,7 +28,9 @@ export default function PostSkeleton() {
           {/* media box */}
           <div className="mt-3 rounded-2xl border border-[var(--border)] overflow-hidden">
             <div className="w-full" style={{ height: "44vh" }}>
-              <div className="w-full h-full bg-[var(--text)]/5 animate-pulse" />
+              <div
+                className={`w-full h-full bg-[var(--text)]/5 ${mediaPulse}`.trim()}
+              />
             </div>
           </div>
 

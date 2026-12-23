@@ -30,6 +30,10 @@ function safeMode(mode: string | undefined): string {
     mode === "corrected-feed-media-staged-append" ||
     mode === "corrected-feed-media-bounded-residency" ||
     mode === "original-swiper-feed" ||
+    mode === "build-78-reference" ||
+    mode === "static-media-load-states" ||
+    mode === "full-media-residency" ||
+    mode === "document-scroll-home" ||
     mode === "bare" ||
     mode === "shell" ||
     mode === "chrome"

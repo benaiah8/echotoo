@@ -3,8 +3,12 @@ import {
   boundedMediaAdmitDistancePx,
   boundedMediaReleaseDistancePx,
   distanceOutsideViewportPx,
+  FULL_MEDIA_RELEASE_VIEWPORTS,
+  mediaResidencyPolicy,
   shouldAdmitBoundedMedia,
   shouldReleaseBoundedMedia,
+  mediaVerticalScrollRoot,
+  shouldReleaseFullMedia,
 } from "./boundedMediaResidency";
 
 describe("boundedMediaResidency", () => {
@@ -47,6 +51,44 @@ describe("boundedMediaResidency", () => {
         currentlyAdmitted: true,
       }),
     ).toBe(true);
+  });
+
+  it("keeps full residency independent and releases hidden hosts", () => {
+    expect(mediaResidencyPolicy("normal")).toBe("sticky");
+    expect(mediaResidencyPolicy("full-media-residency")).toBe("full");
+    expect(mediaResidencyPolicy("static-media-load-states")).toBe("sticky");
+    expect(FULL_MEDIA_RELEASE_VIEWPORTS).toBe(1.5);
+    expect(
+      shouldReleaseFullMedia({
+        distancePx: 1300,
+        viewportHeight: 800,
+        online: true,
+        hostPresented: true,
+        currentlyAdmitted: true,
+      }),
+    ).toBe(true);
+    expect(
+      shouldReleaseFullMedia({
+        distancePx: 0,
+        viewportHeight: 800,
+        online: true,
+        hostPresented: false,
+        currentlyAdmitted: true,
+      }),
+    ).toBe(true);
+    expect(
+      shouldReleaseFullMedia({
+        distancePx: 2000,
+        viewportHeight: 800,
+        online: false,
+        hostPresented: false,
+        currentlyAdmitted: true,
+      }),
+    ).toBe(false);
+  });
+
+  it("observes residency against the nearest overflow scroller", () => {
+    expect(mediaVerticalScrollRoot(null)).toBe(null);
   });
 
   it("does not release while offline or while the retained host is hidden", () => {

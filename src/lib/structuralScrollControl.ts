@@ -47,6 +47,11 @@ export function structuralControlLabel(mode: IsolationMode): string {
     return "Corrected Feed Media — Bounded Media Residency";
   }
   if (mode === "original-swiper-feed") return "Original Swiper Feed";
+  if (mode === "build-78-reference") return "Build 78 Reference";
+  if (mode === "static-media-load-states") return "Static Media Load States";
+  if (mode === "full-media-residency") return "Full Media Residency";
+  if (mode === "document-scroll-home") return "Document Scroll Home";
+  if (mode === "normal") return "Corrected Baseline";
   return "Normal Home";
 }
 
@@ -90,12 +95,20 @@ export function captureStructuralGeometry(input: {
     scrollOwner:
       scroller?.getAttribute("data-structural-scroll-owner") ||
       scroller?.getAttribute("data-tab") ||
-      "unknown",
+      (typeof document !== "undefined" ? "document" : "unknown"),
     viewportWidth: typeof window !== "undefined" ? window.innerWidth : 0,
     viewportHeight: typeof window !== "undefined" ? window.innerHeight : 0,
-    contentHeight: scroller?.scrollHeight ?? 0,
-    clientHeight: scroller?.clientHeight ?? 0,
-    startOffset: scroller?.scrollTop ?? 0,
+    contentHeight:
+      scroller?.scrollHeight ??
+      (typeof document !== "undefined"
+        ? document.documentElement.scrollHeight
+        : 0),
+    clientHeight:
+      scroller?.clientHeight ??
+      (typeof window !== "undefined" ? window.innerHeight : 0),
+    startOffset:
+      scroller?.scrollTop ??
+      (typeof window !== "undefined" ? window.scrollY : 0),
     placeholders: input.placeholders,
     rails: input.control === "bare" ? 0 : STRUCTURAL_RAIL_COUNT,
     retainedPanes: input.retainedPanes,

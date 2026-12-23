@@ -60,7 +60,8 @@ import { shouldUseCorrectedListMedia } from "../lib/correctedListMedia";
 import { postMediaPagerShouldAdmitSlide } from "../lib/postMediaPager";
 import {
   getAppliedIsolationMode,
-  isBoundedMediaResidencyIsolationMode,
+  isFullMediaResidencyIsolationMode,
+  isListMediaResidencyIsolationMode,
 } from "../lib/iosStabilityDiagnostics";
 
 export type PublishedMediaSurfaceMode = "detail" | "feed" | "profile";
@@ -258,7 +259,10 @@ function PublishedMediaListSurface({
   const [ownsPlayback, setOwnsPlayback] = useState(false);
   const [ownsWarm, setOwnsWarm] = useState(false);
   const homeMinimal = useHomeMinimalPresentation();
-  const boundedResidency = isBoundedMediaResidencyIsolationMode(
+  const boundedResidency = isListMediaResidencyIsolationMode(
+    getAppliedIsolationMode(),
+  );
+  const releaseDistantPagerSlides = isFullMediaResidencyIsolationMode(
     getAppliedIsolationMode(),
   );
   const [visibilityEpoch, setVisibilityEpoch] = useState(() =>
@@ -1076,6 +1080,7 @@ function PublishedMediaListSurface({
                   prepare: options.prepare,
                   active: options.active,
                   alreadyAdmitted,
+                  releaseDistant: releaseDistantPagerSlides,
                 });
                 if (admit) admittedMediaKeysRef.current.add(item.key);
                 return (

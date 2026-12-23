@@ -57,13 +57,14 @@ export function homeInnerScrollElement(): HTMLElement | null {
   return el instanceof HTMLElement ? el : null;
 }
 
-/** The surface that currently owns Home vertical scrolling. */
+/** The surface that currently owns Home vertical scrolling. Null means the document. */
 export function homeVerticalScrollElement(): HTMLElement | null {
   const inner = homeInnerScrollElement();
   if (inner && retainedPaneOwnsScroll(inner)) return inner;
   const pane = retainedPaneElement("home");
+  if (pane?.getAttribute("data-home-scroll-owner") === "document") return null;
   if (pane && retainedPaneOwnsScroll(pane)) return pane;
-  return pane;
+  return null;
 }
 
 function retainedScrollOwner(tab: string): HTMLElement | null {

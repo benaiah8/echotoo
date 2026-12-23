@@ -97,6 +97,14 @@ describe("postMediaPager", () => {
         alreadyAdmitted: true,
       }),
     ).toBe(true);
+    expect(
+      postMediaPagerShouldAdmitSlide({
+        prepare: false,
+        active: false,
+        alreadyAdmitted: true,
+        releaseDistant: true,
+      }),
+    ).toBe(false);
   });
 
   it("chooses the slide with the largest visible overlap", () => {

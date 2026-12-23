@@ -47,6 +47,10 @@ import {
   useReleasePublishedListVideoOnHostHide,
 } from "../../lib/publishedMedia";
 import {
+  noteProfileMediaSettled,
+  noteProfileSubtabChange,
+} from "../../lib/iosStabilityDiagnostics";
+import {
   onPostDeleted,
   onPostOwnershipChanged,
 } from "../../lib/postEvents";
@@ -823,11 +827,53 @@ export default function OwnProfilePostsSection({
   ); // [FIX] Only depend on userId
 
   // [DEBUG] Track tab changes
+  const previousProfileSubtabRef = useRef<"created" | "saved">(tab);
   useEffect(() => {
     if (DEBUG_OWN_PROFILE) {
       console.log("[OwnProfilePostsSection] tab change", { tab, userId });
     }
   }, [tab, userId]);
+  useEffect(() => {
+    if (!__ECHOTOO_IOS_STABILITY_DIAGNOSTICS__) return;
+    const previous = previousProfileSubtabRef.current;
+    if (previous !== tab) {
+      noteProfileSubtabChange({
+        previousSubtab: previous,
+        nextSubtab: tab,
+        activeProfileHost: tab,
+      });
+      previousProfileSubtabRef.current = tab;
+    }
+    let cancelled = false;
+    const settle = () => {
+      if (cancelled) return;
+      const host =
+        typeof document !== "undefined"
+          ? document.querySelector('[data-tab="profile"]')
+          : null;
+      const presentedPosts = host
+        ? host.querySelectorAll(".feed-item-container > .feed-item").length
+        : 0;
+      noteProfileMediaSettled({
+        subtab: tab,
+        presentedPosts,
+        otherSubtabMounted:
+          tab === "created"
+            ? Boolean(document.querySelector('[data-profile-subtab="saved"]'))
+            : Boolean(document.querySelector('[data-profile-subtab="created"]')),
+        homeRetained: Boolean(
+          document.querySelector('[data-tab="home"]')?.childElementCount,
+        ),
+      });
+    };
+    const frame = window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(settle);
+    });
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(frame);
+    };
+  }, [tab, visible]);
 
   const authorForProfilePostCard = useCallback(
     (post: FeedItem) => {
@@ -971,7 +1017,10 @@ export default function OwnProfilePostsSection({
 
         {/* Created Tab - Progressive 1-by-1 loading */}
         {tabsInitialized.created && (
-          <div style={{ display: tab === "created" ? "block" : "none" }}>
+          <div
+            data-profile-subtab="created"
+            style={{ display: tab === "created" ? "block" : "none" }}
+          >
             <ProgressiveFeed
               key={`created-${userId}-r${feedRefreshEpoch}-ld${localDraftEpoch}-own${ownershipFeedRemountEpoch}`}
               isVisible={visible && tab === "created"}
@@ -1000,7 +1049,10 @@ export default function OwnProfilePostsSection({
 
         {/* Saved Tab - Batch loading (simpler) */}
         {tabsInitialized.saved && (
-          <div style={{ display: tab === "saved" ? "block" : "none" }}>
+          <div
+            data-profile-subtab="saved"
+            style={{ display: tab === "saved" ? "block" : "none" }}
+          >
             <ProgressiveFeed
               key={`saved-${userId}-r${feedRefreshEpoch}`}
               isVisible={visible && tab === "saved"}

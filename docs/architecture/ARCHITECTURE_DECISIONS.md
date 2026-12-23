@@ -539,6 +539,16 @@ Bounded residency stays diagnostic. It did not prevent the Build 76 termination,
 
 Lightweight diagnostic snapshots now record sourced versus withheld rail covers, near versus distant rails, same-source duplicate presentation, list image sources, rail release and re-admission counts, and the `direct-object-v1` delivery policy. Those DOM figures are not WebContent memory. Desktop browser checks are not iOS footprint measurements. iOS remains unaccepted until a physical USB comparison against Build 76 shows a lower peak footprint, no per-process-limit termination, and no unexpected reload.
 
+## Build 79 graphics memory, scroll architecture, and resource ownership
+
+Build 78 is not accepted. Physical USB logs established WebContent `jetsam` per-process-limit termination. The confirmed native mechanism is excessive process footprint. Exact attribution among decoded images, IOSurfaces, compositor backing stores, and tile allocation remains unproven. JavaScript heap staying small does not rule out JavaScript-triggered graphics allocation.
+
+Ordinary product behavior is now the Corrected Baseline: scrolling Post list cards no longer start detached `preloadImages` work. Mounted media owns source admission and readiness on both `PublishedMediaSurface` and legacy `MediaCarousel` list paths. Detail-opening prewarm remains. Feed avatar warming is unchanged. Build 78 Reference is a diagnostic switch that restores the legacy list-card detached preload.
+
+Three independent diagnostic configurations sit on that corrected baseline. Static Media Load States disables media-placeholder pulse and readiness opacity transitions. Full Media Residency admits nearby list media, releases distant Post sources beyond about 1.5 viewports, releases hidden retained Home and Profile hosts, and does not keep previously admitted pager slides sticky. Document Scroll Home makes the document the Home vertical scroll owner for real Home content. Horizontal tab swipe is temporarily disabled only in that diagnostic configuration. Tab taps, the native media pager, and Event rail scrolling remain. These configurations are not combined, and none of them is a public-release acceptance.
+
+Local production-preview checks recorded detached list-card preparation falling from 9 starts in Build 78 Reference to 0 in the Corrected Baseline, application-level source release and re-admission under Full Media Residency, and document `scrollY` progression while the Home pane stayed at `scrollTop` 0. Those figures are DOM and scroll ownership evidence. They are not iOS graphics footprint. Remaining sourced owners after Full Media Residency include Post avatars, social-pick thumbnails, and distant video posters. P0 remains open until physical USB measurement of the coordinated candidate.
+
 ## App Store compliance backlog
 
 Age rating notices for Shared Location and Dating and Relationships must be completed before the next public app update. Review actual geographic and social discovery behavior, and keep user-generated content and messaging declarations truthful. China mainland distribution stays deferred unless explicitly authorized: do not submit the Security Assessment or AIGC declarations without verification. This pass does not change geographic release gates or app availability.

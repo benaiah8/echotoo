@@ -32,6 +32,7 @@ import {
 import { logTabActive } from "../lib/tabVisibilityDebug";
 import {
   getAppliedIsolationMode,
+  isDocumentScrollHomeIsolationMode,
   isHomeInnerScrollIsolationMode,
   isHostInertIsolationMode,
   isSharedPostIsolationMode,
@@ -413,6 +414,10 @@ export function PersistentTabContainer({
     __ECHOTOO_IOS_STABILITY_DIAGNOSTICS__ &&
     homeIsolationReady &&
     isHomeInnerScrollIsolationMode(homeIsolationMode);
+  const documentScrollHome =
+    __ECHOTOO_IOS_STABILITY_DIAGNOSTICS__ &&
+    homeIsolationReady &&
+    isDocumentScrollHomeIsolationMode(homeIsolationMode);
   const holdHomeUntilIsolationReady =
     __ECHOTOO_IOS_STABILITY_DIAGNOSTICS__ && !homeIsolationReady;
 
@@ -810,12 +815,17 @@ export function PersistentTabContainer({
     const host = hostRef.current;
     const session = pointerSessionRef.current;
     if (!host || !session) return;
+    if (documentScrollHome) {
+      return () => {
+        session.dispose();
+      };
+    }
     const stop = attachTabHostPointerListeners(host, session);
     return () => {
       stop();
       session.dispose();
     };
-  }, []);
+  }, [documentScrollHome]);
 
   // Origin for immersive People Close/Back. Ref-only: does not drive candidate data.
   // Skip updates while Create covers tabs so we don't rewrite origin mid-flow.
@@ -937,28 +947,38 @@ export function PersistentTabContainer({
     return null;
   }, [pathForTab]);
 
-  const paneStyle = (tab: MajorTabId): React.CSSProperties => ({
-    display: tabVisible(tab) ? "block" : "none",
-    position: "absolute",
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    width: "100%",
-    height: "100%",
-    minHeight: 0,
-    overflowX: "hidden",
-    overflowY: tab === "home" && homeInnerScroll ? "hidden" : "auto",
-    overscrollBehavior: "contain",
-    WebkitOverflowScrolling: "touch",
-    // The pane is the nearest scroll container. Host pan-y does not decide
-    // panning for touches that start inside this scroller.
-    touchAction: "pan-y",
-    scrollbarWidth: "none",
-    background: "var(--bg)",
-    zIndex: gesture?.from === tab ? 2 : gesture?.to === tab ? 1 : 0,
-    pointerEvents: gesture?.from === tab || gesture?.to === tab ? "none" : undefined,
-  });
+  const homeDocumentOwnsScroll =
+    documentScrollHome && activeTab === "home" && !tabsCovered;
+  const paneStyle = (tab: MajorTabId): React.CSSProperties => {
+    const documentHomePane = homeDocumentOwnsScroll && tab === "home";
+    return {
+      display: tabVisible(tab) ? "block" : "none",
+      position: documentHomePane ? "relative" : "absolute",
+      top: documentHomePane ? undefined : 0,
+      right: documentHomePane ? undefined : 0,
+      bottom: documentHomePane ? undefined : 0,
+      left: documentHomePane ? undefined : 0,
+      width: "100%",
+      height: documentHomePane ? "auto" : "100%",
+      minHeight: documentHomePane ? "100dvh" : 0,
+      overflowX: documentHomePane ? "visible" : "hidden",
+      overflowY: documentHomePane
+        ? "visible"
+        : tab === "home" && homeInnerScroll
+          ? "hidden"
+          : "auto",
+      overscrollBehavior: documentHomePane ? "auto" : "contain",
+      WebkitOverflowScrolling: documentHomePane ? undefined : "touch",
+      // The pane is the nearest scroll container. Host pan-y does not decide
+      // panning for touches that start inside this scroller.
+      touchAction: "pan-y",
+      scrollbarWidth: "none",
+      background: "var(--bg)",
+      zIndex: gesture?.from === tab ? 2 : gesture?.to === tab ? 1 : 0,
+      pointerEvents:
+        gesture?.from === tab || gesture?.to === tab ? "none" : undefined,
+    };
+  };
 
   const visibilityValue = useMemo(
     () => ({
@@ -982,12 +1002,14 @@ export function PersistentTabContainer({
         <div
         ref={hostRef}
         style={{
-          position: "absolute",
-          top: 0,
-          right: 0,
-          bottom: 0,
-          left: 0,
-          overflow: "hidden",
+          position: homeDocumentOwnsScroll ? "relative" : "absolute",
+          top: homeDocumentOwnsScroll ? undefined : 0,
+          right: homeDocumentOwnsScroll ? undefined : 0,
+          bottom: homeDocumentOwnsScroll ? undefined : 0,
+          left: homeDocumentOwnsScroll ? undefined : 0,
+          minHeight: homeDocumentOwnsScroll ? "100dvh" : undefined,
+          height: homeDocumentOwnsScroll ? "auto" : undefined,
+          overflow: homeDocumentOwnsScroll ? "visible" : "hidden",
           background: "var(--bg)",
           touchAction: "pan-y",
           pointerEvents:
@@ -997,6 +1019,7 @@ export function PersistentTabContainer({
         {/* Home Tab */}
         <div
           data-tab="home"
+          data-home-scroll-owner={homeDocumentOwnsScroll ? "document" : "pane"}
           ref={(node) => {
             paneRefs.current.home = node;
           }}
