@@ -18,5 +18,10 @@ class MyViewController: CAPBridgeViewController {
                 webView.navigationDelegate = proxy
             }
         }
+        #if ECHOTOO_WKWEBVIEW_INSPECTABLE
+        if #available(iOS 16.4, *) {
+            bridge?.webView?.isInspectable = true
+        }
+        #endif
     }
 }

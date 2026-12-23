@@ -32,8 +32,10 @@ describe("Build 79 diagnostic configurations", () => {
     expect(isDocumentScrollHomeIsolationMode("static-media-load-states")).toBe(
       false,
     );
-    expect(mediaResidencyPolicy("document-scroll-home")).toBe("sticky");
-    expect(mediaResidencyPolicy("static-media-load-states")).toBe("sticky");
+    expect(mediaResidencyPolicy("normal")).toBe("production");
+    expect(mediaResidencyPolicy("build-78-reference")).toBe("sticky");
+    expect(mediaResidencyPolicy("document-scroll-home")).toBe("production");
+    expect(mediaResidencyPolicy("static-media-load-states")).toBe("production");
     expect(mediaResidencyPolicy("full-media-residency")).toBe("full");
   });
 
@@ -65,14 +67,41 @@ describe("Build 79 diagnostic configurations", () => {
     expect(diagnostics).toContain("profile_subtab_change");
     expect(profile).toContain("noteProfileSubtabChange");
     expect(profile).toContain("noteProfileMediaSettled");
-    expect(diagnostics).toContain("slice(0, 48)");
+    expect(diagnostics).toContain("slice(0, 56)");
     expect(diagnostics).toContain("listCardDetachedPreloadStarts");
     expect(diagnostics).toContain("hiddenHostSourcedImages");
+    expect(diagnostics).toContain("wrapperTransformPolicy");
+    expect(diagnostics).toContain("admissionQueueDepth");
     expect(
       read(
         "ios/App/App/plugins/EchoStabilityDiagnostics/EchoStabilityStore.swift",
       ),
-    ).toContain("detail.prefix(48)");
+    ).toContain("detail.prefix(56)");
+  });
+
+  it("keeps ordinary resting wrappers free of identity translate", () => {
+    expect(read("src/components/ProgressiveFeed.tsx")).toContain(
+      "listItemPresentationClass",
+    );
+    expect(read("src/components/ProgressiveFeed.tsx")).not.toContain(
+      "opacity-100 translate-y-0",
+    );
+    expect(read("src/lib/listItemPresentationClass.ts")).toContain(
+      "transition-opacity",
+    );
+    expect(read("src/components/Hangout.tsx")).toContain('translateZ(0)');
+  });
+
+  it("enables WKWebView inspectability only for the diagnostic compile flag", () => {
+    const controller = read("ios/App/App/MyViewController.swift");
+    const project = read("ios/App/App.xcodeproj/project.pbxproj");
+    const workflow = read(".github/workflows/ios-testflight.yml");
+    expect(controller).toContain("#if ECHOTOO_WKWEBVIEW_INSPECTABLE");
+    expect(controller).toContain("isInspectable = true");
+    expect(controller).toContain("iOS 16.4");
+    expect(project).toContain('SWIFT_ACTIVE_COMPILATION_CONDITIONS = "";');
+    expect(project).not.toContain("ECHOTOO_WKWEBVIEW_INSPECTABLE");
+    expect(workflow).toContain("ECHOTOO_WKWEBVIEW_INSPECTABLE");
   });
 
   it("lets Document Scroll Home leave the retained pane overflow contract", () => {

@@ -349,7 +349,8 @@ jobs:
             CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER}" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
             CODE_SIGN_STYLE=Manual \
-            CODE_SIGN_IDENTITY="Apple Distribution"
+            CODE_SIGN_IDENTITY="Apple Distribution" \
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS="ECHOTOO_WKWEBVIEW_INSPECTABLE"
 
       - name: Verify archived app version (non-secret)
         run: |

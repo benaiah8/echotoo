@@ -16,9 +16,13 @@ import { readDocumentBootMarker } from "./documentBootMarker";
 import { getTabSlide } from "./tabSlideSession";
 import { readRailMediaAdmissionCounters } from "./railMediaAdmission";
 import { readListCardDetachedPreloadStarts } from "./listCardDetachedPreload";
+import { readListMediaAdmissionStats } from "./listMediaAdmissionQueue";
+import { listWrapperUsesRestingTransform } from "./listItemPresentationClass";
 import {
   distanceOutsideViewportPx,
   mediaHostIsPresented,
+  mediaResidencyPolicy,
+  PRODUCTION_MEDIA_RELEASE_VIEWPORTS,
 } from "./boundedMediaResidency";
 
 export const IOS_STABILITY_DIAGNOSTICS_ENABLED =
@@ -207,13 +211,15 @@ export function isDocumentScrollHomeIsolationMode(
 export function appliedMediaResidencyMode(
   mode: string | undefined = getAppliedIsolationMode(),
 ):
-  | "pager-adjacent-admit"
+  | "sticky-mount"
   | "bounded-viewport-release"
-  | "full-viewport-release" {
-  if (isFullMediaResidencyIsolationMode(mode)) return "full-viewport-release";
-  return isBoundedMediaResidencyIsolationMode(mode)
-    ? "bounded-viewport-release"
-    : "pager-adjacent-admit";
+  | "full-viewport-release"
+  | "production-viewport-release" {
+  const policy = mediaResidencyPolicy(mode);
+  if (policy === "full") return "full-viewport-release";
+  if (policy === "bounded") return "bounded-viewport-release";
+  if (policy === "sticky") return "sticky-mount";
+  return "production-viewport-release";
 }
 
 export function appliedDetachedPreloadPolicy(
@@ -424,7 +430,7 @@ function sanitizeDetail(
 ): Record<string, string | number | boolean> | undefined {
   if (!detail) return undefined;
   const out: Record<string, string | number | boolean> = {};
-  for (const [key, value] of Object.entries(detail).slice(0, 48)) {
+  for (const [key, value] of Object.entries(detail).slice(0, 56)) {
     if (SENSITIVE_KEY.test(key)) continue;
     if (typeof value === "string") out[key] = sanitizeCrashText(value).slice(0, 160);
     else if (typeof value === "number" && Number.isFinite(value)) out[key] = value;
@@ -566,7 +572,7 @@ export function sampleMountedMedia(root: Element | null): {
           bottom: rect.bottom,
           viewportHeight,
         }) >
-        viewportHeight * 1.5
+        viewportHeight * PRODUCTION_MEDIA_RELEASE_VIEWPORTS
       ) {
         distantSourcedImages += 1;
       }
@@ -898,6 +904,12 @@ export function noteFeedStability(detail: {
   homeScrollOwnerPolicy?: string;
   distantSourcedImages?: number;
   hiddenHostSourcedImages?: number;
+  wrapperTransformPolicy?: string;
+  admissionQueueDepth?: number;
+  activePreparations?: number;
+  admissionDeduped?: number;
+  admissionDropped?: number;
+  domNodes?: number;
 }): void {
   lastFeedSummary = `${detail.feed}:${detail.mounted ?? 0}`;
   if (typeof detail.mounted === "number") lastMountedPopulation = detail.mounted;
@@ -966,6 +978,16 @@ export function noteFeedPopulationSnapshot(
     homeScrollOwnerPolicy: appliedHomeScrollOwnerPolicy(),
     distantSourcedImages: media.distantSourcedImages,
     hiddenHostSourcedImages: media.hiddenHostSourcedImages,
+    wrapperTransformPolicy: listWrapperUsesRestingTransform(
+      getAppliedIsolationMode(),
+    )
+      ? "resting-translate"
+      : "opacity-rest",
+    admissionQueueDepth: readListMediaAdmissionStats().queueDepth,
+    activePreparations: readListMediaAdmissionStats().activePreparations,
+    admissionDeduped: readListMediaAdmissionStats().deduped,
+    admissionDropped: readListMediaAdmissionStats().dropped,
+    domNodes: root ? root.querySelectorAll("*").length : 0,
     geometryApprox: media.geometryApprox,
     mountedPosts: admission.mountedPosts,
     postMediaPagers: admission.postMediaPagers,
@@ -1329,6 +1351,13 @@ export function formatStabilityReport(input: {
     `manualPostMediaCarousels: true`,
     `imageCarouselAutoplay: false`,
     `mediaResidencyMode: ${appliedMediaResidencyMode(input.snapshot.appliedMode || "normal")}`,
+    `wrapperTransformPolicy: ${
+      listWrapperUsesRestingTransform(input.snapshot.appliedMode || "normal")
+        ? "resting-translate"
+        : "opacity-rest"
+    }`,
+    `admissionQueueDepth: ${readListMediaAdmissionStats().queueDepth}`,
+    `activePreparations: ${readListMediaAdmissionStats().activePreparations}`,
     `imageDeliveryPolicy: direct-object-v1`,
     `continuationStagedPresentationMode: ${appliedContinuationStagedPresentationMode(input.snapshot.appliedMode || "normal")}`,
     `osVersion: ${input.snapshot.osVersion || "unknown"}`,

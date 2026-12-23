@@ -290,7 +290,7 @@ final class EchoStabilityStore {
 
     private func sanitize(_ detail: [String: Any]) -> [String: Any] {
         var out: [String: Any] = [:]
-        for (key, value) in detail.prefix(48) {
+        for (key, value) in detail.prefix(56) {
             let safeKey = String(key.prefix(32))
             let lowered = safeKey.lowercased()
             if lowered.contains("token") || lowered.contains("password") || lowered.contains("secret")
