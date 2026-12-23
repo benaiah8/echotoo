@@ -1062,20 +1062,14 @@ input:focus {
   border-radius: 16px;
 }
 
-/* Progressive feed animation - simple fade-in, no delays */
-/* Items appear naturally as they're added to DOM */
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
+/* Resting Post shells skip offscreen descendant rendering. The fallback
+   height is only for items that have never been laid out. After the first
+   layout, --feed-item-intrinsic-height remembers the occupied size, and
+   `auto` lets the browser keep that remembered size. */
 .feed-item {
-  animation: fadeIn 0.2s ease-out;
-  animation-fill-mode: both;
+  animation: none;
+  content-visibility: auto;
+  contain-intrinsic-size: auto var(--feed-item-intrinsic-height, 36rem);
 }
 
 /* Logo utilities */

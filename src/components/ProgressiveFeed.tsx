@@ -60,6 +60,7 @@ import {
   listItemPresentationClass,
   listWrapperUsesRestingTransform,
 } from "../lib/listItemPresentationClass";
+import { observeFeedItemIntrinsicHeights } from "../lib/feedItemOffscreenRendering";
 import { inferHasMoreAfterPage } from "../lib/homeFeedPagination";
 import {
   getHomeFeedItemPresentationKey,
@@ -4840,6 +4841,10 @@ export default function ProgressiveFeed<T extends { id: string; author_id?: stri
     virtualScrolling.totalHeight,
     virtualScrolling.getOffsetTop,
   ]);
+
+  useLayoutEffect(() => {
+    return observeFeedItemIntrinsicHeights(containerRef.current);
+  }, [presentedItemNodes, items.length]);
 
   // Loading state (emptyMessage path requires !isLoading with zero items — see Phase C0)
   const emptyAwaitingBootstrap =

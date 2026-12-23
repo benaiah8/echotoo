@@ -268,6 +268,7 @@ function ProgressiveRemoteImage({
   const imgRef = useRef<HTMLImageElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const admissionGenerationRef = useRef(0);
+  const admissionCleanupRef = useRef<(() => void) | null>(null);
   const onLoadRef = useRef(onLoad);
   const onErrorRef = useRef(onError);
   onLoadRef.current = onLoad;
@@ -289,7 +290,8 @@ function ProgressiveRemoteImage({
     if (hostReleasesWhenHidden && !mediaHostIsPresented(el)) {
       return Number.POSITIVE_INFINITY;
     }
-    const rect = el.getBoundingClientRect();
+    const shell = el.closest(".feed-item");
+    const rect = (shell ?? el).getBoundingClientRect();
     return distanceOutsideViewportPx({
       top: rect.top,
       bottom: rect.bottom,
@@ -354,7 +356,8 @@ function ProgressiveRemoteImage({
     ensureListScrollDirectionListener();
     const generation = admissionGenerationRef.current;
     const visible = distancePx <= 0;
-    requestListMediaPreparation({
+    admissionCleanupRef.current?.();
+    admissionCleanupRef.current = requestListMediaPreparation({
       key: admissionKey,
       distancePx,
       visible: visible || Boolean(priority),
@@ -367,14 +370,25 @@ function ProgressiveRemoteImage({
         return shouldAdmitCurrentMedia(readContainerDistancePx());
       },
       onGrant: () => {
-        if (generation !== admissionGenerationRef.current) return;
+        if (generation !== admissionGenerationRef.current) {
+          settleListMediaPreparation(admissionKey, "released", generation);
+          return;
+        }
         admitSources();
+        if (
+          isProgressiveImageUrlReady(optimizedUrl) ||
+          isProgressiveImageUrlReady(lowQualityUrl)
+        ) {
+          settleListMediaPreparation(admissionKey, "loaded", generation);
+        }
       },
     });
   };
 
   const releaseSources = () => {
     admissionGenerationRef.current += 1;
+    admissionCleanupRef.current?.();
+    admissionCleanupRef.current = null;
     settleListMediaPreparation(admissionKey, "released");
     setShouldLoad(false);
     setHighQualityLoaded(false);
@@ -442,38 +456,50 @@ function ProgressiveRemoteImage({
 
     const viewportHeight =
       typeof window !== "undefined" ? window.innerHeight : 0;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const entry = entries[0];
-        if (!entry) return;
-        if (!boundedResidency) {
-          if (entry.isIntersecting) {
-            setShouldLoad(true);
-            observer.disconnect();
-          }
-          return;
+    // Observe the Post shell when present. Offscreen content-visibility can
+    // skip descendant rendering, which otherwise leaves IntersectionObserver
+    // silent and distant sources admitted.
+    const observeTarget =
+      containerRef.current.closest(".feed-item") ?? containerRef.current;
+    const applyResidency = (rect: DOMRectReadOnly, intersecting: boolean) => {
+      if (!boundedResidency) {
+        if (intersecting) {
+          setShouldLoad(true);
         }
-        const distancePx =
-          hostReleasesWhenHidden &&
-          !mediaHostIsPresented(containerRef.current)
-            ? Number.POSITIVE_INFINITY
-            : distanceOutsideViewportPx({
-                top: entry.boundingClientRect.top,
-                bottom: entry.boundingClientRect.bottom,
-                viewportHeight:
-                  typeof window !== "undefined"
-                    ? window.innerHeight
-                    : viewportHeight,
-              });
-        if (shouldAdmitCurrentMedia(distancePx)) {
-          requestAdmission(distancePx);
-          return;
-        }
-        const online =
-          typeof navigator === "undefined" ? true : navigator.onLine !== false;
-        const release =
-          residencyPolicy === "production"
-            ? shouldReleaseProductionMedia({
+        return;
+      }
+      const distancePx =
+        hostReleasesWhenHidden &&
+        !mediaHostIsPresented(containerRef.current)
+          ? Number.POSITIVE_INFINITY
+          : distanceOutsideViewportPx({
+              top: rect.top,
+              bottom: rect.bottom,
+              viewportHeight:
+                typeof window !== "undefined"
+                  ? window.innerHeight
+                  : viewportHeight,
+            });
+      if (shouldAdmitCurrentMedia(distancePx)) {
+        requestAdmission(distancePx);
+        return;
+      }
+      const online =
+        typeof navigator === "undefined" ? true : navigator.onLine !== false;
+      const release =
+        residencyPolicy === "production"
+          ? shouldReleaseProductionMedia({
+              distancePx,
+              viewportHeight:
+                typeof window !== "undefined"
+                  ? window.innerHeight
+                  : viewportHeight,
+              online,
+              hostPresented: mediaHostIsPresented(containerRef.current),
+              currentlyAdmitted: shouldLoad,
+            })
+          : residencyPolicy === "full"
+            ? shouldReleaseFullMedia({
                 distancePx,
                 viewportHeight:
                   typeof window !== "undefined"
@@ -483,31 +509,30 @@ function ProgressiveRemoteImage({
                 hostPresented: mediaHostIsPresented(containerRef.current),
                 currentlyAdmitted: shouldLoad,
               })
-            : residencyPolicy === "full"
-              ? shouldReleaseFullMedia({
-                  distancePx,
-                  viewportHeight:
-                    typeof window !== "undefined"
-                      ? window.innerHeight
-                      : viewportHeight,
-                  online,
-                  hostPresented: mediaHostIsPresented(containerRef.current),
-                  currentlyAdmitted: shouldLoad,
-                })
-              : shouldReleaseBoundedMedia({
-                  distancePx,
-                  viewportHeight:
-                    typeof window !== "undefined"
-                      ? window.innerHeight
-                      : viewportHeight,
-                  online,
-                  hostVisible: retainedHostAllowsMediaRelease(
-                    containerRef.current,
-                  ),
-                  currentlyAdmitted: shouldLoad,
-                });
-        if (release) {
-          releaseSources();
+            : shouldReleaseBoundedMedia({
+                distancePx,
+                viewportHeight:
+                  typeof window !== "undefined"
+                    ? window.innerHeight
+                    : viewportHeight,
+                online,
+                hostVisible: retainedHostAllowsMediaRelease(
+                  containerRef.current,
+                ),
+                currentlyAdmitted: shouldLoad,
+              });
+      if (release) {
+        releaseSources();
+      }
+    };
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        applyResidency(entry.boundingClientRect, entry.isIntersecting);
+        if (!boundedResidency && entry.isIntersecting) {
+          observer.disconnect();
         }
       },
       {
@@ -524,8 +549,23 @@ function ProgressiveRemoteImage({
       },
     );
 
-    observer.observe(containerRef.current);
-    return () => observer.disconnect();
+    const scrollRoot = boundedResidency
+      ? mediaVerticalScrollRoot(containerRef.current)
+      : null;
+    const onScroll = () => {
+      applyResidency(observeTarget.getBoundingClientRect(), false);
+    };
+    observer.observe(observeTarget);
+    if (scrollRoot) {
+      scrollRoot.addEventListener("scroll", onScroll, { passive: true });
+    }
+    applyResidency(observeTarget.getBoundingClientRect(), false);
+    return () => {
+      observer.disconnect();
+      if (scrollRoot) {
+        scrollRoot.removeEventListener("scroll", onScroll);
+      }
+    };
   }, [
     rootMargin,
     shouldLoad,
@@ -545,6 +585,8 @@ function ProgressiveRemoteImage({
 
   useEffect(() => {
     return () => {
+      admissionCleanupRef.current?.();
+      admissionCleanupRef.current = null;
       settleListMediaPreparation(admissionKey, "released");
     };
   }, [admissionKey]);
@@ -673,7 +715,11 @@ function ProgressiveRemoteImage({
   }
 
   const handleDisplayedHighError = () => {
-    settleListMediaPreparation(admissionKey, "failed");
+    settleListMediaPreparation(
+      admissionKey,
+      "failed",
+      admissionGenerationRef.current,
+    );
     forgetProgressiveImageUrlReady(optimizedUrl);
     setHighQualityLoaded(false);
     setLowQualityLoaded(isProgressiveImageUrlReady(lowQualityUrl));
@@ -681,7 +727,11 @@ function ProgressiveRemoteImage({
   };
 
   const settleDisplayedLoad = () => {
-    settleListMediaPreparation(admissionKey, "loaded");
+    settleListMediaPreparation(
+      admissionKey,
+      "loaded",
+      admissionGenerationRef.current,
+    );
   };
 
   if (suppressHomeMedia) {
