@@ -92,8 +92,6 @@ import {
   resolveTabSwipeOutgoingPaint,
   setTabSwipePaintProbe,
   tabSwipeOutgoingOpacity,
-  tabSwipeOutgoingOrigin,
-  tabSwipeOutgoingScale,
   tabSwipeTranslateX,
 } from "../lib/tabSwipe";
 import { isAndroid } from "../lib/storage/utils/capacitorDetection";
@@ -510,18 +508,17 @@ export function PersistentTabContainer({
       featherPx: feather,
       widthPx: width,
       android: isAndroid(),
-      scale: tabSwipeOutgoingScale(next),
+      scale: 1,
       opacity: tabSwipeOutgoingOpacity(next),
       probe: readTabSwipePaintProbe(),
     });
-    const scale = painted.scale;
     const mask = painted.mask;
     const source = paneRefs.current[current.from];
     const incoming = paneRefs.current[current.to];
     if (source) {
       source.style.transition = transition;
-      source.style.transformOrigin = tabSwipeOutgoingOrigin(current.sign);
-      source.style.transform = `translate3d(${tabSwipeTranslateX("source", current.sign, next, width)}px, 0, 0) scale(${scale})`;
+      source.style.transformOrigin = "";
+      source.style.transform = `translate3d(${tabSwipeTranslateX("source", current.sign, next, width)}px, 0, 0)`;
       source.style.opacity = String(painted.opacity);
       source.style.maskImage = mask;
       source.style.setProperty("-webkit-mask-image", mask);

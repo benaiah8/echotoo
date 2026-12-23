@@ -281,13 +281,13 @@ export function tabSwipeSettleEase(t: number): number {
 }
 
 /**
- * Outgoing page scale. Layout size stays the same; only the painted page
- * contracts, from the edge that meets the incoming page.
- * 0 → 1, 0.5 → about 0.96, 1 → about 0.945.
+ * Ordinary outgoing panes no longer scale. Build 80 physical inspection
+ * showed the outgoing scale promoting unnecessary Post layers. The helper
+ * remains so diagnostic probes and older tests can name the removed effect.
+ * Production paint always uses 1.
  */
-export function tabSwipeOutgoingScale(progress: number): number {
-  const clamped = Math.min(1, Math.max(0, progress));
-  return 1 - 0.055 * Math.pow(clamped, 0.45);
+export function tabSwipeOutgoingScale(_progress: number): number {
+  return 1;
 }
 
 /** The edge of the outgoing page that faces the incoming page. */
@@ -307,12 +307,9 @@ export function tabSwipeEdgeMask(
 }
 
 /**
- * Android WebView flashes black when this mask is combined with the outgoing
- * scale on the same pane. Profile and People both lost the flash when the
- * mask was removed, and People also lost it when scale was removed instead.
- * Android keeps translation, opacity, and scale, and skips the mask on every
- * outgoing tab. Web and iOS keep the feather. The mask box is the pane's
- * layout width, then the transform scales that masked layer.
+ * Android WebView flashed black when this mask was combined with the former
+ * outgoing scale. Ordinary panes now keep translation and opacity and do not
+ * scale. Android still skips the mask. Web and iOS keep the feather.
  */
 export function tabSwipeOutgoingEdgeMask(
   _from: string,
@@ -364,7 +361,7 @@ export function resolveTabSwipeOutgoingPaint(args: {
           );
   return {
     mask,
-    scale: probe?.scale === false ? 1 : args.scale,
+    scale: 1,
     opacity: probe?.opacity === false ? 1 : args.opacity,
   };
 }

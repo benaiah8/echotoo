@@ -152,7 +152,7 @@ describe("tab swipe", () => {
       opacity: 0.5,
     });
     expect(people.mask).toBe("");
-    expect(people.scale).toBe(0.96);
+    expect(people.scale).toBe(1);
     expect(people.opacity).toBe(0.5);
     expect(
       resolveTabSwipeOutgoingPaint({
@@ -192,6 +192,17 @@ describe("tab swipe", () => {
     ).toBe(1);
     expect(
       resolveTabSwipeOutgoingPaint({
+        from: "home",
+        sign: 1,
+        featherPx: 34,
+        widthPx: 366,
+        android: false,
+        scale: 0.96,
+        opacity: 0.5,
+      }).scale,
+    ).toBe(1);
+    expect(
+      resolveTabSwipeOutgoingPaint({
         from: "people",
         sign: 1,
         featherPx: 34,
@@ -203,10 +214,8 @@ describe("tab swipe", () => {
       }).opacity,
     ).toBe(1);
     expect(tabSwipeOutgoingScale(0)).toBe(1);
-    expect(tabSwipeOutgoingScale(0.5)).toBeGreaterThan(0.94);
-    expect(tabSwipeOutgoingScale(0.5)).toBeLessThan(0.97);
-    expect(tabSwipeOutgoingScale(1)).toBeGreaterThan(0.94);
-    expect(tabSwipeOutgoingScale(1)).toBeLessThan(0.96);
+    expect(tabSwipeOutgoingScale(0.5)).toBe(1);
+    expect(tabSwipeOutgoingScale(1)).toBe(1);
     expect(tabSwipeOutgoingOrigin(1)).toBe("right center");
     expect(tabSwipeOutgoingOrigin(-1)).toBe("left center");
     expect(tabSwipeTranslateX("incoming", 1, 0.5, 200)).toBe(100);
