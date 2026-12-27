@@ -53,7 +53,10 @@ async function normalize(
 ): Promise<PreparedDmImage> {
   const normalized = await normalizeImageForUploadWithPolicy(file, policy);
   const contentType = asDmContentType(normalized.contentType);
-  if (!contentType || !dmImageByteLengthAllowed(normalized.blob.size)) {
+  if (!contentType) {
+    throw new Error("This photo format isn't supported. Use a JPEG or WebP photo.");
+  }
+  if (!dmImageByteLengthAllowed(normalized.blob.size)) {
     throw new Error("DM_IMAGE_TOO_LARGE");
   }
   return { blob: normalized.blob, contentType };

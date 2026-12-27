@@ -1,3 +1,4 @@
+import { acceptEncodedBlob } from "../imageEncodeIntegrity";
 import { isCreateVideoResolutionOverLimit } from "./createVideoResolutionConstraints";
 
 /** Modest poster edge — suitable for thumbnail + hero fallback. */
@@ -405,13 +406,17 @@ export async function extractVideoPosterFrameFromSrc(
       ctx.drawImage(video, 0, 0, scaled.width, scaled.height);
     }
 
-    const blob = await new Promise<Blob>((resolve, reject) => {
+    const encoded = await new Promise<Blob>((resolve, reject) => {
       canvas.toBlob(
         (b) => (b ? resolve(b) : reject(new Error("Poster encode failed"))),
         "image/jpeg",
         0.82,
       );
     });
+    const blob = await acceptEncodedBlob(encoded, "jpeg");
+    if (!blob) {
+      throw new Error("Poster encode failed");
+    }
 
     return {
       blob,

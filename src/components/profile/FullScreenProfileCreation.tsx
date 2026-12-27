@@ -842,7 +842,7 @@ export default function FullScreenProfileCreation({
         }
         authUserId = authSession.user.id;
 
-        const prepared = preparedProfilePhotoFromExport(croppedFile);
+        const prepared = await preparedProfilePhotoFromExport(croppedFile);
         uploadedPath = await uploadPreparedProfilePhoto(prepared, {
           userId: authUserId,
         });

@@ -80,7 +80,16 @@ function installJpegCanvas(): Array<{
         quality: options.quality,
         type: options.type,
       });
-      return Promise.resolve(new Blob([new Uint8Array(32)], { type: options.type }));
+      const bytes =
+        options.type === "image/jpeg"
+          ? new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...new Array(28).fill(0)])
+          : options.type === "image/webp"
+            ? new Uint8Array([
+                0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50,
+                ...new Array(20).fill(0),
+              ])
+            : new Uint8Array(32);
+      return Promise.resolve(new Blob([bytes], { type: options.type }));
     }
   }
   globalThis.OffscreenCanvas = FakeOffscreenCanvas as unknown as typeof OffscreenCanvas;

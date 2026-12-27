@@ -22,7 +22,7 @@ function imageFile(name: string, type: string): File {
 }
 
 function jpegFile(): File {
-  return new File([new Uint8Array([0xff, 0xd8])], "shot.jpg", {
+  return new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], "shot.jpg", {
     type: "image/jpeg",
   });
 }

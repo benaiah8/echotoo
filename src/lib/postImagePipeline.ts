@@ -4,6 +4,10 @@
 
 import { isNativeApp } from "./storage/utils/capacitorDetection";
 import { convertHeicWithNativePlugin } from "./nativeHeicFile";
+import {
+  acceptEncodedBlob,
+  encodePreferredWebpOrJpeg,
+} from "./imageEncodeIntegrity";
 
 const LOG = "[PostImagePipeline]";
 
@@ -267,99 +271,62 @@ async function encodeBitmap(
     ctx.drawImage(bitmap, 0, 0, w, h);
   };
 
-  const tryEncode = async (
-    canvas: CanvasLike,
-    mime: string,
+  const encodeOn = async (
+    makeCanvas: () => CanvasLike | null,
+    mime: "image/webp" | "image/jpeg",
     quality: number,
-    label: string
+    label: string,
   ): Promise<Blob | null> => {
-    const blob = await canvasToBlob(canvas, mime, quality);
-    if (blob && blob.size > 0) {
-      console.log(LOG, label, { bytes: blob.size, mime });
+    const canvas = makeCanvas();
+    if (!canvas) return null;
+    try {
+      draw(canvas);
+      const blob = await canvasToBlob(canvas, mime, quality);
+      if (blob && blob.size > 0) {
+        console.log(LOG, label, { bytes: blob.size, mime, type: blob.type });
+      }
       return blob;
-    }
-    return null;
-  };
-
-  const tryWebpOffscreen = async (): Promise<Blob | null> => {
-    if (!isOffscreenCanvasAvailable()) return null;
-    try {
-      const c = new OffscreenCanvas(w, h);
-      draw(c);
-      return await tryEncode(
-        c,
-        "image/webp",
-        webpQuality,
-        "encoded webp (OffscreenCanvas)"
-      );
     } catch (e) {
-      console.warn(LOG, "OffscreenCanvas webp failed", e);
+      console.warn(LOG, `${label} failed`, e);
       return null;
     }
   };
 
-  const tryWebpHtml = async (): Promise<Blob | null> => {
-    console.log(LOG, "encode fallback: HTMLCanvas for WebP");
-    const c = document.createElement("canvas");
-    c.width = w;
-    c.height = h;
-    draw(c);
-    return await tryEncode(
-      c,
-      "image/webp",
-      webpQuality,
-      "encoded webp (HTMLCanvas)"
-    );
-  };
-
-  const tryJpegOffscreen = async (): Promise<Blob | null> => {
-    if (!isOffscreenCanvasAvailable()) return null;
-    try {
-      const c = new OffscreenCanvas(w, h);
-      draw(c);
-      return await tryEncode(
-        c,
-        "image/jpeg",
-        jpegQuality,
-        "encoded jpeg fallback (OffscreenCanvas)"
+  const encoded = await encodePreferredWebpOrJpeg({
+    webpQuality,
+    jpegQuality,
+    jpegExtension: "jpeg",
+    encode: async (mime, quality) => {
+      const requested = mime === "image/webp" ? "webp" : "jpeg";
+      const offscreen = await encodeOn(
+        () => (isOffscreenCanvasAvailable() ? new OffscreenCanvas(w, h) : null),
+        mime,
+        quality,
+        `encoded ${mime} (OffscreenCanvas)`,
       );
-    } catch (e) {
-      console.warn(LOG, "OffscreenCanvas jpeg failed", e);
-      return null;
-    }
+      if (await acceptEncodedBlob(offscreen, requested)) return offscreen;
+      if (typeof document === "undefined") return null;
+      return encodeOn(
+        () => {
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          return canvas;
+        },
+        mime,
+        quality,
+        `encoded ${mime} (HTMLCanvas)`,
+      );
+    },
+  });
+
+  return {
+    blob: encoded.blob,
+    mime: encoded.contentType,
+    extension: encoded.extension,
+    width: w,
+    height: h,
   };
-
-  const tryJpegHtml = async (): Promise<Blob | null> => {
-    const c = document.createElement("canvas");
-    c.width = w;
-    c.height = h;
-    draw(c);
-    return await tryEncode(
-      c,
-      "image/jpeg",
-      jpegQuality,
-      "encoded jpeg fallback (HTMLCanvas)"
-    );
-  };
-
-  let blob = await tryWebpOffscreen();
-  if (blob && blob.size > 0) {
-    return { blob, mime: "image/webp", extension: "webp", width: w, height: h };
-  }
-  blob = await tryWebpHtml();
-  if (blob && blob.size > 0) {
-    return { blob, mime: "image/webp", extension: "webp", width: w, height: h };
-  }
-  blob = await tryJpegOffscreen();
-  if (blob && blob.size > 0) {
-    return { blob, mime: "image/jpeg", extension: "jpeg", width: w, height: h };
-  }
-  blob = await tryJpegHtml();
-  if (blob && blob.size > 0) {
-    return { blob, mime: "image/jpeg", extension: "jpeg", width: w, height: h };
-  }
-
-  throw new Error("Could not encode image (WebP and JPEG both failed)");
 }
 
 /**
@@ -416,7 +383,10 @@ async function encodeBoundedJpeg(
     try {
       const canvas = new OffscreenCanvas(w, h);
       draw(canvas);
-      const blob = await canvasToBlob(canvas, "image/jpeg", policy.jpegQuality);
+      const blob = await acceptEncodedBlob(
+        await canvasToBlob(canvas, "image/jpeg", policy.jpegQuality),
+        "jpeg",
+      );
       if (blob && blob.size > 0) return blob;
     } catch (error) {
       console.warn(LOG, "HEIC JPEG OffscreenCanvas encode failed", error);
@@ -428,7 +398,10 @@ async function encodeBoundedJpeg(
     canvas.width = w;
     canvas.height = h;
     draw(canvas);
-    const blob = await canvasToBlob(canvas, "image/jpeg", policy.jpegQuality);
+    const blob = await acceptEncodedBlob(
+      await canvasToBlob(canvas, "image/jpeg", policy.jpegQuality),
+      "jpeg",
+    );
     if (blob && blob.size > 0) return blob;
   }
 

@@ -1,4 +1,8 @@
 import type { Area } from "react-easy-crop";
+import {
+  acceptEncodedBlob,
+  encodePreferredWebpOrJpeg,
+} from "./imageEncodeIntegrity";
 
 /** Square avatar export size (px). Kept moderate for WebView memory. */
 export const AVATAR_CROP_OUTPUT_PX = 768;
@@ -20,7 +24,6 @@ export const PROFILE_PHOTO_JPEG_QUALITY = 0.82;
 
 const PNG_TYPE = "image/png";
 const JPEG_TYPE = "image/jpeg";
-const WEBP_TYPE = "image/webp";
 const JPEG_FALLBACK_QUALITY = 0.92;
 
 /** Avatar square only — Profile Photo uses source size with a long-edge cap (no min upscale). */
@@ -133,15 +136,23 @@ async function exportAvatarMode(
   ctx.drawImage(img, sx, sy, sourceW, sourceH, 0, 0, size, size);
 
   try {
-    const blob = await blobFromCanvas(canvas, PNG_TYPE, 1);
+    const blob = await acceptEncodedBlob(
+      await blobFromCanvas(canvas, PNG_TYPE, 1),
+      "png",
+    );
+    if (!blob) {
+      throw new Error("PNG export failed (output was not PNG).");
+    }
     return new File([blob], "avatar-crop.png", { type: PNG_TYPE });
   } catch (pngErr) {
     console.warn("[avatarCropExport] PNG export failed, trying JPEG", pngErr);
-    const jpegBlob = await blobFromCanvas(
-      canvas,
-      JPEG_TYPE,
-      JPEG_FALLBACK_QUALITY
+    const jpegBlob = await acceptEncodedBlob(
+      await blobFromCanvas(canvas, JPEG_TYPE, JPEG_FALLBACK_QUALITY),
+      "jpeg",
     );
+    if (!jpegBlob) {
+      throw new Error("Avatar crop export failed.");
+    }
     return new File([jpegBlob], "avatar-crop.jpg", { type: JPEG_TYPE });
   }
 }
@@ -171,29 +182,19 @@ async function exportProfilePhotoMode(
   ctx.drawImage(img, sx, sy, sourceW, sourceH, 0, 0, width, height);
 
   try {
-    const blob = await blobFromCanvas(
-      canvas,
-      WEBP_TYPE,
-      PROFILE_PHOTO_WEBP_QUALITY
-    );
-    return new File([blob], "profile-photo.webp", { type: WEBP_TYPE });
-  } catch (webpErr) {
-    console.warn(
-      "[avatarCropExport] Profile Photo WebP export failed, trying JPEG",
-      webpErr
-    );
-    try {
-      const jpegBlob = await blobFromCanvas(
-        canvas,
-        JPEG_TYPE,
-        PROFILE_PHOTO_JPEG_QUALITY
-      );
-      return new File([jpegBlob], "profile-photo.jpg", { type: JPEG_TYPE });
-    } catch (jpegErr) {
-      const msg =
-        jpegErr instanceof Error ? jpegErr.message : String(jpegErr);
-      throw new Error(`Profile Photo export failed: ${msg}`);
-    }
+    const encoded = await encodePreferredWebpOrJpeg({
+      webpQuality: PROFILE_PHOTO_WEBP_QUALITY,
+      jpegQuality: PROFILE_PHOTO_JPEG_QUALITY,
+      jpegExtension: "jpg",
+      encode: (mime, quality) => blobFromCanvas(canvas, mime, quality),
+    });
+    const name =
+      encoded.format === "webp" ? "profile-photo.webp" : "profile-photo.jpg";
+    return new File([encoded.blob], name, { type: encoded.contentType });
+  } catch (exportErr) {
+    const msg =
+      exportErr instanceof Error ? exportErr.message : String(exportErr);
+    throw new Error(`Profile Photo export failed: ${msg}`);
   }
 }
 

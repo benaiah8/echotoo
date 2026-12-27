@@ -1,4 +1,5 @@
 // PERF: compress originals client-side before upload
+import { encodePreferredWebpOrJpeg } from "./imageEncodeIntegrity";
 import { isHeicOrHeifImageFile } from "./postImagePipeline";
 
 /**
@@ -43,7 +44,7 @@ export async function fileToBitmap(file: File, resizeWidth?: number) {
   }
 }
 
-function bitmapToBlob(bitmap: ImageBitmap, maxW: number, quality = 0.8) {
+async function bitmapToBlob(bitmap: ImageBitmap, maxW: number, quality = 0.8) {
   const ratio = bitmap.height / bitmap.width;
   const w = Math.min(bitmap.width, maxW);
   const h = Math.round(w * ratio);
@@ -51,12 +52,19 @@ function bitmapToBlob(bitmap: ImageBitmap, maxW: number, quality = 0.8) {
   const canvas = new OffscreenCanvas(w, h);
   const ctx = canvas.getContext("2d")!;
   ctx.drawImage(bitmap, 0, 0, w, h);
-  return canvas.convertToBlob({ type: "image/webp", quality });
+  const encoded = await encodePreferredWebpOrJpeg({
+    webpQuality: quality,
+    jpegQuality: quality,
+    jpegExtension: "jpg",
+    encode: (mime, encodeQuality) =>
+      canvas.convertToBlob({ type: mime, quality: encodeQuality }),
+  });
+  return encoded.blob;
 }
 
 export async function compressImage(file: File, maxW = 2000, quality = 0.85) {
   const bmp = isHeicOrHeifImageFile(file)
     ? await fileToBitmap(file, maxW)
     : await fileToBitmap(file);
-  return await bitmapToBlob(bmp, maxW, quality); // WebP
+  return await bitmapToBlob(bmp, maxW, quality);
 }

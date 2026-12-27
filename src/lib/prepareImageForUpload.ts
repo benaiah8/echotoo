@@ -1,4 +1,5 @@
 import { compressImage } from "./imageTools";
+import { labelledUploadBlob } from "./imageEncodeIntegrity";
 import {
   normalizeImageForUploadWithPolicy,
   POST_IMAGE_POLICY,
@@ -62,21 +63,28 @@ export const PROFILE_PHOTO_IMAGE_POLICY: ImageNormalizePolicy = {
 
 /**
  * Wrap a file already finalized by {@link exportProfilePhotoCropToFile}
- * (WebP/JPEG) without re-encoding. Throws if the type is unexpected.
+ * (WebP/JPEG) without re-encoding. Throws if the bytes are not WebP or JPEG.
  */
-export function preparedProfilePhotoFromExport(
+export async function preparedProfilePhotoFromExport(
   file: File
-): PreparedImageForUpload {
-  const type = (file.type || "").toLowerCase();
-  if (type === "image/webp") {
-    return { blob: file, contentType: "image/webp", extension: "webp" };
+): Promise<PreparedImageForUpload> {
+  const labelled = await labelledUploadBlob(file, "jpg");
+  if (!labelled) {
+    throw new Error(
+      "Profile Photo export must be WebP or JPEG before upload."
+    );
   }
-  if (type === "image/jpeg" || type === "image/jpg") {
-    return { blob: file, contentType: "image/jpeg", extension: "jpg" };
+  return labelled;
+}
+
+async function preparedFromCompressedBlob(
+  blob: Blob,
+): Promise<PreparedImageForUpload> {
+  const labelled = await labelledUploadBlob(blob, "jpg");
+  if (!labelled) {
+    throw new Error("Could not encode image (WebP and JPEG both failed)");
   }
-  throw new Error(
-    "Profile Photo export must be WebP or JPEG before upload."
-  );
+  return labelled;
 }
 
 /**
@@ -96,11 +104,7 @@ export async function prepareImageForUpload(
 ): Promise<PreparedImageForUpload> {
   if (options?.forceWebLegacy) {
     const blob = await compressImage(file, 1200, 0.78);
-    return {
-      blob,
-      contentType: "image/webp",
-      extension: "webp",
-    };
+    return preparedFromCompressedBlob(blob);
   }
 
   if (preset === "post") {
@@ -122,7 +126,7 @@ export async function prepareImageForUpload(
     const type = (file.type || "").toLowerCase();
     if (type === "image/webp" || type === "image/jpeg" || type === "image/jpg") {
       try {
-        return preparedProfilePhotoFromExport(file);
+        return await preparedProfilePhotoFromExport(file);
       } catch {
         /* fall through to normalize */
       }
@@ -158,9 +162,5 @@ export async function prepareImageForUpload(
   }
 
   const blob = await compressImage(file, 1200, 0.78);
-  return {
-    blob,
-    contentType: "image/webp",
-    extension: "webp",
-  };
+  return preparedFromCompressedBlob(blob);
 }

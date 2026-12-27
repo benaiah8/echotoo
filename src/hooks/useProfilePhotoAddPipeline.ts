@@ -213,7 +213,7 @@ export function useProfilePhotoAddPipeline({
         }
 
         for (const croppedFile of toUpload) {
-          const prepared = preparedProfilePhotoFromExport(croppedFile);
+          const prepared = await preparedProfilePhotoFromExport(croppedFile);
           const path = await uploadPreparedProfilePhoto(prepared, {
             userId: authUserId,
           });
