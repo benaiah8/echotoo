@@ -1,9 +1,10 @@
 /**
  * Interest Discovery backend activation gate.
  *
- * ON for local Vite development and for native iOS/Android candidate builds
- * (`ECHOTOO_BUILD_TARGET=ios|android`). Ordinary web production, `vite preview`,
- * and Vitest stay OFF so the public website is not activated by this candidate.
+ * ON for local Vite development and for explicitly authorized native testing
+ * candidates (`ECHOTOO_BUILD_TARGET=ios|android` plus
+ * `ECHOTOO_INTEREST_PREFS_CANDIDATE=1`). Ordinary public native builds, web
+ * production, `vite preview`, and Vitest stay OFF.
  *
  * When false:
  * - Do not call get_my_interest_preferences / set_my_interest_preferences

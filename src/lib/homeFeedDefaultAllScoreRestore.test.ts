@@ -202,6 +202,7 @@ describe("Default-All all_score restore — migration artifact contracts", () =>
       /HOME_INTEREST_PREFS_BACKEND_ENABLED[\s\S]*?import\.meta\.env\.DEV === true/
     );
     expect(gate).toContain("__ECHOTOO_NATIVE_CANDIDATE__");
+    expect(read("vite.config.ts")).toContain('process.env.ECHOTOO_INTEREST_PREFS_CANDIDATE === "1"');
   });
 
   it("client still skips Default-All legacy sort (expects server ranking)", () => {

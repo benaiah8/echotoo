@@ -3,7 +3,7 @@
 /** True only for the iOS App Store web build (ECHOTOO_BUILD_TARGET=ios). See vite.config.ts. */
 declare const __ECHOTOO_IOS_BUILD__: boolean;
 
-/** True for native iOS/Android candidate builds. Ordinary web builds stay false. */
+/** True only for an explicitly authorized native interest-preference testing candidate. */
 declare const __ECHOTOO_NATIVE_CANDIDATE__: boolean;
 
 /** False for Android and iOS release builds. Web keeps internal tools. */

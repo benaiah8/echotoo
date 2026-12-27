@@ -4,6 +4,11 @@ name: iOS TestFlight
 
 on:
   workflow_dispatch:
+    inputs:
+      interest_prefs_candidate:
+        description: "Enable interest preference persistence for this authorized native testing candidate only. Leave false for ordinary TestFlight."
+        type: boolean
+        default: false
 
 jobs:
   testflight:
@@ -142,9 +147,12 @@ jobs:
       # See vite.config.ts and capacitor.config.ts. Android/web builds do not set it.
       # Ordinary TestFlight omits ECHOTOO_IOS_STABILITY_DIAGNOSTICS. An explicitly
       # authorized diagnostic archive may set that flag to 1 on this build step.
+      # Interest preferences stay off unless this authorized testing candidate
+      # sets interest_prefs_candidate. ECHOTOO_BUILD_TARGET=ios alone is not enough.
       - name: Build web assets (iOS target)
         env:
           ECHOTOO_BUILD_TARGET: ios
+          ECHOTOO_INTEREST_PREFS_CANDIDATE: ${{ inputs.interest_prefs_candidate && '1' || '0' }}
         run: npm run build
 
       - name: Sync Capacitor iOS
