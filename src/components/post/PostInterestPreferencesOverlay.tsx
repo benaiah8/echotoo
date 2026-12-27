@@ -203,7 +203,7 @@ export default function PostInterestPreferencesOverlay({
       open={open}
       onClose={discard}
       transparentSheet
-      backdropVariant="strong"
+      backdropBlur={false}
       portalClassName="z-[130]"
       maxHeight="88vh"
       shrinkSheetToContent

@@ -26,7 +26,8 @@ describe("PostInterestPreferencesOverlay (Phase 4E.3)", () => {
     expect(src).toContain('from "../ui/BottomDrawer"');
     expect(src).toContain("bodyScrollable={false}");
     expect(src).toContain("transparentSheet");
-    expect(src).toContain("backdropVariant=\"strong\"");
+    expect(src).toContain("backdropBlur={false}");
+    expect(src).not.toContain("backdropVariant=\"strong\"");
     expect(src).not.toContain("handleFinalizePublish");
   });
 

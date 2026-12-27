@@ -84,6 +84,8 @@ describe("PostInterestPreferencesHost persistence (4E.5)", () => {
     expect(src).toContain("toast.success");
     expect(src).toContain("emitInterestPreferencesCommitted(saved)");
     expect(src).toContain("PostInterestPreferencesOverlay");
+    expect(src).toContain("backdropBlur={false}");
+    expect(src).not.toContain("backdropVariant=\"strong\"");
     expect(src).not.toContain("post.tags =");
   });
 

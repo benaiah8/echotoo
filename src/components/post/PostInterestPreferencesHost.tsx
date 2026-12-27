@@ -127,7 +127,7 @@ export default function PostInterestPreferencesHost({
         open
         onClose={onClose}
         transparentSheet
-        backdropVariant="strong"
+        backdropBlur={false}
         portalClassName="z-[130]"
         maxHeight="88vh"
         shrinkSheetToContent
@@ -160,7 +160,7 @@ export default function PostInterestPreferencesHost({
         open
         onClose={onClose}
         transparentSheet
-        backdropVariant="strong"
+        backdropBlur={false}
         portalClassName="z-[130]"
         maxHeight="88vh"
         shrinkSheetToContent
