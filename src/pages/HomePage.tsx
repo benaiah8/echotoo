@@ -162,6 +162,11 @@ import {
   type HomeVerticalFilterContext,
 } from "../lib/homeVerticalFilters";
 import { getMyInterestPreferences } from "../api/services/interestPreferences";
+import {
+  clearInterestPreferencesSnapshot,
+  readInterestPreferencesSnapshot,
+  rememberInterestPreferencesSnapshot,
+} from "../lib/homeInterestPrefsSnapshot";
 import type { InterestPreferences } from "../lib/interestPreferences";
 import { isHomeInterestPrefsBackendEnabled } from "../lib/homeInterestPrefsGate";
 import {
@@ -294,13 +299,11 @@ function HomePage() {
   const [committedInterestPrefs, setCommittedInterestPrefs] =
     useState<InterestPreferences>(() => inactiveHomeInterestPreferences());
   /**
-   * When the backend gate is ON, withhold the main Feed until prefs RPC succeeds
-   * so empty defaults cannot briefly (or permanently after error) expose excluded posts.
-   * Gate OFF / signed-out: ready immediately.
+   * Preference loading must not withhold ordinary Home discovery.
+   * A same-account snapshot may personalize immediately; otherwise ordinary
+   * discovery stays available until a successful load arrives.
    */
-  const [interestPrefsReady, setInterestPrefsReady] = useState(
-    () => !isHomeInterestPrefsBackendEnabled()
-  );
+  const [interestPrefsReady, setInterestPrefsReady] = useState(true);
   const [dateFilter, setDateFilter] = useState<HomeDateFilter>(
     INITIAL_HOME_DATE_FILTER
   );
@@ -617,25 +620,33 @@ function HomePage() {
       return;
     }
     if (!viewerProfileId) {
+      clearInterestPreferencesSnapshot();
       setCommittedInterestPrefs(inactiveHomeInterestPreferences());
       setInterestPrefsReady(true);
       return;
     }
+    const cached = readInterestPreferencesSnapshot(viewerProfileId);
+    if (cached) {
+      setCommittedInterestPrefs(cached);
+    } else {
+      setCommittedInterestPrefs(inactiveHomeInterestPreferences());
+    }
+    setInterestPrefsReady(true);
     let cancelled = false;
-    setInterestPrefsReady(false);
+    const viewerAtStart = viewerProfileId;
     (async () => {
       try {
         const prefs = await getMyInterestPreferences();
-        if (!cancelled) {
-          setCommittedInterestPrefs(prefs);
-          setInterestPrefsReady(true);
-        }
+        if (cancelled || viewerProfileIdRef.current !== viewerAtStart) return;
+        rememberInterestPreferencesSnapshot(viewerAtStart, prefs);
+        setCommittedInterestPrefs(prefs);
+        setInterestPrefsReady(true);
       } catch (err) {
-        if (!cancelled) {
-          handleError(err, "HomeInterestPreferencesLoad", true);
-          setInterestPrefsReady(false);
-          setError(getErrorMessage(err));
-        }
+        if (cancelled || viewerProfileIdRef.current !== viewerAtStart) return;
+        handleError(err, "HomeInterestPreferencesLoad", false);
+        const fallback = readInterestPreferencesSnapshot(viewerAtStart);
+        setCommittedInterestPrefs(fallback ?? inactiveHomeInterestPreferences());
+        setInterestPrefsReady(true);
       }
     })();
     return () => {
@@ -644,8 +655,6 @@ function HomePage() {
   }, [viewerProfileId]);
 
   const interestFeedFields = useMemo(() => {
-    // Fail closed: never treat unloaded defaults as authoritative exclusions.
-    if (!interestPrefsReady) return {};
     const opts = homeFeedInterestOptionsFromCommitted(committedInterestPrefs);
     if (!opts) return {};
     return {
@@ -1009,6 +1018,9 @@ function HomePage() {
           : undefined,
       });
       commitFilterScrollToTop(nextKey);
+      if (viewerProfileIdRef.current) {
+        rememberInterestPreferencesSnapshot(viewerProfileIdRef.current, prefs);
+      }
       setCommittedInterestPrefs(prefs);
       setInterestPrefsReady(true);
       setError(null);
@@ -2687,6 +2699,7 @@ function HomePage() {
             onCommittedInterestPreferencesChange={
               handleCommittedInterestPreferencesChange
             }
+            preferencesCanPersist={Boolean(viewerProfileId)}
           />
         )}
 

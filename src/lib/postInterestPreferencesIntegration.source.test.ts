@@ -147,5 +147,6 @@ describe("gate / auth visibility helpers in Post", () => {
     expect(gate).toContain(
       "import.meta.env.DEV === true && import.meta.env.MODE === \"development\""
     );
+    expect(gate).toContain("__ECHOTOO_NATIVE_CANDIDATE__");
   });
 });

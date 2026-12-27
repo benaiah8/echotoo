@@ -122,12 +122,13 @@ describe("Phase 3B interest prefs integration", () => {
     expect(d.interestedTags).toEqual(["coffee"]);
   });
 
-  it("HomePage / Overlay wire load-save behind local-dev-only gate", () => {
+  it("HomePage / Overlay wire load-save behind the candidate gate", () => {
     const home = read("src/pages/HomePage.tsx");
     const overlay = read("src/components/home/HomeFiltersOverlay.tsx");
     const gate = read("src/lib/homeInterestPrefsGate.ts");
     expect(gate).toContain('import.meta.env.DEV === true');
     expect(gate).toContain('import.meta.env.MODE === "development"');
+    expect(gate).toContain("__ECHOTOO_NATIVE_CANDIDATE__");
     expect(gate).not.toMatch(
       /HOME_INTEREST_PREFS_BACKEND_ENABLED(?::\s*boolean)?\s*=\s*true\s*;/
     );
@@ -135,11 +136,15 @@ describe("Phase 3B interest prefs integration", () => {
     expect(home).toContain("getMyInterestPreferences");
     expect(home).toContain("interestPrefsReady");
     expect(home).toContain("homeFeedInterestOptionsFromCommitted");
+    expect(home).toContain("readInterestPreferencesSnapshot");
+    expect(home).toContain("inactiveHomeInterestPreferences()");
+    expect(home).not.toContain("setInterestPrefsReady(false)");
     expect(home).toContain("setSelectedTags");
     expect(home).toContain("onApplyTemporaryTags");
     expect(overlay).toContain("saveMyInterestPreferences");
     expect(overlay).toContain("filterDraftToInterestPreferencesPatch");
     expect(overlay).toContain("onApplyTemporaryTags");
-    expect(overlay).toContain("disabled={!backendEnabled || prefsSaving || !prefsDirty}");
+    expect(overlay).toContain("disabled={!canSavePreferences || prefsSaving || !prefsDirty}");
+    expect(overlay).toContain("preferencesCanPersist");
   });
 });

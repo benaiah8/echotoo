@@ -201,6 +201,7 @@ describe("Default-All all_score restore — migration artifact contracts", () =>
     expect(gate).toMatch(
       /HOME_INTEREST_PREFS_BACKEND_ENABLED[\s\S]*?import\.meta\.env\.DEV === true/
     );
+    expect(gate).toContain("__ECHOTOO_NATIVE_CANDIDATE__");
   });
 
   it("client still skips Default-All legacy sort (expects server ranking)", () => {

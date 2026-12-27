@@ -154,6 +154,7 @@ export interface HomeTopBarProps {
   committedInterestPreferences?: InterestPreferences;
   onApplyTemporaryTags?: (tags: string[]) => void;
   onCommittedInterestPreferencesChange?: (prefs: InterestPreferences) => void;
+  preferencesCanPersist?: boolean;
 }
 
 export default function HomeTopBar({
@@ -189,6 +190,7 @@ export default function HomeTopBar({
   committedInterestPreferences,
   onApplyTemporaryTags,
   onCommittedInterestPreferencesChange,
+  preferencesCanPersist = false,
 }: HomeTopBarProps) {
   const compactFilterChips = buildHomeCompactFilterBarChips({
     dateFilter,
@@ -871,6 +873,7 @@ export default function HomeTopBar({
           onCommittedInterestPreferencesChange={
             onCommittedInterestPreferencesChange
           }
+          preferencesCanPersist={preferencesCanPersist}
         />
       </div>
     </>

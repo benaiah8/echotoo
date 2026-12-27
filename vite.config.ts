@@ -77,6 +77,7 @@ function generateMarketingLandingHtmlPlugin(): Plugin {
         // Web public prerender always uses non-iOS / Play-facing build defines.
         define: {
           __ECHOTOO_IOS_BUILD__: "false",
+          __ECHOTOO_NATIVE_CANDIDATE__: "false",
           __ECHOTOO_INTERNAL_TOOLS__: "false",
           __ECHOTOO_IOS_STABILITY_DIAGNOSTICS__: "false",
           __ECHOTOO_SOURCE_CHECKPOINT__: JSON.stringify("prerender"),
@@ -228,6 +229,7 @@ export default defineConfig({
   ],
   define: {
     __ECHOTOO_IOS_BUILD__: JSON.stringify(IS_IOS_BUILD),
+    __ECHOTOO_NATIVE_CANDIDATE__: JSON.stringify(IS_IOS_BUILD || IS_ANDROID_BUILD),
     __ECHOTOO_INTERNAL_TOOLS__: JSON.stringify(INCLUDE_INTERNAL_TOOLS),
     __ECHOTOO_IOS_STABILITY_DIAGNOSTICS__: JSON.stringify(
       INCLUDE_IOS_STABILITY_DIAGNOSTICS,

@@ -137,6 +137,7 @@ describe("Preferences tag browser scroll reliability", () => {
     expect(overlay).toContain("Save preferences");
     expect(gate).toContain('import.meta.env.DEV === true');
     expect(gate).toContain('import.meta.env.MODE === "development"');
+    expect(gate).toContain("__ECHOTOO_NATIVE_CANDIDATE__");
     expect(gate).not.toMatch(
       /HOME_INTEREST_PREFS_BACKEND_ENABLED(?::\s*boolean)?\s*=\s*true\s*;/
     );

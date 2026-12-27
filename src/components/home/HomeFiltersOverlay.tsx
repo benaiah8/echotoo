@@ -240,6 +240,8 @@ export type HomeFiltersOverlayProps = {
   onApplyTemporaryTags?: (tags: string[]) => void;
   /** After successful Save preferences RPC (gate ON only). */
   onCommittedInterestPreferencesChange?: (prefs: InterestPreferences) => void;
+  /** Guests can edit a local draft, but Save cannot persist without a session. */
+  preferencesCanPersist?: boolean;
 };
 
 export default function HomeFiltersOverlay({
@@ -260,6 +262,7 @@ export default function HomeFiltersOverlay({
   appliedTemporaryTags = [],
   onApplyTemporaryTags,
   onCommittedInterestPreferencesChange,
+  preferencesCanPersist = false,
 }: HomeFiltersOverlayProps) {
   const playAnimatedDismissRef = useRef<() => void>(() => {});
   const closingRef = useRef(false);
@@ -287,6 +290,7 @@ export default function HomeFiltersOverlay({
   const [prefsSaving, setPrefsSaving] = useState(false);
   const [prefsSaveError, setPrefsSaveError] = useState<string | null>(null);
   const backendEnabled = isHomeInterestPrefsBackendEnabled();
+  const canSavePreferences = backendEnabled && preferencesCanPersist;
   const prefsBaselineRef = useRef(committedInterestPreferences);
   prefsBaselineRef.current = committedInterestPreferences;
 
@@ -444,7 +448,7 @@ export default function HomeFiltersOverlay({
   );
 
   const savePreferences = async () => {
-    if (!backendEnabled || prefsSaving) return;
+    if (!canSavePreferences || prefsSaving) return;
     setPrefsSaving(true);
     setPrefsSaveError(null);
     try {
@@ -808,11 +812,13 @@ export default function HomeFiltersOverlay({
                   className={savePreferencesButtonClass}
                   aria-label="Save preferences"
                   data-home-interests-save="true"
-                  disabled={!backendEnabled || prefsSaving || !prefsDirty}
+                  disabled={!canSavePreferences || prefsSaving || !prefsDirty}
                   title={
-                    backendEnabled
+                    canSavePreferences
                       ? undefined
-                      : "Saving unlocks after the Interests update is enabled"
+                      : backendEnabled
+                        ? "Sign in to save preferences"
+                        : "Saving unlocks after the Interests update is enabled"
                   }
                   onClick={() => {
                     void savePreferences();
