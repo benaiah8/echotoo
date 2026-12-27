@@ -615,7 +615,66 @@ Windows source checks are not Swift compilation. The next authorized iOS archive
 
 ## Android DEX optimization backlog
 
-Google Play production release 2.4 (26) reported DEX code optimization below threshold, obfuscation at 1%, and a warning for optimization below 25%, with a displayed fix-by deadline of February 2027. Later work should review Android R8 and minification, obfuscation, Capacitor and native plugin keep rules, mapping-file handling, and a physical release regression pass. The current local Android project still has `minifyEnabled false`. This preparation pass does not change Gradle, R8, or ProGuard.
+Google Play production release 2.4 (26) reported DEX code optimization below threshold, obfuscation at 1%, and a warning for optimization below 25%, with a displayed fix-by deadline of February 2027. The 27 Dec 2026 Build 82 source-completion pass enabled local release minification. The Play warning stays open until a submitted optimized artifact is evaluated. Physical signed-release regression remains required.
+
+## Build 82 source completion, 27 Dec 2026
+
+Starting checkpoint: `9616eb1cbb543770b2c4adc7d5ee2c2c0542924f`. Independent discovery is in `review-artifacts/prelaunch-functional-discovery-2026-12-27/BUILD82-DISCOVERY.md`. This pass did not repeat that discovery or the earlier performance audits. Source remains the authority. Local tests, Windows Gradle, and HTTP measurements are not physical acceptance.
+
+### Completed source implementation
+
+Combined Discover `lifecycleContractPhase5I.source.test.ts` failed because commit `0cbce51` widened the hidden-tab guard to `if (!peopleActive || !followBrowsingRef.current)`. Hidden People still pauses page-0 work, records `people_inactive`, and `loadMore` still returns when `peopleActiveRef.current` is false. The test now asserts that pause contract. Ranking, pagination, and presentation were not changed. The same obsolete `if (!peopleActive)` string was also updated in `inactiveTabPhase5B.source.test.ts`. The 5I container assertion now matches the retained-pane helper `display: tabVisible(tab) ? "block" : "none"`.
+
+New public `media` uploads now send `cacheControl: "604800"`. That setting applies only to `uploadBlobToSupabaseStorage`, which writes `{userId}/post/{uuid}`, `{userId}/avatar/{uuid}`, and `{userId}/{kind}/{uuid}` with `upsert: false`. Replacement creates a new object URL. Existing stored objects were not rewritten. Direct delivery stays `getPublicUrl` → `/object/public/`. Compression, quality, dimensions, bounded residency, and media admission ownership are unchanged.
+
+The local gitignored Android project now enables release `minifyEnabled true` and `proguard-android-optimize.txt`. `shrinkResources` stays off. `proguard-rules.pro` stays empty. `versionCode` stays 28. Debug builds remain unminified.
+
+Interest-preference persistence stays behind the existing candidate gate. Build 82 testing uses `ECHOTOO_INTEREST_PREFS_CANDIDATE=1` with `ECHOTOO_BUILD_TARGET=ios|android`, and the iOS workflow input `interest_prefs_candidate=true`. Ordinary public native builds, web production, preview, and Vitest stay off. After successful cross-platform acceptance, a separately authorized production rollout can turn the same gate on for ordinary native and web builds. That rollout is not this milestone. The public website is not deployed here.
+
+### Local runtime verification
+
+On 27 Dec 2026, production `media` is a public bucket and `dm-images` is private. Sampled post, avatar, and comment objects store `cacheControl` `max-age=3600`. A GET of `/storage/v1/object/public/media/...` returned `Cache-Control: public, max-age=3600`, `CF-Cache-Status: HIT` or `MISS`, and `x-smart-cdn-access: public`. A HEAD of the same public URL returned `Cache-Control: private, no-cache` and `CF-Cache-Status: DYNAMIC`. An authenticated GET of the same object returned `private, max-age=3600, must-revalidate`. The earlier private/no-cache measurement matches HEAD. The later public one-hour measurement matches GET, which is the path `<img>` uses. This pass did not reproduce a 304 from `If-None-Match`. New uploads have not yet been observed with a seven-day public response, because this pass made no production writes.
+
+The Android candidate web bundle contains the interest-preference RPCs and `604800`, and omits Stability Report strings and the development profile-city message. Synchronized Android asset hashes matched `dist`. Debug APK assembly succeeded. Signed release APK and AAB assembly succeeded with R8. Mapping file `android/app/build/outputs/mapping/release/mapping.txt` was generated. Unminified release AAB DEX was 23,370,000 bytes across 3 files. Optimized release DEX was 4,939,008 bytes in 1 file. The Google Play optimization warning is not claimed resolved until Play evaluates a submitted artifact.
+
+`nativeAppLinksConfig.source.test.ts` still expects `com.apple.developer.associated-domains` in `ios/App/App/App.entitlements`. Current entitlements omit that key. Commit `a02ba3c` dropped Associated Domains until the provisioning profile was updated. Hosted `https://www.echotoo.com/.well-known/apple-app-site-association` and `assetlinks.json` are live. Cold and warm HTTPS handling remains in `HttpsContentDeepLinkListener`. Android App Links remain in the local manifest. Restoring the iOS entitlement without confirming the TestFlight profile includes Associated Domains can fail the archive, so this pass did not restore it.
+
+### Physical testing requirements
+
+Build 82 still needs installed-candidate checks for interest preferences, HEIC library photos, native iOS Current Location, reverse-scroll image re-admission, slow-network readiness, offline image behavior, and seven-day cache observation on newly uploaded public objects. Physical iOS cache behavior is not established by Windows HTTP measurements. A longer freshness lifetime does not guarantee offline availability, because browser and operating-system caches can evict resources. Deleted public objects may remain in previously populated caches until expiry.
+
+The signed optimized Android release needs a physical regression pass: cold start, login, Google and Apple sign-in, hangout and experience App Links, OAuth callback, push, camera, gallery photo and video, post video prepare/upload, profile crop, DM image, share, haptics, status bar, keyboard, in-app browser, native settings, and Current Location. A successful debug build is not that proof.
+
+iOS TestFlight must compile `EchoLocationPlugin.swift` and the HEIC detector. Windows source verification is not Swift compilation.
+
+### Backend release prerequisites
+
+No backend change was made. Outstanding owner items from the production security roadmap remain: Release B enforcement unapplied (`post_likes` publicly readable, broad follows reads); leaked-password protection off; RLS disabled on `public.spatial_ref_sys`; cron and HTTP-response retention candidates. Collection Saved/Liked visibility is already deployed. Enabling leaked-password protection is an Auth setting that needs owner approval. This pass did not check whether that toggle requires a paid plan.
+
+Separate execution recommendation: after Build 82 testing, decide leaked-password protection, then sequence Release B only after installed clients understand the denied result, then decide `spatial_ref_sys` and retention work. Do not combine those with the testing candidate dispatch.
+
+### Store compliance requirements
+
+App Store age-rating notices for Shared Location and Dating and Relationships must be completed before the next public update. Encryption export remains undeclared: `ITSAppUsesNonExemptEncryption` is absent, and linked SDK cryptography was not byte-audited. This record does not guess the compliance answers. Google Play Data Safety and Apple privacy forms remain with the store workstream. The live website still has to serve the December 18, 2026 Privacy Policy, Terms, and account-deletion page before public distribution.
+
+### Optional product decisions
+
+People Discover v3 stays off unless local Vite development sets `VITE_PEOPLE_DISCOVER_V3_LOCAL=1`. Welcome onboarding stays skipped because `SKIP_WELCOME_ONBOARDING` is true. `GamesPage` remains unrouted. These are not enabled here.
+
+### Owner action for iOS universal links
+
+1. In Apple Developer, enable Associated Domains on App ID `com.echotoo.app`.
+2. Regenerate the TestFlight provisioning profile so it includes Associated Domains.
+3. Restore `applinks:www.echotoo.com` in `ios/App/App/App.entitlements`, keeping push and Sign in with Apple.
+4. Archive only after that profile is the one used by the iOS workflow.
+
+Until those steps, HTTPS universal links on iOS remain incomplete. Custom URL schemes and Android App Links stay as they are.
+
+## App Store compliance backlog
+
+Age rating notices for Shared Location and Dating and Relationships must be completed before the next public app update. Review actual geographic and social discovery behavior, and keep user-generated content and messaging declarations truthful. China mainland distribution stays deferred unless explicitly authorized: do not submit the Security Assessment or AIGC declarations without verification. This pass does not change geographic release gates or app availability.
+
+Encryption export: the app uses Apple platform networking. Apple Sign-In hashes the nonce with Web Crypto `SHA-256`. No `ITSAppUsesNonExemptEncryption` declaration is present. Application source does not implement custom encryption or end-to-end encrypted messaging. Firebase, Google Sign-In, and other linked SDK cryptography was not byte-audited, so the exempt declaration is not added yet.
 
 ## App Store compliance backlog
 
