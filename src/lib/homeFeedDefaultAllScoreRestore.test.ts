@@ -196,13 +196,9 @@ describe("Default-All all_score restore — migration artifact contracts", () =>
     expect(rankedAt).toBeLessThan(limitAt);
   });
 
-  it("does not enable interest prefs client gate", () => {
-    const gate = read("src/lib/homeInterestPrefsGate.ts");
-    expect(gate).toMatch(
-      /HOME_INTEREST_PREFS_BACKEND_ENABLED[\s\S]*?import\.meta\.env\.DEV === true/
-    );
-    expect(gate).toContain("__ECHOTOO_NATIVE_CANDIDATE__");
-    expect(read("vite.config.ts")).toContain('process.env.ECHOTOO_INTEREST_PREFS_CANDIDATE === "1"');
+  it("keeps interest prefs available without a candidate flag", () => {
+    expect(read("vite.config.ts")).not.toContain("ECHOTOO_INTEREST_PREFS_CANDIDATE");
+    expect(read("src/pages/HomePage.tsx")).toContain("getMyInterestPreferences");
   });
 
   it("client still skips Default-All legacy sort (expects server ranking)", () => {

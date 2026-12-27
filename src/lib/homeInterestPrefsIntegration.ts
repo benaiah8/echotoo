@@ -1,6 +1,5 @@
 /**
- * Phase 3B — gate-safe Home preference + temporary Category wiring helpers.
- * Does not enable the backend gate.
+ * Home preference + temporary Category wiring helpers.
  */
 
 import type { FeedOptions } from "../api/queries/getPublicFeed";
@@ -12,21 +11,18 @@ import {
   homeFeedInterestCacheSegments,
   type HomeFeedInterestOptions,
 } from "./homeFeedInterest";
-import { isHomeInterestPrefsBackendEnabled } from "./homeInterestPrefsGate";
 
-/** Committed prefs used when gate is OFF (no RPC; no fake persistence). */
+/** Default prefs used for guests and before a successful preference read. */
 export function inactiveHomeInterestPreferences(): InterestPreferences {
   return { ...DEFAULT_INTEREST_PREFERENCES };
 }
 
 /**
- * Interest args for getPublicFeed* — empty when gate OFF so no RPC interest
- * parameters are sent.
+ * Interest args for getPublicFeed*. Empty when committed prefs are not loaded.
  */
 export function homeFeedInterestOptionsFromCommitted(
   prefs: InterestPreferences | null | undefined
 ): HomeFeedInterestOptions | undefined {
-  if (!isHomeInterestPrefsBackendEnabled()) return undefined;
   if (!prefs) return undefined;
   return {
     interestedTags: prefs.home_interested_tags,
@@ -43,7 +39,7 @@ export function homeInterestFeedKeySegment(
   return homeFeedInterestCacheSegments(opts).join("|");
 }
 
-/** Spread onto FeedOptions only when gate-enabled options exist. */
+/** Spread onto FeedOptions only when interest options exist. */
 export function spreadHomeFeedInterestOptions(
   opts: HomeFeedInterestOptions | undefined
 ): Pick<FeedOptions, "interestedTags" | "excludeTags" | "includeUntagged"> {

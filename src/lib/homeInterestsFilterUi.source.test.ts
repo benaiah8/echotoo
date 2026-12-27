@@ -27,7 +27,6 @@ describe("Preferences tag browser scroll reliability", () => {
   const category = read("src/components/home/HomeShowOnlyFilterSection.tsx");
   const catalog = read("src/lib/homeInterestTagCatalog.ts");
   const css = read("src/index.css");
-  const gate = read("src/lib/homeInterestPrefsGate.ts");
 
   it("Preferences uses shared bounded catalog and renders available chips (no batching)", () => {
     expect(HOME_INTEREST_STATIC_TAG_VOCABULARY.length).toBe(24);
@@ -130,18 +129,13 @@ describe("Preferences tag browser scroll reliability", () => {
     expect(prefs).toContain("onSelectedBoxKeyDown");
   });
 
-  it("preserves utilities, discard, and gated Save", () => {
+  it("preserves utilities, discard, and authenticated Save", () => {
     expect(prefs).toContain('data-home-interests-reset="true"');
     expect(prefs).toContain('data-home-interests-untagged="true"');
     expect(overlay).toContain("discardUnsavedPreferenceDraft");
     expect(overlay).toContain("Save preferences");
-    expect(gate).toContain('import.meta.env.DEV === true');
-    expect(gate).toContain('import.meta.env.MODE === "development"');
-    expect(gate).toContain("__ECHOTOO_NATIVE_CANDIDATE__");
-    expect(gate).toContain("ECHOTOO_INTEREST_PREFS_CANDIDATE=1");
-    expect(gate).not.toMatch(
-      /HOME_INTEREST_PREFS_BACKEND_ENABLED(?::\s*boolean)?\s*=\s*true\s*;/
-    );
+    expect(overlay).toContain("preferencesCanPersist");
+    expect(overlay).not.toContain("Saving unlocks after the Interests update is enabled");
     expect(catalog).toContain("HOME_INTEREST_STATIC_TAG_VOCABULARY");
     expect(catalog).toContain("HOME_PREFS_SELECTED_VISIBLE_ROWS");
   });

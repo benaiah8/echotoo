@@ -168,7 +168,6 @@ import {
   rememberInterestPreferencesSnapshot,
 } from "../lib/homeInterestPrefsSnapshot";
 import type { InterestPreferences } from "../lib/interestPreferences";
-import { isHomeInterestPrefsBackendEnabled } from "../lib/homeInterestPrefsGate";
 import {
   echoDebugNoteAppListener,
   echoDebugNoteFilterGesture,
@@ -612,13 +611,8 @@ function HomePage() {
     };
   }, [isHomeVisible]);
 
-  // Phase 3B/3N — load committed prefs once per authenticated viewer when gate ON.
+  // Load committed prefs once per authenticated viewer.
   useEffect(() => {
-    if (!isHomeInterestPrefsBackendEnabled()) {
-      setCommittedInterestPrefs(inactiveHomeInterestPreferences());
-      setInterestPrefsReady(true);
-      return;
-    }
     if (!viewerProfileId) {
       clearInterestPreferencesSnapshot();
       setCommittedInterestPrefs(inactiveHomeInterestPreferences());

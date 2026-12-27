@@ -34,7 +34,6 @@ import {
   startNextHomeFeedCycle,
   type HomeFeedCycleState,
 } from "./homeFeedCycle";
-import { HOME_INTEREST_PREFS_BACKEND_ENABLED } from "./homeInterestPrefsGate";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -288,8 +287,13 @@ describe("Ranking V2 — unseen / refresh (client cycle)", () => {
     expect(src).not.toContain("IntersectionObserver");
   });
 
-  it("21. production interest gate remains OFF", () => {
-    expect(HOME_INTEREST_PREFS_BACKEND_ENABLED).toBe(false);
+  it("21. ordinary builds keep interest preference loading available", () => {
+    const home = fs.readFileSync(
+      path.join(process.cwd(), "src/pages/HomePage.tsx"),
+      "utf8"
+    );
+    expect(home).toContain("getMyInterestPreferences");
+    expect(home).not.toContain("isHomeInterestPrefsBackendEnabled");
   });
 
   it("22. preference cache identity changes with interest segments (source)", () => {

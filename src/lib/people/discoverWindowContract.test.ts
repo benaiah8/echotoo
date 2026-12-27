@@ -50,8 +50,12 @@ describe("Discover v3 window contract", () => {
       scripts: { build: string; preview: string; dev: string };
     };
     const capacitor = readFileSync(resolve(process.cwd(), "capacitor.config.ts"), "utf8");
-    expect(pkg.scripts.dev).toBe("vite");
-    expect(pkg.scripts.build).toBe("tsc -b && vite build");
+    expect(pkg.scripts.dev).toBe(
+      "node scripts/ensure-native-location-permissions.mjs && vite"
+    );
+    expect(pkg.scripts.build).toBe(
+      "node scripts/ensure-native-location-permissions.mjs && tsc -b && vite build"
+    );
     expect(pkg.scripts.preview).toBe("vite preview");
     expect(capacitor).toContain('webDir: "dist"');
     const off = { dev: false, mode: "production", localOptIn: "1" };

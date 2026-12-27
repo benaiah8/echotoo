@@ -16,14 +16,6 @@ const DIR = path.dirname(fileURLToPath(import.meta.url));
 const IS_IOS_BUILD = process.env.ECHOTOO_BUILD_TARGET === "ios";
 const IS_ANDROID_BUILD = process.env.ECHOTOO_BUILD_TARGET === "android";
 /**
- * Interest-preference persistence for an explicitly authorized native testing
- * candidate. Ordinary public iOS/Android builds stay off unless this flag is 1.
- * Local Vite development still enables the feature through import.meta.env.DEV.
- */
-const INCLUDE_INTEREST_PREFS_CANDIDATE =
-  (IS_IOS_BUILD || IS_ANDROID_BUILD) &&
-  process.env.ECHOTOO_INTEREST_PREFS_CANDIDATE === "1";
-/**
  * Web keeps internal tools. Set ECHOTOO_INTERNAL_TOOLS=0 to disable them.
  * Android and iOS release targets omit them.
  */
@@ -85,7 +77,6 @@ function generateMarketingLandingHtmlPlugin(): Plugin {
         // Web public prerender always uses non-iOS / Play-facing build defines.
         define: {
           __ECHOTOO_IOS_BUILD__: "false",
-          __ECHOTOO_NATIVE_CANDIDATE__: "false",
           __ECHOTOO_INTERNAL_TOOLS__: "false",
           __ECHOTOO_IOS_STABILITY_DIAGNOSTICS__: "false",
           __ECHOTOO_SOURCE_CHECKPOINT__: JSON.stringify("prerender"),
@@ -237,7 +228,6 @@ export default defineConfig({
   ],
   define: {
     __ECHOTOO_IOS_BUILD__: JSON.stringify(IS_IOS_BUILD),
-    __ECHOTOO_NATIVE_CANDIDATE__: JSON.stringify(INCLUDE_INTEREST_PREFS_CANDIDATE),
     __ECHOTOO_INTERNAL_TOOLS__: JSON.stringify(INCLUDE_INTERNAL_TOOLS),
     __ECHOTOO_IOS_STABILITY_DIAGNOSTICS__: JSON.stringify(
       INCLUDE_IOS_STABILITY_DIAGNOSTICS,

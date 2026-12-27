@@ -52,7 +52,7 @@ interface PostMenuProps {
   onRequestReport?: () => void;
   /**
    * Interest Discovery: parent opens post-tag preference overlay.
-   * Parent gates on auth + HOME_INTEREST_PREFS_BACKEND_ENABLED + post tags.
+   * Parent gates on auth + post tags.
    */
   showInterestPreferences?: boolean;
   onRequestInterestPreferences?: () => void;

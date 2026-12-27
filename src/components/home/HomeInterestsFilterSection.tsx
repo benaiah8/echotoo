@@ -1,7 +1,6 @@
 /**
  * Preferences — two compact selected boxes + one shared tag browser.
- * Persists via owner RPCs when HOME_INTEREST_PREFS_BACKEND_ENABLED is true
- * (local Vite development only; production builds stay off).
+ * Persists via owner RPCs for an authenticated viewer.
  *
  * Bounded server catalog (Phase 4D.5) with static starter fallback.
  * One shared browser for Interested / Not Interested (no dual fetch).

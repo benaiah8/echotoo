@@ -670,6 +670,20 @@ People Discover v3 stays off unless local Vite development sets `VITE_PEOPLE_DIS
 
 Until those steps, HTTPS universal links on iOS remain incomplete. Custom URL schemes and Android App Links stay as they are.
 
+## Permanent product availability and environment consistency, 27 Dec 2026
+
+Starting checkpoint: `bdb343ab73ad7936284eca14ade031991592ea42`. This pass supersedes the earlier Build 82 and Build 83 candidate-only interest-preference activation instructions. Completed intended product functionality must be available by default across `npm run dev`, `npm run build`, `npm run preview`, Android debug and signed release, iOS TestFlight and App Store, Vercel preview, and Vercel production. Temporary development or candidate restrictions must not remain attached to completed features indefinitely. Any temporary product availability restriction must have an explicit purpose, completion condition, and removal requirement. Platform compatibility, security, privacy, authorization, and diagnostic restrictions remain legitimate. Future implementation work must not silently introduce new production-disabled product features.
+
+Interest-preference persistence is completed intended product functionality. Ordinary local, preview, Android, iOS, and production web builds include it without `ECHOTOO_INTEREST_PREFS_CANDIDATE`, `__ECHOTOO_NATIVE_CANDIDATE__`, or the TestFlight input `interest_prefs_candidate`. Authenticated Save, Interested and Not Interested persistence, Include untagged, Apply to People, and Post-level Update my interests use the existing owner-scoped RPCs. Guests still cannot persist. Failed preference reads still leave Home usable. Account-scoped snapshots and stale-response protection stay.
+
+Profile city persistence no longer throws on the Vite development server. The live profile-city UI already writes through `set_my_profile_location`. Ordinary local development uses the configured Supabase project, which on this workspace is production `otfbgcvxevwtybfltvuf`. That is the same write target already used by discovery-preference and profile-location persistence. Disposable isolation remains the geographic lab opt-in, which refuses a production URL. Discovery location changes still do not rewrite the public profile city.
+
+People Discover v3 stays a local ranking experiment behind `VITE_PEOPLE_DISCOVER_V3_LOCAL`. Combined Discover remains the accepted production list. Welcome onboarding stays skipped because `SKIP_WELCOME_ONBOARDING` is true. `GamesPage` remains an unrouted Coming soon placeholder, and `/games` still redirects Home. Admin management, internal tools, Stability Report, diagnostic routes, and WKWebView inspectability stay off ordinary builds.
+
+Deployment approval is separate from product availability. Completing a feature does not authorize a push to `main`, a public Vercel production deploy, a TestFlight upload, or a Google Play upload. The iOS TestFlight workflow checks out the branch selected for `workflow_dispatch` and does not force `main`. Pushing `origin/main` is documented as triggering Vercel production for `https://echotoo.com`. This repository has no Render deployment configuration. Live Vercel and Render dashboard settings were not changed and still need owner verification.
+
+The gitignored Android project keeps release `minifyEnabled true` and `proguard-android-optimize.txt`. `scripts/ensure-android-release-optimization.mjs` reapplies those settings after regeneration. Signing credentials stay untracked.
+
 ## App Store compliance backlog
 
 Age rating notices for Shared Location and Dating and Relationships must be completed before the next public app update. Review actual geographic and social discovery behavior, and keep user-generated content and messaging declarations truthful. China mainland distribution stays deferred unless explicitly authorized: do not submit the Security Assessment or AIGC declarations without verification. This pass does not change geographic release gates or app availability.

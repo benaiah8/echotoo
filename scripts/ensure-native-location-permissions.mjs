@@ -48,3 +48,4 @@ function ensureIos(path) {
 
 ensureAndroid("android/app/src/main/AndroidManifest.xml");
 ensureIos("ios/App/App/Info.plist");
+await import("./ensure-android-release-optimization.mjs");

@@ -16,7 +16,6 @@ import {
 } from "../../api/services/interestPreferences";
 import type { InterestPreferences } from "../../lib/interestPreferences";
 import { emitInterestPreferencesCommitted } from "../../lib/interestPreferencesEvents";
-import { isHomeInterestPrefsBackendEnabled } from "../../lib/homeInterestPrefsGate";
 import {
   decideInterestOnboardingGate,
   isInterestOnboardingSessionCurrent,
@@ -294,12 +293,6 @@ export default function OnboardingWrapper({
   const runInterestDiscoveryGate = useCallback(async () => {
     const uid = user?.id ?? null;
     if (!uid) {
-      await enterAppAfterInterestGate();
-      return;
-    }
-
-    const backendEnabled = isHomeInterestPrefsBackendEnabled();
-    if (!backendEnabled) {
       await enterAppAfterInterestGate();
       return;
     }

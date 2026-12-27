@@ -1,5 +1,5 @@
 /**
- * Phase 3B — gate-safe preference integration + draft baseline helpers.
+ * Preference integration + draft baseline helpers.
  */
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
@@ -14,10 +14,6 @@ import {
   addTemporaryTag,
   addInterestedTag,
 } from "./homeInterestFilterDraft";
-import {
-  HOME_INTEREST_PREFS_BACKEND_ENABLED,
-  isHomeInterestPrefsBackendEnabled,
-} from "./homeInterestPrefsGate";
 import {
   homeFeedInterestOptionsFromCommitted,
   homeInterestFeedKeySegment,
@@ -34,10 +30,11 @@ function read(rel: string): string {
 }
 
 describe("Phase 3B interest prefs integration", () => {
-  it("keeps backend gate OFF under Vitest (MODE=test)", () => {
+  it("keeps ordinary preference helpers available under Vitest", () => {
     expect(import.meta.env.MODE).toBe("test");
-    expect(HOME_INTEREST_PREFS_BACKEND_ENABLED).toBe(false);
-    expect(isHomeInterestPrefsBackendEnabled()).toBe(false);
+    expect(inactiveHomeInterestPreferences()).toEqual(
+      DEFAULT_INTEREST_PREFERENCES
+    );
   });
 
   it("maps prefs ↔ draft and discards to baseline without clearing temporary tags", () => {
@@ -70,14 +67,19 @@ describe("Phase 3B interest prefs integration", () => {
     expect(draftDiffersFromPreferenceBaseline(dirty, prefs)).toBe(false);
   });
 
-  it("gate OFF omits interest feed args even when prefs are non-default", () => {
+  it("maps committed prefs into interest feed args", () => {
     const prefs = {
       ...DEFAULT_INTEREST_PREFERENCES,
       home_interested_tags: ["coffee"],
       home_excluded_tags: ["loud"],
       home_include_untagged: false,
     };
-    expect(homeFeedInterestOptionsFromCommitted(prefs)).toBeUndefined();
+    expect(homeFeedInterestOptionsFromCommitted(prefs)).toEqual({
+      interestedTags: ["coffee"],
+      excludeTags: ["loud"],
+      includeUntagged: false,
+    });
+    expect(homeFeedInterestOptionsFromCommitted(null)).toBeUndefined();
     expect(spreadHomeFeedInterestOptions(undefined)).toEqual({});
     expect(homeInterestFeedKeySegment(undefined)).toBe("");
     expect(inactiveHomeInterestPreferences()).toEqual(
@@ -122,18 +124,10 @@ describe("Phase 3B interest prefs integration", () => {
     expect(d.interestedTags).toEqual(["coffee"]);
   });
 
-  it("HomePage / Overlay wire load-save behind the candidate gate", () => {
+  it("HomePage / Overlay wire load-save without a candidate gate", () => {
     const home = read("src/pages/HomePage.tsx");
     const overlay = read("src/components/home/HomeFiltersOverlay.tsx");
-    const gate = read("src/lib/homeInterestPrefsGate.ts");
-    expect(gate).toContain('import.meta.env.DEV === true');
-    expect(gate).toContain('import.meta.env.MODE === "development"');
-    expect(gate).toContain("__ECHOTOO_NATIVE_CANDIDATE__");
-    expect(read("vite.config.ts")).toContain("ECHOTOO_INTEREST_PREFS_CANDIDATE");
-    expect(gate).not.toMatch(
-      /HOME_INTEREST_PREFS_BACKEND_ENABLED(?::\s*boolean)?\s*=\s*true\s*;/
-    );
-    expect(home).toContain("isHomeInterestPrefsBackendEnabled");
+    expect(home).not.toContain("isHomeInterestPrefsBackendEnabled");
     expect(home).toContain("getMyInterestPreferences");
     expect(home).toContain("interestPrefsReady");
     expect(home).toContain("homeFeedInterestOptionsFromCommitted");

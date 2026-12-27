@@ -5,7 +5,6 @@
  * Existing users must not become eligible from the completion flag alone.
  */
 
-import { isHomeInterestPrefsBackendEnabled } from "./homeInterestPrefsGate";
 import {
   INTEREST_PREF_TAG_ARRAY_MAX,
   applyExclusionPrecedence,
@@ -33,8 +32,8 @@ export type InterestDiscoveryOnboardingEligibilityInput = {
    */
   firstTimeProfileCreationCompleted: boolean;
   /**
-   * Interest prefs backend gate. Defaults to {@link isHomeInterestPrefsBackendEnabled}
-   * when omitted (tests may override).
+   * Optional override for tests. Ordinary product code leaves this omitted,
+   * which keeps interest onboarding available.
    */
   backendEnabled?: boolean;
   /**
@@ -98,8 +97,7 @@ function mergeUniqueCap(
 export function isInterestDiscoveryOnboardingEligible(
   input: InterestDiscoveryOnboardingEligibilityInput
 ): boolean {
-  const backendEnabled =
-    input.backendEnabled ?? isHomeInterestPrefsBackendEnabled();
+  const backendEnabled = input.backendEnabled ?? true;
   if (!backendEnabled) return false;
   if (!input.isAuthenticated) return false;
   if (!input.firstTimeProfileCreationCompleted) return false;

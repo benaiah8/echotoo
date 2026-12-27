@@ -2,6 +2,24 @@
 
 This runbook covers the end-to-end release workflow for **EchoToo** across GitHub (`benaiah8/echotoo`), **iOS TestFlight / App Store** (via GitHub Actions), **Android Google Play** (signed local AAB on Windows), and **Vercel** web production (`https://echotoo.com`).
 
+Completed intended product functionality is available in ordinary development, preview, Android, iOS, and production web builds. Do not require candidate flags to turn those features on. Deployment approval is a separate owner decision.
+
+## 0. Testing-branch isolation before production rollout
+
+Use this path until the owner authorizes production rollout:
+
+1. Complete and commit source locally.
+2. Owner reviews the final checkpoint.
+3. Push the approved checkpoint to a dedicated testing branch. Do not push `main` for this testing pass.
+4. Generate TestFlight from that testing branch.
+5. Test Android locally and iOS through TestFlight.
+6. Use a Vercel Preview deployment of the testing branch where appropriate.
+7. Merge or push the approved checkpoint to `main` only after production rollout authorization.
+
+Pushing to `origin/main` is documented as triggering Vercel production for `https://echotoo.com`. That production deploy is not part of testing-branch verification. This repository has no Render workflow or `render.yaml`. If a Render service is connected in a dashboard, the owner must verify whether a `main` push deploys it. Do not change live Vercel or Render settings without approval.
+
+The iOS TestFlight workflow uses `actions/checkout@v4` with no forced `main` ref. `workflow_dispatch` builds the branch selected in the GitHub UI or by `gh workflow run --ref <testing-branch>`. Confirm the workflow log prints the expected `Selected SHA`.
+
 ---
 
 ## 1. Pre-Release Checklist & Version Bumping
@@ -27,19 +45,25 @@ Before tagging or pushing a release:
 
 ---
 
-## 2. Pushing Cleanly to GitHub `main`
+## 2. Pushing a testing branch, then later `main`
+
+Until production rollout is authorized, push only the dedicated testing branch. Pushing `main` is the production step in section 0.
 
 1. **Review `git status --short` carefully.** Stage only intentional release files, source changes, docs, and required SQL migrations.
 2. **Never stage or commit:**
    - Secrets or local env files: `.env`, `.env.local`, `.env.*`, `android/keystore.properties`, `*.keystore`, `scripts/certs/`
    - Scratch/temporary artifacts: `.tmp_*`, `tmp-*`, `graphify-out/`, `review-artifacts/`, `.graphifyignore`, `scripts/_*`, ad-hoc capture or one-off verification scripts
 3. **SQL migration line endings:** Keep files under `supabase/migrations/` with **LF** line endings (not CRLF) so migration hashes and tooling stay consistent across platforms. Do **not** run `supabase db push` or reapply migrations as part of a frontend/app release unless explicitly planned.
-4. **Commit and fast-forward `main`** (never force-push `main`):
+4. **Commit locally, then push the testing branch** (never force-push `main`):
    ```powershell
    git diff --cached --name-status
    git commit -m "release(<version>): <concise summary>"
+   git push -u origin HEAD:testing/<checkpoint-or-build>
+   ```
+   After production rollout authorization only:
+   ```powershell
    git checkout main
-   git merge --ff-only <release-branch>
+   git merge --ff-only <approved-branch>
    git push origin main
    ```
 
@@ -56,12 +80,14 @@ The iOS build runs on macOS in GitHub Actions (`.github/workflows/ios-testflight
 - **App Store Connect API:** `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID`, `APP_STORE_CONNECT_PRIVATE_KEY`
 
 ### Triggering & Monitoring
+- Dispatch TestFlight from the approved testing branch until production rollout is authorized. Do not use `main` for that testing candidate.
 - **Via GitHub CLI (Windows PowerShell):**
   ```powershell
-  gh workflow run ios-testflight.yml --ref main
+  gh workflow run ios-testflight.yml --ref testing/<checkpoint-or-build>
   gh run list --workflow=ios-testflight.yml --limit 5
   ```
-- **Via GitHub Web UI:** Open **Actions -> iOS TestFlight -> Run workflow -> Branch: `main` -> Run workflow**.
+- **Via GitHub Web UI:** Open **Actions -> iOS TestFlight -> Run workflow -> Branch: `testing/<checkpoint-or-build>` -> Run workflow**.
+- Ordinary TestFlight includes completed product functionality, including interest preferences. No candidate activation input is required.
 - **Build numbering:** `CURRENT_PROJECT_VERSION` is set to `${GITHUB_RUN_NUMBER}`, so each run automatically gets the next build number.
 - **TestFlight -> App Store flow:**
   1. Wait for the workflow to finish green and for Apple to finish processing the build in App Store Connect -> TestFlight.
@@ -78,6 +104,7 @@ The iOS build runs on macOS in GitHub Actions (`.github/workflows/ios-testflight
 - `.env` and `.env.local` present in the repo root with production `VITE_*` values.
 - `android/keystore.properties` present and pointing to the release keystore (`echotoo-release.keystore`; see `RELEASE_SIGNING_GUIDE.md` — never commit either file).
 - `versionCode` and `versionName` updated in `android/app/build.gradle`.
+- Release R8 settings present: `minifyEnabled true` and `proguard-android-optimize.txt`. `npm run build` reapplies them through `scripts/ensure-android-release-optimization.mjs` if the gitignored Android project was regenerated. `shrinkResources` stays off.
 - Java JDK / Gradle toolchain available.
 
 ### Build Commands (Windows PowerShell 5.1)
@@ -109,7 +136,7 @@ if ($gradleExit -ne 0) { throw "Gradle bundleRelease failed" }
 
 ## 5. Vercel Web Deployment & Verifying Live Legal Pages
 
-Pushing to `origin/main` triggers Vercel's production deployment for `https://echotoo.com`.
+Use Vercel Preview for a testing branch. Pushing to `origin/main` triggers Vercel's production deployment for `https://echotoo.com`. Do not push `main` merely to obtain a preview. Confirm the Vercel dashboard still treats `main` as Production and other branches as Preview; this pass did not change those live settings.
 
 After pushing `main`, wait 1–3 minutes for the Vercel build to complete and verify that the live legal pages reflect the latest effective dates:
 

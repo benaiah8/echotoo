@@ -5,7 +5,7 @@
  * The sheet is ~78% of the viewport and anchored to the bottom. The band
  * above it is a light dismiss scrim so the feed stays recognizable.
  *
- * Preferences opens in-sheet via footer Settings (backend gated off).
+ * Preferences opens in-sheet via footer Settings.
  */
 
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
@@ -48,7 +48,6 @@ import {
   filterDraftToInterestPreferencesPatch,
   interestPreferencesToFilterDraft,
 } from "../../lib/homeInterestFilterDraft";
-import { isHomeInterestPrefsBackendEnabled } from "../../lib/homeInterestPrefsGate";
 import { DEFAULT_COMPLETED_TAP_CLICK_DEDUPE_MS } from "../../lib/completedPointerTap";
 import {
   clearHomeFiltersOpenGesture,
@@ -289,8 +288,7 @@ export default function HomeFiltersOverlay({
   const [trackedOpen, setTrackedOpen] = useState(open);
   const [prefsSaving, setPrefsSaving] = useState(false);
   const [prefsSaveError, setPrefsSaveError] = useState<string | null>(null);
-  const backendEnabled = isHomeInterestPrefsBackendEnabled();
-  const canSavePreferences = backendEnabled && preferencesCanPersist;
+  const canSavePreferences = preferencesCanPersist;
   const prefsBaselineRef = useRef(committedInterestPreferences);
   prefsBaselineRef.current = committedInterestPreferences;
 
@@ -816,9 +814,7 @@ export default function HomeFiltersOverlay({
                   title={
                     canSavePreferences
                       ? undefined
-                      : backendEnabled
-                        ? "Sign in to save preferences"
-                        : "Saving unlocks after the Interests update is enabled"
+                      : "Sign in to save preferences"
                   }
                   onClick={() => {
                     void savePreferences();

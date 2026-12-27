@@ -58,7 +58,6 @@ import {
   buildPostReportDraftFromFeedItem,
   type ReportDraft,
 } from "../../types/report";
-import { isHomeInterestPrefsBackendEnabled } from "../../lib/homeInterestPrefsGate";
 import { normalizePostInterestTags } from "../../lib/postInterestPreferences";
 import {
   formatDateSummary,
@@ -317,7 +316,6 @@ export default function PostDetailBody({
 
   const showInterestPreferences =
     !composeFinalizeShell &&
-    isHomeInterestPrefsBackendEnabled() &&
     !!authState?.user &&
     post.status !== "draft" &&
     resolvedPostInterestTags.length > 0;

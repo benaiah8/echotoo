@@ -1,7 +1,9 @@
 /**
  * Optional public city. The database resolves the label from geo_places.
- * Development does not write a real profile location.
+ * Ordinary development and production builds persist through the owner RPC.
  */
+import { developmentGeographicWriteBlocked } from "./featureFlags";
+import { assertDisposableLabReady, geographicLabOptIn } from "./geographicLabGuard";
 import { supabase } from "./supabaseClient";
 
 export type PublicProfileCity = {
@@ -11,9 +13,10 @@ export type PublicProfileCity = {
 };
 
 export async function setMyProfileCity(placeId: number | null): Promise<PublicProfileCity> {
-  if (import.meta.env.DEV) {
-    throw new Error("profile city is not saved from the development server");
+  if (developmentGeographicWriteBlocked()) {
+    throw new Error("Couldn't save that city.");
   }
+  if (geographicLabOptIn()) await assertDisposableLabReady();
   const { data, error } = await supabase.rpc("set_my_profile_city", {
     p_place_id: placeId,
   });

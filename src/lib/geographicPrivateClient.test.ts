@@ -130,6 +130,14 @@ describe("private geographic client", () => {
       "This city can't be saved to your profile yet."
     );
     expect(notice).toContain('throw new Error("Couldn\'t save that city.")');
+    const profileCity = readFileSync("src/lib/profileCity.ts", "utf8");
+    expect(profileCity).not.toContain("profile city is not saved from the development server");
+    expect(profileCity).not.toContain("import.meta.env.DEV");
+    expect(profileCity).toContain("set_my_profile_city");
+    const r8 = readFileSync("scripts/ensure-android-release-optimization.mjs", "utf8");
+    expect(r8).toContain("minifyEnabled true");
+    expect(r8).toContain("proguard-android-optimize.txt");
+    expect(permissions).toContain("ensure-android-release-optimization.mjs");
   });
 
   it("records the closed international gate without treating a legacy call as closed", () => {

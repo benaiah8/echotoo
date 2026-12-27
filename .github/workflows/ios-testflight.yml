@@ -4,11 +4,6 @@ name: iOS TestFlight
 
 on:
   workflow_dispatch:
-    inputs:
-      interest_prefs_candidate:
-        description: "Enable interest preference persistence for this authorized native testing candidate only. Leave false for ordinary TestFlight."
-        type: boolean
-        default: false
 
 jobs:
   testflight:
@@ -16,6 +11,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      # workflow_dispatch checks out the branch selected in the GitHub UI or
+      # `gh workflow run --ref <branch>`. This workflow does not force main.
+      - name: Record selected source
+        run: |
+          set -eo pipefail
+          echo "Selected ref: ${GITHUB_REF}"
+          echo "Selected SHA: ${GITHUB_SHA}"
 
       # @capacitor/cli 8.x declares Node >= 22
       - name: Setup Node
@@ -147,12 +150,11 @@ jobs:
       # See vite.config.ts and capacitor.config.ts. Android/web builds do not set it.
       # Ordinary TestFlight omits ECHOTOO_IOS_STABILITY_DIAGNOSTICS. An explicitly
       # authorized diagnostic archive may set that flag to 1 on this build step.
-      # Interest preferences stay off unless this authorized testing candidate
-      # sets interest_prefs_candidate. ECHOTOO_BUILD_TARGET=ios alone is not enough.
+      # Ordinary TestFlight includes completed product functionality, including
+      # interest preferences. No candidate activation flag is required.
       - name: Build web assets (iOS target)
         env:
           ECHOTOO_BUILD_TARGET: ios
-          ECHOTOO_INTEREST_PREFS_CANDIDATE: ${{ inputs.interest_prefs_candidate && '1' || '0' }}
         run: npm run build
 
       - name: Sync Capacitor iOS

@@ -19,7 +19,6 @@ import {
   toggleTemporaryTag,
 } from "./homeInterestFilterDraft";
 import { DEFAULT_INTEREST_PREFERENCES } from "./interestPreferences";
-import { HOME_INTEREST_PREFS_BACKEND_ENABLED } from "./homeInterestPrefsGate";
 import {
   filterHomeInterestTagCatalog,
   getHomeInterestTagCatalog,
@@ -183,8 +182,8 @@ describe("home interest catalog + info + gate", () => {
     );
   });
 
-  it("backend gate stays off under Vitest", () => {
+  it("draft helpers stay independent of environment activation flags", () => {
     expect(import.meta.env.MODE).toBe("test");
-    expect(HOME_INTEREST_PREFS_BACKEND_ENABLED).toBe(false);
+    expect(EMPTY_HOME_INTEREST_FILTER_DRAFT.interestedTags).toEqual([]);
   });
 });

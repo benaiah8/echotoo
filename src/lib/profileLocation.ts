@@ -1,5 +1,5 @@
 /**
- * Private profile-location choice. Development does not write it.
+ * Private profile-location choice. Ordinary development and production builds persist it.
  * Automatic mode uses a confirmed device city. A browsing city is never accepted here.
  */
 import { developmentGeographicWriteBlocked } from "./featureFlags";

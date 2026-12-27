@@ -35,7 +35,7 @@ describe("Post / PostDetailBody tag resolve + mount (4E.4)", () => {
   it("Post resolves post?.tags ?? tagsProp and mounts host", () => {
     const src = read("src/components/Post.tsx");
     expect(src).toContain("normalizePostInterestTags(post?.tags ?? tagsProp)");
-    expect(src).toContain("isHomeInterestPrefsBackendEnabled()");
+    expect(src).toContain("!!authState?.user");
     expect(src).toContain("showInterestPreferences={showInterestPreferences}");
     expect(src).toContain("onRequestInterestPreferences={handleRequestInterestPreferences}");
     expect(src).toContain("PostInterestPreferencesHost");
@@ -139,17 +139,10 @@ describe("Home committed prefs sync (4E.5)", () => {
 });
 
 describe("gate / auth visibility helpers in Post", () => {
-  it("menu action requires gate + auth + tags (source)", () => {
+  it("menu action requires auth + tags (source)", () => {
     const post = read("src/components/Post.tsx");
-    expect(post).toContain("isHomeInterestPrefsBackendEnabled()");
+    expect(post).not.toContain("isHomeInterestPrefsBackendEnabled()");
     expect(post).toContain("!!authState?.user");
     expect(post).toContain("resolvedPostInterestTags.length > 0");
-    // Gate constant itself unchanged
-    const gate = read("src/lib/homeInterestPrefsGate.ts");
-    expect(gate).toContain(
-      "import.meta.env.DEV === true && import.meta.env.MODE === \"development\""
-    );
-    expect(gate).toContain("__ECHOTOO_NATIVE_CANDIDATE__");
-    expect(gate).toContain("ECHOTOO_INTEREST_PREFS_CANDIDATE=1");
   });
 });
