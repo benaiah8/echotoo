@@ -17,8 +17,12 @@ describe("Phase 5B inactive tab efficiency (source)", () => {
   const app = read("App.tsx");
 
   it("gates Combined page-0 on People visibility and stale generation", () => {
-    expect(combined).toContain("if (!peopleActive)");
+    expect(combined).toContain("if (!peopleActive || !followBrowsingRef.current)");
+    expect(combined).toContain(
+      "if (!peopleActive && (loadedIdentityRef.current !== identity || !hasLoadedRef.current))"
+    );
     expect(combined).toContain('reason: "people_inactive"');
+    expect(combined).toContain("peopleActiveRef.current === true");
     expect(combined).toContain("isStillCurrent:");
     expect(combined).toContain("loadedIdentityRef");
     expect(combined).toContain("if (!peopleActiveRef.current) return");

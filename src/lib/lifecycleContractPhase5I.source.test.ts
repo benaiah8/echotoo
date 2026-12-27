@@ -49,7 +49,12 @@ describe("Phase 5I lifecycle contract", () => {
   });
 
   it("suspends People and Messages work while inactive without unmounting the shell", () => {
-    expect(hook).toContain("if (!peopleActive)");
+    expect(hook).toContain("if (!peopleActive || !followBrowsingRef.current)");
+    expect(hook).toContain(
+      "if (!peopleActive && (loadedIdentityRef.current !== identity || !hasLoadedRef.current))"
+    );
+    expect(hook).toContain('reason: "people_inactive"');
+    expect(hook).toContain("peopleActiveRef.current === true");
     expect(hook).toContain("if (!peopleActiveRef.current) return");
     expect(combined).toContain("if (!visible) return null");
     expect(combined).toContain("if (!visibleRef.current) return");
@@ -58,10 +63,12 @@ describe("Phase 5I lifecycle contract", () => {
       "enabled: Boolean(viewerUserId) && messagesListsOpened"
     );
     expect(inbox).toContain("if (!messagesListsOpenedRef.current)");
-    expect(container).toContain('display: tabVisible("home") ? "block" : "none"');
-    expect(container).toContain('display: tabVisible("people") ? "block" : "none"');
+    expect(container).toContain('display: tabVisible(tab) ? "block" : "none"');
+    expect(container).toContain('paneStyle("home")');
+    expect(container).toContain('paneStyle("people")');
+    expect(container).toContain('paneStyle("messages")');
     expect(container).toContain(
-      'display: tabVisible("messages") ? "block" : "none"'
+      'display: tabVisible("notifications") ? "block" : "none"'
     );
     expect(container).not.toContain("content-visibility");
   });
