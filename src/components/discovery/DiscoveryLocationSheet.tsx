@@ -16,9 +16,9 @@ import {
 } from "../../lib/discoveryLocationSelector";
 import {
   getDiscoveryLocationState,
-  readDiscoveryPreferenceStamp,
   subscribeDiscoveryLocation,
 } from "../../lib/discoveryLocation";
+import { presentDiscoveryLocationSaveNotice } from "../../lib/discoveryLocationSaveNotice";
 import { closeDiscoveryLocationSheet } from "../../lib/discoveryLocationSheet";
 import {
   deviceReadAllowed,
@@ -87,6 +87,7 @@ export function DiscoveryLocationSheet() {
   const [translateY, setTranslateY] = useState(0);
   const [dragTransition, setDragTransition] = useState(false);
   const searchEpoch = useRef(0);
+  const saveNoticeEpoch = useRef(0);
   const searchRef = useRef<HTMLInputElement>(null);
   const closingRef = useRef(false);
   const dragRef = useRef<{ id: number; x: number; y: number; t: number } | null>(null);
@@ -134,6 +135,8 @@ export function DiscoveryLocationSheet() {
   const dismiss = () => {
     if (closingRef.current) return;
     closingRef.current = true;
+    saveNoticeEpoch.current += 1;
+    setLocating(false);
     const reduced =
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -248,9 +251,11 @@ export function DiscoveryLocationSheet() {
       setResults([]);
       setLocating(false);
       setAppliedPulse(true);
-      if (readDiscoveryPreferenceStamp().choicePending) {
-        setNotice("Location applied on this device. Saving is still in progress.");
-      }
+      const noticeEpoch = ++saveNoticeEpoch.current;
+      void presentDiscoveryLocationSaveNotice({
+        isCurrent: () => saveNoticeEpoch.current === noticeEpoch && !closingRef.current,
+        setNotice,
+      });
       await maybeOfferProfileCity(result.placeId, "automatic");
     } catch {
       setLocating(false);
@@ -278,9 +283,11 @@ export function DiscoveryLocationSheet() {
       setResults([]);
       setApplying(false);
       setAppliedPulse(true);
-      if (readDiscoveryPreferenceStamp().choicePending) {
-        setNotice("Location applied on this device. Saving is still in progress.");
-      }
+      const noticeEpoch = ++saveNoticeEpoch.current;
+      void presentDiscoveryLocationSaveNotice({
+        isCurrent: () => saveNoticeEpoch.current === noticeEpoch && !closingRef.current,
+        setNotice,
+      });
       await maybeOfferProfileCity(city.geonameId, "manual");
     } catch {
       setApplying(false);
@@ -384,7 +391,15 @@ export function DiscoveryLocationSheet() {
               ].join(" ")}
               aria-labelledby={titleId}
               data-discovery-location-summary={draft.deviceFix ? "device" : "chosen"}
+              data-discovery-location-acquiring={locating ? "true" : "false"}
             >
+              {locating ? (
+                <span
+                  aria-hidden
+                  data-discovery-location-loading-outline="true"
+                  className="discovery-location-loading-outline pointer-events-none absolute inset-0 rounded-2xl"
+                />
+              ) : null}
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <h2
