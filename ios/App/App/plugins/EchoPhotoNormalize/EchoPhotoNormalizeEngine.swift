@@ -177,24 +177,78 @@ enum EchoPhotoNormalizeEngine {
         return lower.contains("heic") || lower.contains("heif")
     }
 
+    /// ISO BMFF `ftyp` brands are four raw bytes. Do not decode the header as
+    /// ASCII: `meta` and size fields after the brand list often contain bytes
+    /// >= 0x80, and Foundation's `.ascii` decode then returns nil.
+    private static let heifBrands: Set<[UInt8]> = [
+        Array("heic".utf8),
+        Array("heix".utf8),
+        Array("heim".utf8),
+        Array("heis".utf8),
+        Array("hevc".utf8),
+        Array("hevx".utf8),
+        Array("mif1".utf8),
+        Array("msf1".utf8),
+        Array("heif".utf8),
+    ]
+
     private static func isHeifContainer(_ url: URL) -> Bool {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
         defer { try? handle.close() }
-        let data = handle.readData(ofLength: 64)
-        guard data.count >= 12 else { return false }
-        let bytes = [UInt8](data)
-        guard bytes[4] == UInt8(ascii: "f"),
-              bytes[5] == UInt8(ascii: "t"),
-              bytes[6] == UInt8(ascii: "y"),
-              bytes[7] == UInt8(ascii: "p")
+        let prefix = handle.readData(ofLength: 16)
+        guard prefix.count >= 16 else { return false }
+        let header = [UInt8](prefix)
+        guard header[4] == UInt8(ascii: "f"),
+              header[5] == UInt8(ascii: "t"),
+              header[6] == UInt8(ascii: "y"),
+              header[7] == UInt8(ascii: "p")
         else { return false }
-        let brands = String(data: data.subdata(in: 8..<data.count), encoding: .ascii)?.lowercased() ?? ""
-        return brands.contains("heic")
-            || brands.contains("heif")
-            || brands.contains("heix")
-            || brands.contains("heim")
-            || brands.contains("hevc")
-            || brands.contains("mif1")
-            || brands.contains("msf1")
+
+        let declaredSize =
+            (UInt32(header[0]) << 24) |
+            (UInt32(header[1]) << 16) |
+            (UInt32(header[2]) << 8) |
+            UInt32(header[3])
+        let boxLimit: Int
+        if declaredSize == 1 {
+            return false
+        } else if declaredSize == 0 {
+            boxLimit = 256
+        } else if declaredSize < 16 {
+            return false
+        } else {
+            boxLimit = min(Int(declaredSize), 256)
+        }
+
+        var data = prefix
+        if boxLimit > prefix.count {
+            data.append(handle.readData(ofLength: boxLimit - prefix.count))
+        }
+        let bytes = [UInt8](data)
+        guard bytes.count >= 16 else { return false }
+
+        if brandIsHeif(bytes, offset: 8) { return true }
+        var offset = 16
+        while offset + 4 <= bytes.count && offset + 4 <= boxLimit {
+            if brandIsHeif(bytes, offset: offset) { return true }
+            offset += 4
+        }
+        return false
+    }
+
+    private static func brandIsHeif(_ bytes: [UInt8], offset: Int) -> Bool {
+        guard offset + 4 <= bytes.count else { return false }
+        let brand = [
+            asciiLower(bytes[offset]),
+            asciiLower(bytes[offset + 1]),
+            asciiLower(bytes[offset + 2]),
+            asciiLower(bytes[offset + 3]),
+        ]
+        return heifBrands.contains(brand)
+    }
+
+    private static func asciiLower(_ byte: UInt8) -> UInt8 {
+        if byte >= 65 && byte <= 90 { return byte + 32 }
+        return byte
     }
 }

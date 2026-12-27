@@ -83,6 +83,8 @@ describe("EchoPhotoNormalize stays isolated", () => {
     expect(ios).toContain("CGImageSourceCreateThumbnailAtIndex");
     expect(ios).toContain("kCGImageSourceThumbnailMaxPixelSize");
     expect(ios).toContain("kCGImageSourceCreateThumbnailWithTransform");
+    expect(ios).toContain("brandIsHeif");
+    expect(ios).not.toContain("encoding: .ascii");
     expect(ios).not.toContain("UIImage(data:");
 
     const pipeline = read("src/lib/postImagePipeline.ts");
