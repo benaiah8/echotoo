@@ -1070,6 +1070,38 @@ input:focus {
   animation: none;
   content-visibility: auto;
   contain-intrinsic-size: auto var(--feed-item-intrinsic-height, 36rem);
+  /* Paint containment clips the avatar ring. Negative margin keeps occupied geometry. */
+  padding-inline: 2px;
+  margin-inline: -2px;
+}
+
+.discovery-location-loading-outline {
+  box-sizing: border-box;
+  border: 2px solid color-mix(in oklab, var(--brand) 78%, transparent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .discovery-location-loading-outline {
+    border-color: color-mix(in oklab, var(--brand) 34%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--brand) 55%, transparent);
+    animation: discovery-location-outline-pulse 1.15s ease-in-out infinite;
+  }
+}
+
+@keyframes discovery-location-outline-pulse {
+  0%,
+  100% {
+    border-color: color-mix(in oklab, var(--brand) 28%, transparent);
+  }
+  50% {
+    border-color: color-mix(in oklab, var(--brand) 88%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .discovery-location-loading-outline {
+    animation: none;
+  }
 }
 
 /* Logo utilities */
