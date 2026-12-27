@@ -70,6 +70,7 @@ import {
 import {
   NEAR_BOTTOM_THRESHOLD_PX,
   INVITE_THREAD_SCROLL_PAD_TOP_PX,
+  CONVERSATION_BOTTOM_FADE_PX,
   useInviteThreadKeyboardLayout,
 } from "../../components/notifications/invite-thread/useInviteThreadKeyboardLayout";
 import {
@@ -1225,7 +1226,7 @@ export default function DirectMessagePage() {
     bottomChromeContentRef,
     scrollPadTop,
     scrollPadBottom,
-    bottomChromeContentHeightPx,
+    bottomChromeOuterHeightPx,
     composerBottomGap,
     keyboardOpen,
     composerFocused,
@@ -1247,6 +1248,7 @@ export default function DirectMessagePage() {
     ],
     scrollPadTopExtraPx: planSourceContextExtraPx,
     scrollPadBottomFallbackPx: DM_SCROLL_PAD_BOTTOM_FALLBACK_PX,
+    scrollPadBottomFadePx: CONVERSATION_BOTTOM_FADE_PX,
     shouldPinBottomRef,
   });
 
@@ -3104,7 +3106,9 @@ export default function DirectMessagePage() {
                 ? message
                 : message.includes("HEIC") || message.includes("HEIF")
                   ? "Couldn't read this HEIC photo on this device. Try a JPEG or PNG."
-                  : "Couldn't prepare that photo."
+                  : message.includes("Could not encode image")
+                    ? "Couldn't prepare that photo. Try a JPEG or PNG."
+                    : "Couldn't prepare that photo."
         );
         return;
       }
@@ -5032,7 +5036,7 @@ export default function DirectMessagePage() {
         aria-hidden
         className="pointer-events-none absolute left-0 right-0 z-[19] h-7 bg-gradient-to-t from-[var(--bg)] to-transparent"
         style={{
-          bottom: `calc(${bottomChromeContentHeightPx}px + (${composerBottomGap}))`,
+          bottom: `${bottomChromeOuterHeightPx}px`,
         }}
       />
 

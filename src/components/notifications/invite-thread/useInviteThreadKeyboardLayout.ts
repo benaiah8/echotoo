@@ -13,55 +13,47 @@ export const INVITE_THREAD_SCROLL_PAD_TOP_PX = 120;
 export const INVITE_THREAD_SCROLL_PAD_BOTTOM_FALLBACK_PX = 148;
 
 /** Extra space below messages so the last bubble clears the floating chrome. */
-const SCROLL_BOTTOM_EXTRA_PX = 8;
+export const SCROLL_BOTTOM_EXTRA_PX = 8;
 
-/** Matches composerBottomGap `+ 0.375rem` on Android. */
-const COMPOSER_KEYBOARD_EXTRA_PX = 6;
+/** Matches composerBottomGap `+ 0.375rem` while the keyboard is open. */
+export const COMPOSER_KEYBOARD_EXTRA_PX = 6;
 
-/** Matches composerBottomGap `+ 0.875rem` on iOS. */
-const IOS_COMPOSER_KEYBOARD_EXTRA_PX = 14;
-
-/** Matches composerBottomGap `max(0.375rem, …)` floor on iOS. */
-const IOS_COMPOSER_KEYBOARD_FLOOR_PX = 6;
-
-/** Matches `min(24px, var(--safe-area-bottom-layout))` cap on iOS. */
-const IOS_SAFE_AREA_CAP_PX = 24;
+/** DM thread bottom fade (`h-7`). Invite threads pass 0. */
+export const CONVERSATION_BOTTOM_FADE_PX = 28;
 
 /** Auto-scroll when within this distance of the bottom (px). */
 export const NEAR_BOTTOM_THRESHOLD_PX = 100;
 
-function readLayoutSafeBottomPx(): number {
-  if (typeof document === "undefined") return 0;
-  try {
-    const probe = document.createElement("div");
-    probe.style.cssText =
-      "position:fixed;bottom:0;left:0;padding-bottom:var(--safe-area-bottom-layout);visibility:hidden;pointer-events:none;";
-    document.body.appendChild(probe);
-    const px = parseFloat(getComputedStyle(probe).paddingBottom || "0");
-    document.body.removeChild(probe);
-    return Number.isFinite(px) ? Math.max(0, px) : 0;
-  } catch {
-    return 0;
-  }
+/**
+ * Occupied bottom reserve from the measured outer composer chrome.
+ * Keyboard lift is already inside that outer height, so it is not added again.
+ */
+export function conversationScrollPadBottomPx(input: {
+  fallbackPx: number;
+  outerChromeHeightPx: number;
+  fadePx?: number;
+  extraPx?: number;
+}): number {
+  const fadePx = Math.max(0, input.fadePx ?? 0);
+  const extraPx = Math.max(0, input.extraPx ?? SCROLL_BOTTOM_EXTRA_PX);
+  return Math.max(
+    input.fallbackPx,
+    Math.max(0, input.outerChromeHeightPx) + fadePx + extraPx,
+  );
 }
 
-/** Numeric lift applied via composerBottomGap — used to extend scroll reserve. */
-function keyboardLiftForScrollPx(
+/** Composer resting / keyboard gap. Open-keyboard iOS uses the same lift as Android. */
+export function composerBottomGapValue(
   keyboardInsetRoundedPx: number,
   isIOSDevice: boolean,
-): number {
-  if (keyboardInsetRoundedPx <= 0) return 0;
-
-  if (isIOSDevice) {
-    const safePx = readLayoutSafeBottomPx();
-    const adjusted =
-      keyboardInsetRoundedPx -
-      Math.min(IOS_SAFE_AREA_CAP_PX, safePx) +
-      IOS_COMPOSER_KEYBOARD_EXTRA_PX;
-    return Math.max(IOS_COMPOSER_KEYBOARD_FLOOR_PX, adjusted);
+): string {
+  if (keyboardInsetRoundedPx > 0) {
+    return `calc(${keyboardInsetRoundedPx}px + 0.375rem)`;
   }
-
-  return keyboardInsetRoundedPx + COMPOSER_KEYBOARD_EXTRA_PX;
+  if (isIOSDevice) {
+    return "max(0.5rem, calc(var(--safe-area-bottom-layout) - 20px))";
+  }
+  return "max(0.5rem, var(--safe-area-bottom-layout))";
 }
 
 function runAfterLayoutSettled(fn: () => void) {
@@ -85,6 +77,11 @@ export type UseInviteThreadKeyboardLayoutOptions = {
    */
   scrollPadBottomFallbackPx?: number;
   /**
+   * Height of a fade that sits above the composer chrome. DM threads use 28.
+   * Invite threads leave this at 0.
+   */
+  scrollPadBottomFadePx?: number;
+  /**
    * When true (e.g. DM pin_bottom), chrome/pad height changes re-pin even if
    * composer is unfocused and keyboard is closed (M3B).
    */
@@ -96,6 +93,7 @@ export function useInviteThreadKeyboardLayout({
   measureChrome,
   remeasureDeps,
   scrollPadBottomFallbackPx = INVITE_THREAD_SCROLL_PAD_BOTTOM_FALLBACK_PX,
+  scrollPadBottomFadePx = 0,
   scrollPadTopExtraPx = 0,
   shouldPinBottomRef,
 }: UseInviteThreadKeyboardLayoutOptions) {
@@ -105,8 +103,9 @@ export function useInviteThreadKeyboardLayout({
   const bottomChromeOuterRef = useRef<HTMLDivElement>(null);
   const bottomChromeContentRef = useRef<HTMLDivElement>(null);
 
-  const [bottomChromeContentHeightPx, setBottomChromeContentHeightPx] =
-    useState(scrollPadBottomFallbackPx);
+  const [bottomChromeOuterHeightPx, setBottomChromeOuterHeightPx] = useState(
+    scrollPadBottomFallbackPx,
+  );
   const [composerFocused, setComposerFocused] = useState(false);
 
   const prevKeyboardOpenRef = useRef(false);
@@ -114,27 +113,18 @@ export function useInviteThreadKeyboardLayout({
   const keyboardInsetRoundedPx = Math.max(0, Math.round(keyboardInsetPx));
   const isIOSDevice = isIOS();
 
-  const composerBottomGap = isIOSDevice
-    ? keyboardInsetRoundedPx > 0
-      ? `max(0.375rem, calc(${keyboardInsetRoundedPx}px - min(24px, var(--safe-area-bottom-layout)) + 0.875rem))`
-      : "max(0.5rem, calc(var(--safe-area-bottom-layout) - 20px))"
-    : keyboardInsetRoundedPx > 0
-      ? `calc(${keyboardInsetRoundedPx}px + 0.375rem)`
-      : "max(0.5rem, var(--safe-area-bottom-layout))";
+  const composerBottomGap = composerBottomGapValue(
+    keyboardInsetRoundedPx,
+    isIOSDevice,
+  );
 
   const scrollPadTop = `calc(env(safe-area-inset-top, 0px) + ${INVITE_THREAD_SCROLL_PAD_TOP_PX + Math.max(0, scrollPadTopExtraPx)}px)`;
 
-  const keyboardLiftPx =
-    keyboardOpen && keyboardInsetRoundedPx > 0
-      ? keyboardLiftForScrollPx(keyboardInsetRoundedPx, isIOSDevice)
-      : 0;
-
-  const scrollPadBottomPx = Math.max(
-    scrollPadBottomFallbackPx,
-    bottomChromeContentHeightPx +
-      (keyboardLiftPx > 0 ? keyboardLiftPx : 0) +
-      SCROLL_BOTTOM_EXTRA_PX,
-  );
+  const scrollPadBottomPx = conversationScrollPadBottomPx({
+    fallbackPx: scrollPadBottomFallbackPx,
+    outerChromeHeightPx: bottomChromeOuterHeightPx,
+    fadePx: scrollPadBottomFadePx,
+  });
   const scrollPadBottom = `${scrollPadBottomPx}px`;
 
   const getDistanceFromBottom = useCallback(() => {
@@ -180,7 +170,7 @@ export function useInviteThreadKeyboardLayout({
 
   useEffect(() => {
     if (!open) {
-      setBottomChromeContentHeightPx(scrollPadBottomFallbackPx);
+      setBottomChromeOuterHeightPx(scrollPadBottomFallbackPx);
       setComposerFocused(false);
       prevKeyboardOpenRef.current = false;
       return;
@@ -188,12 +178,12 @@ export function useInviteThreadKeyboardLayout({
 
     if (!measureChrome) return;
 
-    const el = bottomChromeContentRef.current;
+    const el = bottomChromeOuterRef.current ?? bottomChromeContentRef.current;
     if (!el) return;
 
     const measure = () => {
       const h = Math.ceil(el.getBoundingClientRect().height);
-      if (h > 0) setBottomChromeContentHeightPx(h);
+      if (h > 0) setBottomChromeOuterHeightPx(h);
     };
 
     measure();
@@ -252,8 +242,7 @@ export function useInviteThreadKeyboardLayout({
     keyboardOpen,
     composerFocused,
     scrollPadBottomPx,
-    keyboardLiftPx,
-    bottomChromeContentHeightPx,
+    bottomChromeOuterHeightPx,
     isNearBottom,
     scrollToBottom,
     shouldPinBottomRef,
@@ -266,7 +255,8 @@ export function useInviteThreadKeyboardLayout({
     scrollPadTop,
     scrollPadBottom,
     scrollPadBottomPx,
-    bottomChromeContentHeightPx,
+    bottomChromeContentHeightPx: bottomChromeOuterHeightPx,
+    bottomChromeOuterHeightPx,
     composerBottomGap,
     keyboardInsetPx: keyboardInsetRoundedPx,
     keyboardOpen,
