@@ -27,6 +27,11 @@ import {
 import { GEOGRAPHIC_PRIVATE_CLIENT_ENABLED } from "./featureFlags";
 import { publishDiscoveryIdentity } from "./discoveryRequest";
 import type { CurrentLocationFailure } from "./discoveryLocationSelector";
+import {
+  readNativeIosFixReport,
+  readNativeIosPermission,
+  usesNativeIosLocation,
+} from "./nativeIosLocation";
 
 export const LOCATION_ATTEMPT_INTERVAL_MS = 10 * 60 * 1000;
 /** Acquisition deadline after permission is already granted. Permission prompts are not timed. */
@@ -421,6 +426,11 @@ export function decideInitialDiscovery(input: {
 export async function readDevicePermission(): Promise<LocationPermission> {
   applyRememberedDevicePermission();
   if (state.permission === "denied") return "denied";
+  if (usesNativeIosLocation()) {
+    const native = await readNativeIosPermission();
+    if (native === "granted" || native === "denied") notePermission(native);
+    return native === "unknown" ? state.permission : native;
+  }
   const permissions = typeof navigator === "undefined" ? undefined : navigator.permissions;
   if (!permissions?.query) {
     return state.permission === "granted" ? "granted" : state.permission;
@@ -645,7 +655,17 @@ export function applyExplicitDeviceSelection(
   };
 }
 
-export function readDeviceFixReport(): Promise<DeviceFixReport> {
+export function readDeviceFixReport(options?: {
+  highAccuracy?: boolean;
+  maximumAgeMs?: number;
+}): Promise<DeviceFixReport> {
+  if (usesNativeIosLocation()) {
+    return readNativeIosFixReport(options).then((report) => {
+      if (report.ok) notePermission("granted");
+      else if (report.stage === "denied") notePermission("denied");
+      return report;
+    });
+  }
   if (typeof navigator === "undefined" || !navigator.geolocation) {
     return Promise.resolve({ ok: false, stage: "unsupported" });
   }
@@ -690,7 +710,11 @@ export function readDeviceFixReport(): Promise<DeviceFixReport> {
         }
         finish({ ok: false, stage: "unavailable" });
       },
-      { enableHighAccuracy: false, maximumAge: 60_000, timeout: 8_000 }
+      {
+        enableHighAccuracy: options?.highAccuracy === true,
+        maximumAge: options?.maximumAgeMs ?? 60_000,
+        timeout: 8_000,
+      }
     );
   });
 }

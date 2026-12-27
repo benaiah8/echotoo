@@ -8,6 +8,7 @@ class MyViewController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(EchoVideoPreparePlugin())
         bridge?.registerPluginInstance(EchoPhotoNormalizePlugin())
+        bridge?.registerPluginInstance(EchoLocationPlugin())
         bridge?.registerPluginInstance(EchoVideoUploadPlugin())
         bridge?.registerPluginInstance(EchoStabilityDiagnosticsPlugin())
         #if ECHOTOO_IOS_STABILITY_DIAGNOSTICS

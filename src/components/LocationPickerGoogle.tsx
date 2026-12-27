@@ -6,6 +6,7 @@ import {
 } from "@react-google-maps/api";
 import { useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
+import { readDeviceFixReport } from "../lib/discoveryLocation";
 
 const defaultCenter = { lat: 9.017, lng: 38.746 };
 
@@ -53,30 +54,23 @@ export default function LocationPickerGoogle({
 
   // center on user location and zoom in for meter-level accuracy
   const goToMyLocation = () => {
-    if (!navigator.geolocation) {
-      toast.error(
-        "Location isn’t available on this device. Search or tap the map to choose a place."
-      );
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
-        const { latitude: lat, longitude: lng, accuracy } = coords;
-        setCenter({ lat, lng });
-        setMarker({ lat, lng });
-        if (mapInstance) {
-          mapInstance.panTo({ lat, lng });
-          // zoom tighter if device reports good accuracy
-          mapInstance.setZoom(accuracy && accuracy < 30 ? 18 : 17);
-        }
-      },
-      () => {
+    void readDeviceFixReport({ highAccuracy: true, maximumAgeMs: 0 }).then((report) => {
+      if (!report.ok) {
         toast.error(
-          "Couldn’t get your location. Allow location access in Settings, or search and tap the map."
+          report.stage === "unsupported"
+            ? "Location isn’t available on this device. Search or tap the map to choose a place."
+            : "Couldn’t get your location. Allow location access in Settings, or search and tap the map."
         );
-      },
-      { enableHighAccuracy: true, maximumAge: 0, timeout: 8000 }
-    );
+        return;
+      }
+      const { latitude: lat, longitude: lng, accuracyMeters: accuracy } = report.fix;
+      setCenter({ lat, lng });
+      setMarker({ lat, lng });
+      if (mapInstance) {
+        mapInstance.panTo({ lat, lng });
+        mapInstance.setZoom(accuracy && accuracy < 30 ? 18 : 17);
+      }
+    });
   };
 
   useEffect(() => {

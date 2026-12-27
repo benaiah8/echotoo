@@ -16,6 +16,7 @@ import { GEOGRAPHIC_PRIVATE_CLIENT_ENABLED } from "./featureFlags";
 import { discoveryChoiceEpoch } from "./discoveryBootstrap";
 import { persistCurrentDiscoveryPreference } from "./discoveryPreferenceSync";
 import { deviceReadAllowed } from "./profileLocation";
+import { cancelNativeIosLocation } from "./nativeIosLocation";
 import {
   CITY_LEVEL_ACCURACY_METERS,
   applyDeviceFix,
@@ -509,6 +510,7 @@ export function previewCurrentLocation(
     if (!gesture || currentLocationGesture) return currentLocationInflight;
     currentLocationGeneration += 1;
     currentLocationInflight = null;
+    void cancelNativeIosLocation();
   }
   currentLocationAccount = account;
   currentLocationGesture = gesture;
