@@ -331,10 +331,10 @@ export function cityChoiceLabel(city: DiscoveryCityChoice): string {
 const RESOLVE_LOCATION_TIMEOUT_MS = 10_000;
 const PREFERENCE_WRITE_TIMEOUT_MS = 15_000;
 
-function withDeadline<T>(promise: Promise<T>, ms: number, onTimeout: () => T): Promise<T> {
+function withDeadline<T>(promise: PromiseLike<T>, ms: number, onTimeout: () => T): Promise<T> {
   return new Promise((resolve) => {
     const timer = setTimeout(() => resolve(onTimeout()), ms);
-    promise.then(
+    Promise.resolve(promise).then(
       (value) => {
         clearTimeout(timer);
         resolve(value);
@@ -354,7 +354,10 @@ async function resolveDeviceCountry(fix: DeviceFix): Promise<{
   placeId: number | null;
   label: string | null;
 }> {
-  const timedOut = { data: null, error: { message: "timeout" } };
+  const timedOut: { data: unknown; error: { message: string } | null } = {
+    data: null,
+    error: { message: "timeout" },
+  };
   const { data, error } = await withDeadline(
     supabase.rpc("resolve_discovery_location", {
       p_longitude: fix.longitude,
