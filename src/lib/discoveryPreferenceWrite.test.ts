@@ -177,6 +177,59 @@ describe("preference write ordering", () => {
     expect(sets().filter((call) => call[1].p_place_id === paris.geonameId)).toHaveLength(1);
   });
 
+  it("does not send a newer write until a timed-out older RPC actually settles", async () => {
+    vi.useFakeTimers();
+    let releaseParis: (value: unknown) => void = () => undefined;
+    rpc.mockImplementation((name: string, args?: { p_place_id?: number }) => {
+      if (name === "set_my_discovery_preference" && args?.p_place_id === paris.geonameId) {
+        return new Promise((resolve) => {
+          releaseParis = resolve;
+        });
+      }
+      if (name === "set_my_discovery_preference") {
+        return Promise.resolve({
+          data: storedRow({
+            mode: "manual",
+            placeId: lyon.geonameId,
+            name: "Lyon",
+            radius: 50000,
+            updatedAt: "2026-12-17T00:12:00.000Z",
+            latitude: 45.75,
+            longitude: 4.85,
+          }),
+          error: null,
+        });
+      }
+      return Promise.resolve({ data: null, error: null });
+    });
+    try {
+      const first = selectDiscoveryCity(paris);
+      await vi.waitFor(() => expect(sets().length).toBe(1));
+      const second = selectDiscoveryCity(lyon);
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(sets().filter((call) => call[1].p_place_id === lyon.geonameId)).toHaveLength(0);
+      expect(getDiscoveryLocationState().label).toContain("Lyon");
+      releaseParis({
+        data: storedRow({
+          mode: "manual",
+          placeId: paris.geonameId,
+          name: "Paris",
+          radius: 50000,
+          updatedAt: "2026-12-17T00:11:00.000Z",
+        }),
+        error: null,
+      });
+      await first;
+      await second;
+      await pendingDiscoveryPreferenceWrite();
+      expect(getDiscoveryLocationState().label).toContain("Lyon");
+      expect(sets()[sets().length - 1]?.[1].p_place_id).toBe(lyon.geonameId);
+      expect(readDiscoveryPreferenceStamp().choicePending).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("sends only the latest of several rapid radius changes", async () => {
     rpc.mockResolvedValue({
       data: storedRow({
@@ -307,15 +360,18 @@ describe("preference write ordering", () => {
   });
 
   it("adopts a newer choice from another device instead of rewriting it", async () => {
-    useManualDiscovery({
-      countryCode: "FR",
-      latitude: 48.86,
-      longitude: 2.35,
-      placeId: paris.geonameId,
-      timeZone: "Europe/Paris",
-      label: "Paris",
-      radiusMeters: 50000,
-    });
+    useManualDiscovery(
+      {
+        countryCode: "FR",
+        latitude: 48.86,
+        longitude: 2.35,
+        placeId: paris.geonameId,
+        timeZone: "Europe/Paris",
+        label: "Paris",
+        radiusMeters: 50000,
+      },
+      { fromServer: true, serverUpdatedAt: "2026-12-17T00:05:00.000Z" }
+    );
     rpc.mockResolvedValue({
       data: storedRow({
         mode: "manual",
@@ -602,6 +658,26 @@ describe("preference recovery decisions", () => {
         ticket,
       })
     ).toBe("adopt-server");
+    expect(
+      decidePreferenceRecovery({
+        owns: true,
+        outcome: "ambiguous",
+        server: {
+          origin: "chosen",
+          mode: "manual",
+          countryCode: "US",
+          placeId: 5506956,
+          radiusMeters: 25000,
+          timeZone: "America/Los_Angeles",
+          latitude: 36.17,
+          longitude: -115.14,
+          updatedAt: "2026-12-17T00:02:00.000Z",
+        },
+        serverReadFailed: false,
+        alreadyRetried: false,
+        ticket: { ...ticket, knownServerUpdatedAt: null },
+      })
+    ).toBe("retry-once");
     expect(
       decidePreferenceRecovery({
         owns: true,

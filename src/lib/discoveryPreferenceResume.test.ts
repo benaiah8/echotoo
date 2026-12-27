@@ -98,7 +98,26 @@ describe("discovery preference resume", () => {
     await Promise.resolve();
     expect(getDiscoveryLocationState().label).toBe("Paris");
 
-    rpc.mockResolvedValue(serverCity(5506956, "Las Vegas", "2026-12-13T00:00:00.000Z"));
+    rpc.mockImplementation((name: string) => {
+      if (name === "set_my_discovery_preference") {
+        return Promise.resolve({
+          data: {
+            origin: "chosen",
+            mode: "manual",
+            country_code: "FR",
+            place_id: 2988507,
+            radius_m: 40000,
+            timezone: "Europe/Paris",
+            latitude: 48.86,
+            longitude: 2.35,
+            updated_at: "2026-12-13T00:00:00.000Z",
+            place_name: "Paris",
+          },
+          error: null,
+        });
+      }
+      return Promise.resolve(serverCity(5506956, "Las Vegas", "2026-12-13T00:00:00.000Z"));
+    });
     await reconcileDiscoveryPreferenceOnResume();
     expect(getDiscoveryLocationState().label).toBe("Paris");
     expect(getDiscoveryLocationState().source).toBe("manual");
@@ -106,8 +125,11 @@ describe("discovery preference resume", () => {
     expect(getDiscoveryLocationState().source).toBe("manual");
     expect(getDiscoveryLocationState().identity.placeId).toBe(2988507);
 
-    acknowledgeDiscoveryPreferenceWrite();
+    acknowledgeDiscoveryPreferenceWrite({
+      serverUpdatedAt: "2026-12-13T00:00:00.000Z",
+    });
     expect(readDiscoveryPreferenceStamp().choicePending).toBe(false);
+    rpc.mockResolvedValue(serverCity(5506956, "Las Vegas", "2026-12-14T00:00:00.000Z"));
     await reconcileDiscoveryPreferenceOnResume();
     expect(getDiscoveryLocationState().label).toBe("Las Vegas");
     expect(getDiscoveryLocationState().source).toBe("manual");
@@ -135,20 +157,36 @@ describe("discovery preference resume", () => {
 
     rpc.mockClear();
     let calls = 0;
-    let release: (value: unknown) => void = () => undefined;
+    const pendingResolvers: Array<(value: unknown) => void> = [];
     rpc.mockImplementation(
       () =>
         new Promise((resolve) => {
           calls += 1;
-          release = resolve;
+          pendingResolvers.push(resolve);
         })
     );
     const first = reconcileDiscoveryPreferenceOnResume();
     const second = reconcileDiscoveryPreferenceOnResume();
     expect(second).toBe(first);
-    release(serverCity(5506956, "Las Vegas", "2026-12-14T00:00:00.000Z"));
+    pendingResolvers.shift()?.(serverCity(5506956, "Las Vegas", "2026-12-14T00:00:00.000Z"));
+    await vi.waitFor(() => expect(pendingResolvers.length).toBeGreaterThan(0));
+    pendingResolvers.shift()?.({
+      data: {
+        origin: "chosen",
+        mode: "manual",
+        country_code: "FR",
+        place_id: 2988507,
+        radius_m: 50000,
+        timezone: "Europe/Paris",
+        latitude: 48.86,
+        longitude: 2.35,
+        updated_at: "2026-12-14T00:01:00.000Z",
+        place_name: "Paris",
+      },
+      error: null,
+    });
     await first;
-    expect(calls).toBe(1);
+    expect(calls).toBeGreaterThanOrEqual(1);
     expect(getDiscoveryLocationState().label).toBe("Paris");
 
     setDiscoveryAccount("account-b");

@@ -1194,6 +1194,11 @@ export function reconcileDiscoveryPreferenceOnResume(): Promise<void> {
 async function reconcileDiscoveryPreferenceBody(): Promise<void> {
   const accountEpoch = classifyEpoch;
   const choiceAtStart = discoveryChoiceEpoch();
+  if (accountEpoch !== classifyEpoch || !accountId) return;
+  if (preferenceStamp.choicePending && pendingPreferenceRecovery) {
+    await pendingPreferenceRecovery();
+    return;
+  }
   let requestFailed = false;
   let preference: ServerDiscoveryPreference | null = null;
   try {
@@ -1202,10 +1207,6 @@ async function reconcileDiscoveryPreferenceBody(): Promise<void> {
     requestFailed = true;
   }
   if (accountEpoch !== classifyEpoch || !accountId) return;
-  if (preferenceStamp.choicePending && pendingPreferenceRecovery) {
-    await pendingPreferenceRecovery();
-    return;
-  }
   const decision = decidePreferenceRestore({
     requestFailed,
     preference,

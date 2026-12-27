@@ -90,14 +90,29 @@ function owns(ticket: PreferenceWriteTicket): boolean {
 }
 
 async function sendIntent(intent: PreferenceIntent) {
+  const write = Promise.resolve(writeMyDiscoveryPreference(intent as DiscoveryPreferenceWrite));
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let timedOut = false;
   try {
     return await Promise.race([
-      writeMyDiscoveryPreference(intent as DiscoveryPreferenceWrite),
+      write,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error("discovery preference write timeout")), 15_000);
+        timer = setTimeout(() => {
+          timedOut = true;
+          reject(new Error("discovery preference write timeout"));
+        }, 15_000);
       }),
     ]);
+  } catch (error) {
+    if (timedOut) {
+      // A JavaScript timeout does not cancel the RPC. Wait for that write to
+      // settle before a newer choice is sent, so the older body cannot land last.
+      await write.then(
+        () => undefined,
+        () => undefined
+      );
+    }
+    throw error;
   } finally {
     if (timer) clearTimeout(timer);
   }

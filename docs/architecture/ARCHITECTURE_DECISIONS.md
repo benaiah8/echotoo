@@ -583,7 +583,7 @@ Confirmed from source: native iOS previously used WKWebView `navigator.geolocati
 
 Read-only production checks on `otfbgcvxevwtybfltvuf` found `get_my_interest_preferences()` and `set_my_interest_preferences(...)` as `SECURITY DEFINER` functions scoped to `auth.uid()`. `authenticated` can execute them. `anon` cannot. `interest_preferences` has RLS enabled, no client policies, and no `anon` or `authenticated` table grants. `get_feed_with_related_data` accepts the existing interest arguments. A two-account live read was not performed. No production writes were made.
 
-Home no longer withholds the ordinary feed when interest preferences fail to load. A same-account snapshot may be reused. A failed read does not write empty defaults. Guests do not get a Save action that cannot persist. The public web production and preview gate stays off. Local Vite development and native iOS/Android candidate builds (`__ECHOTOO_NATIVE_CANDIDATE__`) can persist preferences. That candidate gate is not public rollout approval.
+Home no longer withholds the ordinary feed when interest preferences fail to load. A same-account snapshot may be reused. A failed read does not write empty defaults. Guests do not get a Save action that cannot persist. The public web production and preview gate stays off. Local Vite development can persist preferences. Native interest-preference persistence is no longer implied by `ECHOTOO_BUILD_TARGET=ios|android` alone. An ordinary public native build stays off. An explicitly authorized native testing candidate must also set `ECHOTOO_INTEREST_PREFS_CANDIDATE=1`. That candidate gate is not public rollout approval.
 
 “Update my interests” remains the existing Post menu action on list and detail surfaces when the viewer is signed in, the Post has tags, and the candidate gate is on. It still writes the viewer’s global tag lists. Filters and Location already used a dimmed scrim. The Post interests overlay now uses that same default scrim without a full-screen blur. Unrelated overlays were left unchanged.
 
@@ -597,9 +597,21 @@ Physical iPhone library selection, including HEIC/HEIF, JPEG, PNG, iCloud origin
 
 Physical iPhone Current Location, permission persistence, denial, timeout, and the absence of a localhost prompt still need TestFlight acceptance. Android location remains on the existing WebView path until a physical check says otherwise.
 
-Interest preference production rollout stays unapproved. The public website gate stays off until a separately authorized rollout. Two-account live isolation of private preferences was not exercised in this pass.
+Interest preference production rollout stays unapproved. The public website gate stays off until a separately authorized rollout. Ordinary public native builds stay off until that rollout. Two-account live isolation of private preferences was not exercised in this pass.
 
 Slow-network media readiness, offline image re-admission, and improved immutable-object HTTP caching remain unresolved. Combined Discover still has an outstanding source-test failure in `lifecycleContractPhase5I.source.test.ts`. Android and web physical/runtime regression acceptance remain open until the owner tests the installed applications.
+
+## Integrated candidate safety checks, 27 Dec 2026
+
+Starting checkpoint: `56783d7b60249820214476939e3071091899ff8d`. This pass did not repeat the earlier discovery audit.
+
+Confirmed: tying `__ECHOTOO_NATIVE_CANDIDATE__` to `ECHOTOO_BUILD_TARGET=ios|android` would have enabled interest-preference persistence in ordinary public native builds. Native persistence now also requires `ECHOTOO_INTEREST_PREFS_CANDIDATE=1`. Local Vite development stays on. Ordinary web production, preview, Vitest, and ordinary native builds stay off. The iOS TestFlight workflow can select the testing candidate with `interest_prefs_candidate`; the default remains false. That flag does not enable Stability Report or WKWebView inspectability.
+
+Confirmed: a JavaScript preference-write timeout did not cancel `set_my_discovery_preference`. The client now waits for that in-flight RPC to settle before sending a newer choice. Session location still applies immediately. If the underlying RPC never returns, the newer preference cannot be persisted until it does. The existing RPC still has no conditional update, so two devices that commit together still leave the last committed write. Resume with a pending local choice no longer adopts a non-matching server row merely because this device has no acknowledged timestamp. A newer server row from another device is still adopted after this device has an acknowledged timestamp.
+
+`discoveryPreferenceResume.test.ts` was a genuine resume/persistence defect relative to the pending-choice contract, not an obsolete assertion. A pending local city was being replaced on resume, and the overlapping-resume case hung because resume issued a read and then recovery issued a second read. The test now passes with those corrections. Combined Discover `lifecycleContractPhase5I.source.test.ts` remains separately outstanding.
+
+Windows source checks are not Swift compilation. The next authorized iOS archive must compile `EchoLocationPlugin.swift` and the HEIC detector correction. Physical iOS photo, location, and interest-preference acceptance remain open.
 
 ## Android DEX optimization backlog
 

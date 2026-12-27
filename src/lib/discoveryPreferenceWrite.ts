@@ -88,6 +88,7 @@ export function decidePreferenceRecovery(input: {
   }
   if (
     input.server &&
+    input.ticket.knownServerUpdatedAt &&
     serverUpdatedAtIsNewer(input.server.updatedAt, input.ticket.knownServerUpdatedAt)
   ) {
     return "adopt-server";
