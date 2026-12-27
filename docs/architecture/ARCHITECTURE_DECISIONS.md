@@ -676,10 +676,4 @@ Age rating notices for Shared Location and Dating and Relationships must be comp
 
 Encryption export: the app uses Apple platform networking. Apple Sign-In hashes the nonce with Web Crypto `SHA-256`. No `ITSAppUsesNonExemptEncryption` declaration is present. Application source does not implement custom encryption or end-to-end encrypted messaging. Firebase, Google Sign-In, and other linked SDK cryptography was not byte-audited, so the exempt declaration is not added yet.
 
-## App Store compliance backlog
-
-Age rating notices for Shared Location and Dating and Relationships must be completed before the next public app update. Review actual geographic and social discovery behavior, and keep user-generated content and messaging declarations truthful. China mainland distribution stays deferred unless explicitly authorized: do not submit the Security Assessment or AIGC declarations without verification. This pass does not change geographic release gates or app availability.
-
-Encryption export: the app uses Apple platform networking. Apple Sign-In hashes the nonce with Web Crypto `SHA-256`. No `ITSAppUsesNonExemptEncryption` declaration is present. Application source does not implement custom encryption or end-to-end encrypted messaging. Firebase, Google Sign-In, and other linked SDK cryptography was not byte-audited, so the exempt declaration is not added yet.
-
 
