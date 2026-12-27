@@ -690,4 +690,34 @@ Age rating notices for Shared Location and Dating and Relationships must be comp
 
 Encryption export: the app uses Apple platform networking. Apple Sign-In hashes the nonce with Web Crypto `SHA-256`. No `ITSAppUsesNonExemptEncryption` declaration is present. Application source does not implement custom encryption or end-to-end encrypted messaging. Firebase, Google Sign-In, and other linked SDK cryptography was not byte-audited, so the exempt declaration is not added yet.
 
+## Build 83 physical feedback corrections and shared image encoding integrity, 27 Dec 2026
+
+Starting checkpoint: `cc71a169da06140bd44d8772787d7e905a6006a1`. Independent discovery is in `review-artifacts/build82-physical-findings-2026-12-27/BUILD83-DISCOVERY.md`. This pass did not repeat that discovery. Source remains the authority. Windows, Chromium, local tests, and a debug APK are not physical iOS or Android acceptance.
+
+### Completed source implementation
+
+Shared image preparation now inspects encoder bytes. Requesting `image/webp` is accepted only when the output is actually WebP. If the encoder returns PNG or another format, the pipeline encodes JPEG at the existing applicable JPEG quality and labels MIME type and extension from the bytes. Public Post, experience, profile, comment, avatar-adjacent, and private DM paths share this contract. HEIC/HEIF normalization, orientation, crop, maximum dimensions, quality, size limits, DM retry compression, and the 1.5 MB DM attachment limit are unchanged. Backend magic-byte validation is unchanged. Private DM storage stays private.
+
+Discovery Location no longer reads save completion in the same tick the write starts. Guests do not see remote-saving status. Signed-in pending feedback appears only while an authenticated save is still pending after a short grace period, then clears on acknowledgment or shows a truthful failure. Current Location loading is a decorative outline on the existing discovery location card. The selected city and distance stay visible. The outline stops when acquisition ends, including superseding manual selection.
+
+Conversation bottom reserve now uses the measured outer composer chrome, including composer padding, plus the existing 28 px DM fade. Keyboard lift is not added twice. Open-keyboard iOS uses the same `keyboard + 6px` gap as Android. Closed-keyboard formulas are unchanged. Request delivery and reply-to-Inbox promotion are unchanged.
+
+Home Post shells keep `content-visibility: auto` and gain a 2 px paint allowance with a compensating negative margin so avatar rings are not clipped by paint containment. Occupied geometry stays the same.
+
+The iOS black overlay background behind Home Filters and Discovery Location remains unconfirmed. This pass did not change scrim opacity, scroll-lock, or `content-visibility` for that issue.
+
+### Existing incorrectly labelled production images
+
+The independent reviewer reported 19 production `.webp` objects whose bytes are PNG: 16 Post images and 3 avatars, about 1.16–3.94 MB each. This pass did not re-read, rewrite, delete, or recompress those objects.
+
+Browsers typically sniff image type, so the existing objects can still display. They are larger than correctly encoded WebP, so storage and egress stay higher until replaced. MIME type, `.webp` extension, and PNG bytes currently disagree. Public URLs stay the same only if an object is overwritten in place; replacement with a new UUID URL leaves old cached copies until the previous cache lifetime expires. Newly uploaded immutable public images keep the seven-day cache metadata. Overwriting or deleting existing objects can break cached clients and needs owner approval. Remediation is not required to stop creating new mislabelled files. Future uploads are the Build 83 correction. A later owner-approved cleanup can recompress or replace the 19 objects after launch if storage cost or integrity policy requires it.
+
+### Local verification
+
+Focused Vitest coverage for encode integrity, HEIC mocks, DM client contracts, location notice settlement, conversation layout, compositor/`content-visibility`, discovery preference writes, and ordinary interest-preference availability passed. `tsc -b` and one ordinary `npm run build` succeeded. The production CSS contains the 2 px feed gutter and the location outline. Android debug APK assembly succeeded after `npx cap sync android`. Release `minifyEnabled true` remains. iOS source was synchronized with `npx cap sync ios`. TestFlight was not triggered.
+
+### Remaining physical verification
+
+Physical Build 83 still needs iOS DM photos from JPEG, HEIC, and PNG; Post and avatar uploads with byte checks; Android DM photo still WebP where supported; signed-in and guest location notice behavior; request, DM, and group first/latest message visibility; iOS keyboard open, dismiss, multiline, attachment, and request notice; avatar edges on a large iPhone; and the independent iOS overlay investigation. Deployment stays unauthorized until the overlay issue is addressed or the owner explicitly defers it.
+
 
