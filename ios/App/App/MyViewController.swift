@@ -10,6 +10,7 @@ class MyViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(EchoPhotoNormalizePlugin())
         bridge?.registerPluginInstance(EchoVideoUploadPlugin())
         bridge?.registerPluginInstance(EchoStabilityDiagnosticsPlugin())
+        #if ECHOTOO_IOS_STABILITY_DIAGNOSTICS
         if stabilityNavigationProxy == nil {
             EchoStabilityStore.shared.noteWebViewInitialized()
             if let webView = bridge?.webView, let current = webView.navigationDelegate {
@@ -18,6 +19,7 @@ class MyViewController: CAPBridgeViewController {
                 webView.navigationDelegate = proxy
             }
         }
+        #endif
         #if ECHOTOO_WKWEBVIEW_INSPECTABLE
         if #available(iOS 16.4, *) {
             bridge?.webView?.isInspectable = true

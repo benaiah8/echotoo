@@ -140,10 +140,11 @@ jobs:
 
       # ECHOTOO_BUILD_TARGET=ios compiles out Google Play copy/links (App Review 2.3.10).
       # See vite.config.ts and capacitor.config.ts. Android/web builds do not set it.
+      # Ordinary TestFlight omits ECHOTOO_IOS_STABILITY_DIAGNOSTICS. An explicitly
+      # authorized diagnostic archive may set that flag to 1 on this build step.
       - name: Build web assets (iOS target)
         env:
           ECHOTOO_BUILD_TARGET: ios
-          ECHOTOO_IOS_STABILITY_DIAGNOSTICS: "1"
         run: npm run build
 
       - name: Sync Capacitor iOS
@@ -151,14 +152,18 @@ jobs:
           ECHOTOO_BUILD_TARGET: ios
         run: npx cap sync ios
 
-      - name: Verify diagnostic TestFlight bundle includes stability report
+      - name: Verify ordinary TestFlight bundle omits stability report
         run: |
           set -eo pipefail
-          if ! grep -Rqs "iOS Stability Diagnostics" ios/App/App/public; then
-            echo "::error::Diagnostic TestFlight bundle is missing iOS Stability Diagnostics"
+          if grep -Rqs "iOS Stability Diagnostics" ios/App/App/public; then
+            echo "::error::Ordinary TestFlight bundle still includes iOS Stability Diagnostics"
             exit 1
           fi
-          echo "Diagnostic stability report is present in iOS web assets."
+          if grep -Rqs "Stability report" ios/App/App/public; then
+            echo "::error::Ordinary TestFlight bundle still includes the Stability report control"
+            exit 1
+          fi
+          echo "Ordinary iOS web assets omit the stability report."
 
       - name: Verify no Google Play references in iOS web assets
         run: |
@@ -323,9 +328,11 @@ jobs:
           bs["DEVELOPMENT_TEAM"] = team_id
           bs["CODE_SIGN_IDENTITY"] = "Apple Distribution"
           bs["PROVISIONING_PROFILE_SPECIFIER"] = profile_name
-          # Diagnostic TestFlight only: scope inspectability to the App target Release config.
-          # A command-line SWIFT_ACTIVE_COMPILATION_CONDITIONS would leak into SwiftPM packages (Run #79).
-          bs["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] = "$(inherited) ECHOTOO_WKWEBVIEW_INSPECTABLE"
+          # Ordinary TestFlight leaves WKWebView inspectability unset.
+          # An explicitly authorized diagnostic archive may append
+          # ECHOTOO_WKWEBVIEW_INSPECTABLE and ECHOTOO_IOS_STABILITY_DIAGNOSTICS
+          # to the App target Release config only. A command-line
+          # SWIFT_ACTIVE_COMPILATION_CONDITIONS would leak into SwiftPM packages (Run #79).
 
           project.save
           puts "Patched App / Release: Manual, DEVELOPMENT_TEAM, Apple Distribution, PROVISIONING_PROFILE_SPECIFIER (profile name not logged)."

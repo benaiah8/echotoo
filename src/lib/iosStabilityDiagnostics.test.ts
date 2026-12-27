@@ -8,6 +8,7 @@ import {
 } from "../plugins/echoStabilityDiagnostics/web";
 import {
   formatStabilityReport,
+  getAppliedIsolationMode,
   IOS_STABILITY_DIAGNOSTICS_ENABLED,
   noteStability,
   startIosStabilityDiagnostics,
@@ -30,6 +31,12 @@ describe("iOS stability diagnostics", () => {
     startIosStabilityDiagnostics();
     noteStability("document_boot", { boot: 1 }, true);
     expect(localStorage.getItem("echo.stability.diag.v1")).toBeNull();
+    expect(getAppliedIsolationMode()).toBe("normal");
+    localStorage.setItem(
+      "echo.stability.diag.v1",
+      JSON.stringify({ selectedMode: "build-78-reference" }),
+    );
+    expect(getAppliedIsolationMode()).toBe("normal");
   });
 
   it("keeps a bounded ordered history across a simulated document restart", async () => {
@@ -285,8 +292,11 @@ describe("iOS stability diagnostics", () => {
         "ios/App/App/plugins/EchoStabilityDiagnostics/EchoStabilityStore.swift",
       ),
     ).toContain("nativeAppPhysFootprintBytes");
-    expect(read(".github/workflows/ios-testflight.yml")).toContain(
+    expect(read(".github/workflows/ios-testflight.yml")).not.toContain(
       'ECHOTOO_IOS_STABILITY_DIAGNOSTICS: "1"',
+    );
+    expect(read("vite.config.ts")).toContain(
+      'process.env.ECHOTOO_IOS_STABILITY_DIAGNOSTICS === "1"',
     );
     expect(read("src/router/AppRouter.tsx")).toContain(
       "__ECHOTOO_IOS_STABILITY_DIAGNOSTICS__",

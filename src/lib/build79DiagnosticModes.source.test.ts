@@ -101,7 +101,16 @@ describe("Build 79 diagnostic configurations", () => {
     expect(controller).toContain("iOS 16.4");
     expect(project).toContain('SWIFT_ACTIVE_COMPILATION_CONDITIONS = "";');
     expect(project).not.toContain("ECHOTOO_WKWEBVIEW_INSPECTABLE");
+    expect(project).not.toContain("ECHOTOO_IOS_STABILITY_DIAGNOSTICS");
+    expect(workflow).not.toContain('ECHOTOO_IOS_STABILITY_DIAGNOSTICS: "1"');
+    expect(workflow).toContain("Ordinary TestFlight leaves WKWebView inspectability unset");
     expect(workflow).toContain("ECHOTOO_WKWEBVIEW_INSPECTABLE");
+    expect(read("ios/App/App/MyViewController.swift")).toContain(
+      "#if ECHOTOO_IOS_STABILITY_DIAGNOSTICS",
+    );
+    expect(read("ios/App/App/AppDelegate.swift")).toContain(
+      "#if ECHOTOO_IOS_STABILITY_DIAGNOSTICS",
+    );
   });
 
   it("lets Document Scroll Home leave the retained pane overflow contract", () => {

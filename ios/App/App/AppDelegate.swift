@@ -27,6 +27,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
             FirebaseApp.configure()
         }
         UNUserNotificationCenter.current().delegate = self
+        #if ECHOTOO_IOS_STABILITY_DIAGNOSTICS
         EchoStabilityStore.shared.noteNativeLaunch()
         NotificationCenter.default.addObserver(
             self,
@@ -34,13 +35,16 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
             name: UIApplication.didReceiveMemoryWarningNotification,
             object: nil
         )
+        #endif
         return true
     }
 
     @objc private func noteStabilityMemoryWarning() {
+        #if ECHOTOO_IOS_STABILITY_DIAGNOSTICS
         EchoStabilityStore.shared.record(kind: "memory_warning", detail: [
             "source": "native_app",
         ])
+        #endif
     }
 
     /// Foreground: no system banner/sound — Capacitor `pushNotificationReceived` drives in-app banner.

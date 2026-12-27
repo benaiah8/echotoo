@@ -565,15 +565,29 @@ Build 81 source removes outgoing pane scale and keeps `translate3d`, finger-foll
 
 These are source and local-preview corrections. Desktop Chromium does not establish native pager-layer reclaim. The delayed Home scroll jump was not reproduced as a confirmed local cause, and it is not claimed fixed. P0 remains open until the installed Build 81 candidate passes physical USB LayerTree and jetsam inspection. Public release is not approved.
 
+The owner later reported that the latest iOS visual experience looks good. That report is not formal native memory acceptance. P0 stays open.
+
+## Ordinary-build diagnostic cleanup
+
+Ordinary Android, iOS, and web builds omit the Stability Report, the Profile Settings diagnostic entry, floating diagnostic controls, experimental isolation modes, and WKWebView inspectability. `ECHOTOO_IOS_STABILITY_DIAGNOSTICS` stays unset unless an explicitly authorized diagnostic archive sets it. `getAppliedIsolationMode()` returns `normal` whenever that compile flag is off, so a previously persisted experimental mode cannot change ordinary production behavior. Native termination recording, the navigation proxy, and plugin writes stay in source and run only when `ECHOTOO_IOS_STABILITY_DIAGNOSTICS` is compiled into the iOS target. Ordinary TestFlight workflow steps no longer set the diagnostic web flag or inject inspectability.
+
 ## Pre-launch functional backlog
 
-These items are recorded only. They are not part of the Build 81 compositor milestone.
+These items are recorded only. They are not complete.
 
 Profile photo library processing can fail with “This image could not be processed” when an existing iPhone library image is chosen, while a new camera picture succeeds. Future investigation must compare the acquisition and processing paths, including HEIC/HEIF, file representation and MIME type, iCloud availability, decoding, EXIF orientation, crop and canvas export, and the existing profile compression pipeline. Those are hypotheses. Related Post-creation and messaging image acquisition should be checked when that work is authorized. Required before public launch.
 
 Reopening the installed iPhone application can produce a location permission request that refers to localhost. Future investigation must inspect native versus web geolocation, Capacitor origin behavior, permission persistence, resume lifecycle, duplicate prompts, and native fallback. Coordinate with the geographic workstream. Do not add a competing permission system. Required before public launch.
 
-Slow-network media readiness, offline image re-admission, sustained reverse scrolling, Android regression testing, and ordinary web regression testing remain unresolved until physically verified.
+Discovery preference persistence remains unresolved. Home interest preferences are implemented in source, but `HOME_INTEREST_PREFS_BACKEND_ENABLED` is true only for local Vite development. Production, preview, Android, and iOS builds keep that gate off, so Save preferences does not call `set_my_interest_preferences`. Geographic discovery location persistence uses `set_my_discovery_preference` when `GEOGRAPHIC_PRIVATE_CLIENT_ENABLED` is on in development and production builds. Those two preference surfaces belong to separate workstreams. This Android preparation pass does not change either persistence path.
+
+Post-level Interested / Not Interested and tag preference controls are implemented as “Update my interests” plus `PostInterestPreferencesOverlay`. They appear only when the interest-preference backend gate is on, the viewer is signed in, and the Post has tags. Ordinary Android builds therefore do not show those controls. This is not established as an Android-only regression.
+
+Slow-network media readiness, offline image re-admission, and improved immutable-object HTTP caching remain unresolved. Combined Discover still has an outstanding source-test failure in `lifecycleContractPhase5I.source.test.ts`. Android and web physical/runtime regression acceptance remain open until the owner tests the installed applications.
+
+## Android DEX optimization backlog
+
+Google Play production release 2.4 (26) reported DEX code optimization below threshold, obfuscation at 1%, and a warning for optimization below 25%, with a displayed fix-by deadline of February 2027. Later work should review Android R8 and minification, obfuscation, Capacitor and native plugin keep rules, mapping-file handling, and a physical release regression pass. The current local Android project still has `minifyEnabled false`. This preparation pass does not change Gradle, R8, or ProGuard.
 
 ## App Store compliance backlog
 
@@ -581,7 +595,4 @@ Age rating notices for Shared Location and Dating and Relationships must be comp
 
 Encryption export: the app uses Apple platform networking. Apple Sign-In hashes the nonce with Web Crypto `SHA-256`. No `ITSAppUsesNonExemptEncryption` declaration is present. Application source does not implement custom encryption or end-to-end encrypted messaging. Firebase, Google Sign-In, and other linked SDK cryptography was not byte-audited, so the exempt declaration is not added yet.
 
-## Android DEX optimization backlog
-
-Google Play production release 2.4 (26) reported DEX code optimization below threshold, obfuscation at 1%, and a warning for optimization below 25%, with a displayed fix-by deadline of February 2027. Later work should review Android R8 and minification, obfuscation, Capacitor and native plugin keep rules, mapping-file handling, and a physical release regression pass. This iOS correction does not change Gradle, R8, or ProGuard.
 
