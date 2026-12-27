@@ -704,7 +704,7 @@ Conversation bottom reserve now uses the measured outer composer chrome, includi
 
 Home Post shells keep `content-visibility: auto` and gain a 2 px paint allowance with a compensating negative margin so avatar rings are not clipped by paint containment. Occupied geometry stays the same.
 
-The iOS black overlay background behind Home Filters and Discovery Location remains unconfirmed. This pass did not change scrim opacity, scroll-lock, or `content-visibility` for that issue.
+The iOS black overlay background behind Home Filters and Discovery Location was left pending in that first Build 83 source pass. The later physical confirmation and `bottom: 0` correction are recorded below.
 
 ### Existing incorrectly labelled production images
 
@@ -718,6 +718,22 @@ Focused Vitest coverage for encode integrity, HEIC mocks, DM client contracts, l
 
 ### Remaining physical verification
 
-Physical Build 83 still needs iOS DM photos from JPEG, HEIC, and PNG; Post and avatar uploads with byte checks; Android DM photo still WebP where supported; signed-in and guest location notice behavior; request, DM, and group first/latest message visibility; iOS keyboard open, dismiss, multiline, attachment, and request notice; avatar edges on a large iPhone; and the independent iOS overlay investigation. Deployment stays unauthorized until the overlay issue is addressed or the owner explicitly defers it.
+Physical Build 83 still needs iOS DM photos from JPEG, HEIC, and PNG; Post and avatar uploads with byte checks; Android DM photo still WebP where supported; signed-in and guest location notice behavior; request, DM, and group first/latest message visibility; iOS keyboard open, dismiss, multiline, attachment, and request notice; avatar edges on a large iPhone; and installed-app confirmation of the overlay background correction. The independent Safari investigation is complete. Deployment stays unauthorized until the owner reviews the final checkpoint.
+
+## Build 83 iOS overlay background correction, 27 Dec 2026
+
+Starting checkpoint: `b6e69d12b8f37c0151a39228751e01c49e564da7`. Independent physical evidence is in `review-artifacts/build82-physical-findings-2026-12-27/BUILD83-DISCOVERY.md`. This pass did not repeat that discovery.
+
+The confirmed cause is the native iOS fixed-body lock in `applyFixedBody`. It pinned `top`, `left`, and `right`, and left `bottom` unset. Ordinary Home scrolls inside its retained pane. With the body fixed and unsized, the absolute tab container and Home pane collapsed to zero height, so only the dark application background remained behind the Filters and Location scrims. Android does not take that pinning path.
+
+The correction sets `body.bottom = "0"` with the existing fixed positioning, snapshots any previous inline bottom value, and restores it on unlock, downgrade, and cleanup. Nested owners keep the boundary until the last overlay-strength owner releases. Scrim opacity, panel appearance, drawer gestures, pane ownership, Home scroll restoration, `content-visibility`, remembered intrinsic heights, bounded media residency, and the image preparation queue are unchanged. No backdrop blur was added.
+
+Current Location loading remains a traveling highlight on the existing Discovery Location card perimeter. Local runtime checks at 390 px, 430 px, and desktop widths showed the outline matching the card box, with city, distance, and controls still visible.
+
+Local Chromium geometry with a simulated native iOS platform kept the Home pane at full height while Filters, nested Location, interest preferences, and the welcome overlay held the lock. Closing those sheets restored the previous Home pane scroll position. Filters scrim stayed 28% and Location scrim stayed 50%. This local pass is not installed WKWebView acceptance. The earlier physical Safari experiment remains the physical evidence for the `bottom: 0` correction. Native memory acceptance is not claimed from that Safari experiment.
+
+### Local verification
+
+Focused Vitest coverage for the background scroll lock, Build 83 source contracts, Filters scrim, compositor/`content-visibility`, conversation layout, discovery location notice, memory residency, media admission, pane scroll ownership, and diagnostic-mode source contracts passed: 21 files and 173 tests. `tsc -b` succeeded. One ordinary `npm run build` succeeded. Android-target production assets were built, `npx cap sync android` succeeded, and the debug APK assembled with release `minifyEnabled true` preserved. iOS-target production assets were built without Stability Report or diagnostic controls, and `npx cap sync ios` copied those assets into the gitignored iOS public folder. TestFlight was not triggered.
 
 

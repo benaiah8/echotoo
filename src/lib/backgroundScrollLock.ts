@@ -32,6 +32,7 @@ type SavedStyles = {
   bodyTop: string;
   bodyLeft: string;
   bodyRight: string;
+  bodyBottom: string;
   bodyWidth: string;
 };
 
@@ -87,6 +88,7 @@ function readSavedStyles(): SavedStyles {
     bodyTop: body.top,
     bodyLeft: body.left,
     bodyRight: body.right,
+    bodyBottom: body.bottom,
     bodyWidth: body.width,
   };
 }
@@ -145,6 +147,7 @@ function applyFixedBody(): void {
   body.top = `-${scrollY}px`;
   body.left = "0";
   body.right = "0";
+  body.bottom = "0";
   body.width = "100%";
   snapshot.fixedBodyApplied = true;
 }
@@ -158,6 +161,7 @@ function restoreFixedBodyFromSnapshot(): void {
   body.top = saved.bodyTop;
   body.left = saved.bodyLeft;
   body.right = saved.bodyRight;
+  body.bottom = saved.bodyBottom;
   body.width = saved.bodyWidth;
   current.fixedBodyApplied = false;
 
@@ -187,6 +191,7 @@ function restoreLock(): void {
   body.top = saved.bodyTop;
   body.left = saved.bodyLeft;
   body.right = saved.bodyRight;
+  body.bottom = saved.bodyBottom;
   body.width = saved.bodyWidth;
 
   snapshot = null;

@@ -25,6 +25,8 @@ describe("Build 83 physical correction contracts", () => {
       "Location applied on this device. Saving is still in progress.",
     );
     expect(css).toContain(".discovery-location-loading-outline");
+    expect(css).toContain("discovery-location-outline-travel");
+    expect(css).not.toContain("discovery-location-outline-pulse");
     expect(css).toContain("prefers-reduced-motion: reduce");
   });
 

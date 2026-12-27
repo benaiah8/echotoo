@@ -1075,32 +1075,54 @@ input:focus {
   margin-inline: -2px;
 }
 
+@property --discovery-location-outline-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
 .discovery-location-loading-outline {
   box-sizing: border-box;
-  border: 2px solid color-mix(in oklab, var(--brand) 78%, transparent);
+  border-radius: inherit;
+  border: 1.5px solid transparent;
+  background:
+    conic-gradient(
+      from 0deg,
+      color-mix(in oklab, var(--brand) 22%, transparent) 0deg 360deg
+    ),
+    conic-gradient(
+      from var(--discovery-location-outline-angle),
+      transparent 0deg 248deg,
+      color-mix(in oklab, #fff 38%, var(--brand)) 292deg,
+      var(--brand) 324deg,
+      transparent 360deg
+    );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .discovery-location-loading-outline {
-    border-color: color-mix(in oklab, var(--brand) 34%, transparent);
-    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--brand) 55%, transparent);
-    animation: discovery-location-outline-pulse 1.15s ease-in-out infinite;
+    animation: discovery-location-outline-travel 1.25s linear infinite;
   }
 }
 
-@keyframes discovery-location-outline-pulse {
-  0%,
-  100% {
-    border-color: color-mix(in oklab, var(--brand) 28%, transparent);
-  }
-  50% {
-    border-color: color-mix(in oklab, var(--brand) 88%, transparent);
+@keyframes discovery-location-outline-travel {
+  to {
+    --discovery-location-outline-angle: 360deg;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .discovery-location-loading-outline {
     animation: none;
+    background: color-mix(in oklab, var(--brand) 78%, transparent);
   }
 }
 
