@@ -21,6 +21,13 @@ import {
 /** Supabase Storage bucket used for posts, avatars, and Profile photos. */
 export const MEDIA_STORAGE_BUCKET = "media";
 
+/**
+ * Browser freshness for new immutable public `media` objects.
+ * Paths use a new UUID and `upsert: false`, so replacement is a new URL.
+ * Existing stored objects keep their current metadata. This is not a backfill.
+ */
+export const PUBLIC_MEDIA_CACHE_CONTROL_SECONDS = "604800";
+
 export interface UploadImageOptions {
   userId: string;
   kind: "avatar" | "post" | "comment";
@@ -159,6 +166,7 @@ async function uploadBlobToSupabaseStorage(
       .from(MEDIA_STORAGE_BUCKET)
       .upload(path, blob, {
         contentType,
+        cacheControl: PUBLIC_MEDIA_CACHE_CONTROL_SECONDS,
         upsert: false,
       });
 
