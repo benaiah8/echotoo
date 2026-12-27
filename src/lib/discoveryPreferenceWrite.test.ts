@@ -189,6 +189,7 @@ describe("preference write ordering", () => {
       error: null,
     });
     await selectDiscoveryCity(paris, 50000);
+    await pendingDiscoveryPreferenceWrite();
     const first = commitDiscoverySelection({
       mode: "manual",
       city: null,
@@ -211,6 +212,7 @@ describe("preference write ordering", () => {
       resolved: null,
     });
     await Promise.all([first, second, third]);
+    await pendingDiscoveryPreferenceWrite();
     const radiusWrites = sets().filter((call) => call[1].p_place_id === paris.geonameId);
     const afterCity = radiusWrites.slice(1);
     expect(afterCity).toHaveLength(1);
@@ -248,6 +250,7 @@ describe("preference write ordering", () => {
       });
     });
     await selectDiscoveryCity(paris);
+    await pendingDiscoveryPreferenceWrite();
     expect(sets()).toHaveLength(9);
     expect(sets()[8][1].p_place_id).toBe(1008);
     expect(getDiscoveryLocationState().label).toContain("Place 1008");
@@ -274,6 +277,7 @@ describe("preference write ordering", () => {
       });
     });
     await selectDiscoveryCity(paris);
+    await pendingDiscoveryPreferenceWrite();
     expect(attempts).toBe(2);
     expect(readDiscoveryPreferenceStamp().choicePending).toBe(false);
   });
@@ -295,6 +299,7 @@ describe("preference write ordering", () => {
       });
     });
     await selectDiscoveryCity(paris);
+    await pendingDiscoveryPreferenceWrite();
     expect(sets()).toHaveLength(1);
     expect(readDiscoveryPreferenceStamp().choicePending).toBe(false);
     expect(readDiscoveryPreferenceStamp().serverUpdatedAt).toBe("2026-12-17T00:05:00.000Z");
@@ -342,6 +347,7 @@ describe("preference write ordering", () => {
       return Promise.resolve({ data: null, error: null });
     });
     const writing = selectDiscoveryCity(paris);
+    void writing;
     await vi.waitFor(() => expect(sets().length).toBe(1));
     applySessionAuthEvent("TOKEN_REFRESHED", "account-a");
     setDiscoveryAccount("account-a");
@@ -356,6 +362,7 @@ describe("preference write ordering", () => {
       error: null,
     });
     await writing;
+    await pendingDiscoveryPreferenceWrite();
     expect(getDiscoveryLocationState().label).toContain("Paris");
     expect(readDiscoveryPreferenceStamp().choicePending).toBe(false);
 
@@ -425,6 +432,7 @@ describe("automatic preference", () => {
       deviceFix: fix,
       resolved,
     });
+    await pendingDiscoveryPreferenceWrite();
     expect(sets()).toHaveLength(1);
     expect(sets()[0][1].p_mode).toBe("auto");
     expect(sets()[0][1].p_radius_m).toBe(50000);
@@ -444,6 +452,7 @@ describe("automatic preference", () => {
       deviceFix: null,
       resolved: null,
     });
+    await pendingDiscoveryPreferenceWrite();
     expect(sets()).toHaveLength(2);
     expect(sets()[1][1].p_mode).toBe("auto");
     expect(sets()[1][1].p_radius_m).toBe(20000);

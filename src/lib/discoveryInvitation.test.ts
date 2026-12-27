@@ -13,6 +13,7 @@ import {
 } from "./discoveryLocation";
 import { unresolvedDiscoveryInvitation } from "./discoveryEmpty";
 import {
+  previewCurrentLocation,
   requestForegroundDiscovery,
   resetForegroundDiscoveryForTests,
 } from "./discoveryLocationSelector";
@@ -236,6 +237,85 @@ describe("first-launch location invitation", () => {
       expect(getDiscoveryLocationState().identity.mode).not.toBe("legacy");
     } finally {
       restore();
+    }
+  });
+
+  it("does not let a user tap join a hung background location read", async () => {
+    markDiscoveryUnresolved();
+    mockResolve("ET", "Addis Ababa", 344979);
+    let reads = 0;
+    const restore = installGeolocation((success) => {
+      reads += 1;
+      if (reads === 1) return;
+      success(position(9.03, 38.74));
+    });
+    try {
+      const hung = previewCurrentLocation();
+      const result = await requestForegroundDiscovery();
+      expect(reads).toBe(2);
+      expect(result.status).toBe("applied");
+      void hung;
+    } finally {
+      restore();
+    }
+  });
+
+  it("times out a granted location read that never returns", async () => {
+    vi.useFakeTimers();
+    markDiscoveryUnresolved();
+    notePermission("granted");
+    const restore = installGeolocation(() => undefined);
+    try {
+      const pending = requestForegroundDiscovery();
+      await vi.advanceTimersByTimeAsync(10_000);
+      const result = await pending;
+      expect(result).toEqual({ status: "failed", reason: "timeout" });
+    } finally {
+      restore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not time out while location permission is still undecided", async () => {
+    vi.useFakeTimers();
+    markDiscoveryUnresolved();
+    let finish: ((position: unknown) => void) | undefined;
+    mockResolve("ET", "Addis Ababa", 344979);
+    const restore = installGeolocation((success) => {
+      finish = success;
+    });
+    try {
+      const pending = requestForegroundDiscovery();
+      await vi.advanceTimersByTimeAsync(10_000);
+      let settled = false;
+      void pending.then(() => {
+        settled = true;
+      });
+      await Promise.resolve();
+      expect(settled).toBe(false);
+      finish?.(position(9.03, 38.74));
+      await expect(pending).resolves.toMatchObject({ status: "applied" });
+    } finally {
+      restore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("settles a hung city lookup instead of leaving Current Location pending", async () => {
+    vi.useFakeTimers();
+    markDiscoveryUnresolved();
+    vi.spyOn(supabase, "rpc").mockImplementation((() => new Promise(() => undefined)) as unknown as typeof supabase.rpc);
+    const restore = installGeolocation((success) => {
+      success(position(9.03, 38.74));
+    });
+    try {
+      const pending = requestForegroundDiscovery();
+      await vi.advanceTimersByTimeAsync(10_000);
+      const result = await pending;
+      expect(result).toEqual({ status: "failed", reason: "network" });
+    } finally {
+      restore();
+      vi.useRealTimers();
     }
   });
 

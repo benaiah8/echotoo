@@ -327,6 +327,25 @@ export function cityChoiceLabel(city: DiscoveryCityChoice): string {
   return region ? `${place}, ${region}` : place;
 }
 
+const RESOLVE_LOCATION_TIMEOUT_MS = 10_000;
+const PREFERENCE_WRITE_TIMEOUT_MS = 15_000;
+
+function withDeadline<T>(promise: Promise<T>, ms: number, onTimeout: () => T): Promise<T> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(onTimeout()), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(onTimeout());
+      },
+    );
+  });
+}
+
 async function resolveDeviceCountry(fix: DeviceFix): Promise<{
   countryCode: string | null;
   confidence: CountryConfidence;
@@ -334,10 +353,15 @@ async function resolveDeviceCountry(fix: DeviceFix): Promise<{
   placeId: number | null;
   label: string | null;
 }> {
-  const { data, error } = await supabase.rpc("resolve_discovery_location", {
-    p_longitude: fix.longitude,
-    p_latitude: fix.latitude,
-  });
+  const timedOut = { data: null, error: { message: "timeout" } };
+  const { data, error } = await withDeadline(
+    supabase.rpc("resolve_discovery_location", {
+      p_longitude: fix.longitude,
+      p_latitude: fix.latitude,
+    }),
+    RESOLVE_LOCATION_TIMEOUT_MS,
+    () => timedOut,
+  );
   if (error || !Array.isArray(data) || data.length === 0) {
     return {
       countryCode: null,
@@ -371,7 +395,7 @@ export async function selectDiscoveryCity(
     label: cityChoiceLabel(city),
     radiusMeters: clampDiscoveryRadius(radiusMeters),
   });
-  await persistCurrentDiscoveryPreference();
+  void persistCurrentDiscoveryPreference();
   return next;
 }
 
@@ -418,13 +442,20 @@ export function currentLocationFailureMessage(reason: CurrentLocationFailure): s
 
 let currentLocationInflight: Promise<CurrentLocationPreview> | null = null;
 let currentLocationAccount: string | null = null;
+let currentLocationGesture = false;
+let currentLocationGeneration = 0;
 
-async function previewCurrentLocationOnce(): Promise<CurrentLocationPreview> {
+async function previewCurrentLocationOnce(
+  generation: number,
+): Promise<CurrentLocationPreview> {
   const current = getDiscoveryLocationState();
   if (current.offline) {
     return { ok: false, reason: "offline" };
   }
   const report = await readDeviceFixReport();
+  if (generation !== currentLocationGeneration) {
+    return { ok: false, reason: "timeout" };
+  }
   if (!report.ok) {
     return { ok: false, reason: report.stage };
   }
@@ -441,8 +472,11 @@ async function previewCurrentLocationOnce(): Promise<CurrentLocationPreview> {
   } catch {
     return { ok: false, reason: "network" };
   }
+  if (generation !== currentLocationGeneration) {
+    return { ok: false, reason: "timeout" };
+  }
   if (!resolved.countryCode || resolved.confidence !== "polygon") {
-    return { ok: false, reason: "country" };
+    return { ok: false, reason: resolved.countryCode ? "country" : "network" };
   }
   return {
     ok: true,
@@ -462,13 +496,28 @@ async function previewCurrentLocationOnce(): Promise<CurrentLocationPreview> {
   };
 }
 
-/** One shared device read for this account. A second tap joins it. A different account does not. */
-export function previewCurrentLocation(): Promise<CurrentLocationPreview> {
+/**
+ * One shared device read for this account. A second tap joins a gesture read.
+ * A user gesture does not join a background launch or resume read.
+ */
+export function previewCurrentLocation(
+  options?: { gesture?: boolean },
+): Promise<CurrentLocationPreview> {
+  const gesture = options?.gesture === true;
   const account = discoveryAccountId();
-  if (currentLocationInflight && currentLocationAccount === account) return currentLocationInflight;
+  if (currentLocationInflight && currentLocationAccount === account) {
+    if (!gesture || currentLocationGesture) return currentLocationInflight;
+    currentLocationGeneration += 1;
+    currentLocationInflight = null;
+  }
   currentLocationAccount = account;
-  const request = previewCurrentLocationOnce().finally(() => {
-    if (currentLocationInflight === request) currentLocationInflight = null;
+  currentLocationGesture = gesture;
+  const generation = currentLocationGeneration;
+  const request = previewCurrentLocationOnce(generation).finally(() => {
+    if (currentLocationInflight === request) {
+      currentLocationInflight = null;
+      currentLocationGesture = false;
+    }
   });
   currentLocationInflight = request;
   return request;
@@ -511,8 +560,17 @@ export function rememberForegroundDiscoveryFailure(reason: CurrentLocationFailur
 
 export function resetForegroundDiscoveryForTests(): void {
   foregroundRequest = null;
+  currentLocationInflight = null;
+  currentLocationAccount = null;
+  currentLocationGesture = false;
+  currentLocationGeneration = 0;
   publishForeground({ pending: false, failure: null });
 }
+
+export const DISCOVERY_LOCATION_STAGE_TIMEOUTS = {
+  resolveMs: RESOLVE_LOCATION_TIMEOUT_MS,
+  persistMs: PREFERENCE_WRITE_TIMEOUT_MS,
+} as const;
 
 function foregroundChoiceOwns(accountAtStart: string | null, choiceAtStart: number): boolean {
   return discoveryAccountId() === accountAtStart && discoveryChoiceEpoch() === choiceAtStart;
@@ -552,7 +610,7 @@ async function resolveForegroundDiscovery(
   choiceAtStart: number,
   radiusMeters: number
 ): Promise<ForegroundDiscoveryResult> {
-  const preview = await previewCurrentLocation();
+  const preview = await previewCurrentLocation({ gesture: true });
   if (!foregroundChoiceOwns(accountAtStart, choiceAtStart)) return { status: "superseded" };
   if (!preview.ok) return { status: "failed", reason: preview.reason };
   const decision = explicitDeviceSelectionDecision(
@@ -599,7 +657,7 @@ export async function commitDiscoverySelection(
   if (draft.mode === "legacy") return useLegacyDiscovery();
   if (draft.mode === "automatic" && draft.deviceFix && draft.resolved) {
     const applied = applyExplicitDeviceSelection(draft.deviceFix, draft.resolved, radius);
-    if (applied.decision === "apply") await persistCurrentDiscoveryPreference();
+    if (applied.decision === "apply") void persistCurrentDiscoveryPreference();
     return applied.state;
   }
   if (draft.city) return selectDiscoveryCity(draft.city, radius);
@@ -610,7 +668,7 @@ export async function commitDiscoverySelection(
     next.identity.center &&
     next.identity.timeZone
   ) {
-    await persistCurrentDiscoveryPreference();
+    void persistCurrentDiscoveryPreference();
   }
   return next;
 }

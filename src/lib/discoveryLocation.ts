@@ -29,6 +29,8 @@ import { publishDiscoveryIdentity } from "./discoveryRequest";
 import type { CurrentLocationFailure } from "./discoveryLocationSelector";
 
 export const LOCATION_ATTEMPT_INTERVAL_MS = 10 * 60 * 1000;
+/** Acquisition deadline after permission is already granted. Permission prompts are not timed. */
+export const DEVICE_FIX_ACQUISITION_TIMEOUT_MS = 10_000;
 export const MEANINGFUL_MOVEMENT_METERS = 1_500;
 export const PREFERRED_ACCURACY_METERS = 1_000;
 /** A Wi-Fi or city reading can name a country. It is not a background GPS fix. */
@@ -651,10 +653,22 @@ export function readDeviceFixReport(): Promise<DeviceFixReport> {
     return Promise.resolve({ ok: false, stage: "insecure" });
   }
   return new Promise((resolve) => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (report: DeviceFixReport) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolve(report);
+    };
+    // Do not start this clock while the user may still be answering the OS prompt.
+    if (state.permission === "granted") {
+      timer = setTimeout(() => finish({ ok: false, stage: "timeout" }), DEVICE_FIX_ACQUISITION_TIMEOUT_MS);
+    }
     navigator.geolocation.getCurrentPosition(
       (position) => {
         notePermission("granted");
-        resolve({
+        finish({
           ok: true,
           fix: {
             latitude: position.coords.latitude,
@@ -667,14 +681,14 @@ export function readDeviceFixReport(): Promise<DeviceFixReport> {
       (error) => {
         if (error.code === error.PERMISSION_DENIED) {
           notePermission("denied");
-          resolve({ ok: false, stage: "denied" });
+          finish({ ok: false, stage: "denied" });
           return;
         }
         if (error.code === error.TIMEOUT) {
-          resolve({ ok: false, stage: "timeout" });
+          finish({ ok: false, stage: "timeout" });
           return;
         }
-        resolve({ ok: false, stage: "unavailable" });
+        finish({ ok: false, stage: "unavailable" });
       },
       { enableHighAccuracy: false, maximumAge: 60_000, timeout: 8_000 }
     );
@@ -792,7 +806,11 @@ export async function settleUnresolvedDiscovery(epoch: number): Promise<void> {
     return;
   }
   const preview = await startupLocationFix();
-  if (epoch !== classifyEpoch || state.source === "manual") {
+  if (
+    epoch !== classifyEpoch ||
+    state.source === "manual" ||
+    state.basis === "chosen"
+  ) {
     if (epoch === classifyEpoch) finishDiscoveryBootstrap("ready");
     return;
   }

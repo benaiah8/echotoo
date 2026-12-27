@@ -90,8 +90,17 @@ function owns(ticket: PreferenceWriteTicket): boolean {
 }
 
 async function sendIntent(intent: PreferenceIntent) {
-  const written = await writeMyDiscoveryPreference(intent as DiscoveryPreferenceWrite);
-  return written;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      writeMyDiscoveryPreference(intent as DiscoveryPreferenceWrite),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("discovery preference write timeout")), 15_000);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 async function settleTicket(ticket: PreferenceWriteTicket, alreadyRetried: boolean): Promise<void> {

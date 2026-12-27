@@ -16,6 +16,7 @@ import {
 } from "../../lib/discoveryLocationSelector";
 import {
   getDiscoveryLocationState,
+  readDiscoveryPreferenceStamp,
   subscribeDiscoveryLocation,
 } from "../../lib/discoveryLocation";
 import { closeDiscoveryLocationSheet } from "../../lib/discoveryLocationSheet";
@@ -247,6 +248,9 @@ export function DiscoveryLocationSheet() {
       setResults([]);
       setLocating(false);
       setAppliedPulse(true);
+      if (readDiscoveryPreferenceStamp().choicePending) {
+        setNotice("Location applied on this device. Saving is still in progress.");
+      }
       await maybeOfferProfileCity(result.placeId, "automatic");
     } catch {
       setLocating(false);
@@ -255,7 +259,8 @@ export function DiscoveryLocationSheet() {
   }
 
   async function applyCity(city: DiscoveryCityChoice) {
-    if (applying || locating) return;
+    if (applying) return;
+    setLocating(false);
     setApplying(true);
     setNotice(null);
     const active = document.activeElement;
@@ -273,6 +278,9 @@ export function DiscoveryLocationSheet() {
       setResults([]);
       setApplying(false);
       setAppliedPulse(true);
+      if (readDiscoveryPreferenceStamp().choicePending) {
+        setNotice("Location applied on this device. Saving is still in progress.");
+      }
       await maybeOfferProfileCity(city.geonameId, "manual");
     } catch {
       setApplying(false);
