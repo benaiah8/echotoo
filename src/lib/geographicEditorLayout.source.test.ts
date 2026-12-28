@@ -33,6 +33,27 @@ describe("geographic editor keyboard and layout", () => {
     expect(location).not.toContain("max-h-52");
   });
 
+  it("focuses Search cities from the location card without nesting the info button", () => {
+    const location = read("src/components/discovery/DiscoveryLocationSheet.tsx");
+    expect(location).toContain("const searchRef = useRef<HTMLInputElement>(null);");
+    expect(location).toContain("focusSearchFromCard");
+    expect(location).toContain("onPointerDown={onSummaryPointerDown}");
+    expect(location).toContain("onClick={onSummaryClick}");
+    expect(location).toContain("onKeyDown={onSummaryKeyDown}");
+    expect(location).toContain("tabIndex={0}");
+    expect(location).toContain('data-discovery-location-info="true"');
+    expect(location).toContain("event.stopPropagation()");
+    expect(location).toContain("isDiscoveryLocationInfoTarget");
+    expect(location).not.toContain('role="button"');
+    const summary = location.slice(
+      location.indexOf('data-discovery-location-summary='),
+      location.indexOf("suggestProfileCity ?")
+    );
+    expect(summary).toContain("<h2");
+    expect(summary).toContain('aria-label="About this location"');
+    expect(summary).toContain('data-discovery-location-info="true"');
+  });
+
   it("keeps the Create city search on the same focus contract without a duplicate heading", () => {
     const pickerBody = picker.slice(
       picker.indexOf("export function ContentCityPicker"),

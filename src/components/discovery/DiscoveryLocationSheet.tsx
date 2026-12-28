@@ -1,4 +1,13 @@
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { PiCaretDown, PiCheckCircleFill, PiCrosshair, PiInfo, PiMagnifyingGlass, PiMapPinFill, PiRuler, PiX } from "react-icons/pi";
 import BottomDrawer from "../ui/BottomDrawer";
 import { subscribeAndroidHardwareBack } from "../../lib/androidPostDetailModalBack";
@@ -40,6 +49,13 @@ function focusSearchWithoutScroll(el: HTMLInputElement): void {
   } catch {
     el.focus();
   }
+}
+
+function isDiscoveryLocationInfoTarget(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    target.closest("[data-discovery-location-info='true']") != null
+  );
 }
 
 function summaryCountry(
@@ -206,6 +222,30 @@ export function DiscoveryLocationSheet() {
     }
     setDragTransition(true);
     setTranslateY(0);
+  };
+
+  const focusSearchFromCard = () => {
+    const el = searchRef.current;
+    if (!el) return;
+    focusSearchWithoutScroll(el);
+  };
+
+  const onSummaryPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
+    if (isDiscoveryLocationInfoTarget(event.target)) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    focusSearchFromCard();
+  };
+
+  const onSummaryClick = (event: ReactMouseEvent<HTMLElement>) => {
+    if (isDiscoveryLocationInfoTarget(event.target)) return;
+    focusSearchFromCard();
+  };
+
+  const onSummaryKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
+    if (isDiscoveryLocationInfoTarget(event.target)) return;
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    focusSearchFromCard();
   };
 
   async function maybeOfferProfileCity(
@@ -387,11 +427,16 @@ export function DiscoveryLocationSheet() {
             <section
               className={[
                 "relative w-full shrink-0 rounded-2xl bg-[color-mix(in_oklab,var(--surface-2)_72%,white)] px-3 shadow-[0_10px_28px_rgba(0,0,0,0.32)]",
+                "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand)]",
                 searchingNow ? "mb-2 py-2" : "mb-3 py-3",
               ].join(" ")}
               aria-labelledby={titleId}
+              tabIndex={0}
               data-discovery-location-summary={draft.deviceFix ? "device" : "chosen"}
               data-discovery-location-acquiring={locating ? "true" : "false"}
+              onPointerDown={onSummaryPointerDown}
+              onClick={onSummaryClick}
+              onKeyDown={onSummaryKeyDown}
             >
               {locating ? (
                 <span
@@ -419,7 +464,12 @@ export function DiscoveryLocationSheet() {
                     className="inline-flex h-6 w-6 items-center justify-center rounded-full text-[var(--text)]/45"
                     aria-label="About this location"
                     aria-expanded={infoOpen}
-                    onClick={() => setInfoOpen((value) => !value)}
+                    data-discovery-location-info="true"
+                    onPointerDown={(event) => event.stopPropagation()}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setInfoOpen((value) => !value);
+                    }}
                   >
                     <PiInfo className="h-3.5 w-3.5" aria-hidden />
                   </button>
